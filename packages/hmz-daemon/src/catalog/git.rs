@@ -1238,7 +1238,7 @@ pub mod tests {
         assert_eq!(standing(root.path()), "");
     }
 
-    /// REQ-DAEMON-045: whoever looks at a clone keeps nobody from taking it on: the lock of its index
+    /// Whoever looks at a clone keeps nobody from taking it on: the lock of its index
     /// is not taken to write down there what a look found.
     #[test]
     fn a_look_at_a_clone_leaves_its_index_alone() {
@@ -1260,7 +1260,7 @@ pub mod tests {
         assert_eq!(index(), was);
     }
 
-    /// REQ-DAEMON-045: a clone is somebody's once they wrote into it or committed there, and not for
+    /// A clone is somebody's once they wrote into it or committed there, and not for
     /// what they took back, nor for what gpg says of what was fetched.
     #[test]
     fn a_clone_is_untouched_while_it_stands_as_it_was_fetched() {
@@ -1305,7 +1305,7 @@ pub mod tests {
         assert!(is_untouched(&to), "taken to what is fetched");
     }
 
-    /// REQ-DAEMON-045: what a listing asks of a clone locks nothing there, which a fetch of a start
+    /// What a listing asks of a clone locks nothing there, which a fetch of a start
     /// that comes to it meanwhile would fail on.
     #[test]
     fn what_is_asked_of_a_clone_writes_nothing_there() {
@@ -1330,7 +1330,7 @@ pub mod tests {
     /// Files, each with what is written there, or "" for one that is taken away.
     type Written<'a> = &'a [(&'a str, &'a str)];
 
-    /// REQ-DAEMON-045: what a reset that was cut short leaves is nobody's edit, however far it came,
+    /// What a reset that was cut short leaves is nobody's edit, however far it came,
     /// and what somebody wrote besides is theirs. It is known also after a fetch that fails.
     #[test]
     fn a_reset_cut_short_is_told_from_an_edit() {
@@ -1440,7 +1440,7 @@ pub mod tests {
         assert!(!is_cut_short(&to));
     }
 
-    /// REQ-DAEMON-045: a file somebody has in a clone, which its repository ignores, is not written
+    /// A file somebody has in a clone, which its repository ignores, is not written
     /// over by a fetch nobody asked for, nor what a directory of it holds, and keeps no other away.
     #[test]
     fn a_file_that_is_ignored_is_in_the_way_of_its_like_alone() {
@@ -1716,7 +1716,7 @@ pub mod tests {
         }
     }
 
-    /// REQ-DAEMON-045: where git keeps no log of a clone, a commit made there is somebody's too, and
+    /// Where git keeps no log of a clone, a commit made there is somebody's too, and
     /// what was fetched is not.
     #[test]
     fn a_commit_in_a_clone_without_a_log_is_somebodys() {

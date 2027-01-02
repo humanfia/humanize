@@ -45,12 +45,12 @@ def root_of(flow: FlowImpl) -> str:
     """The directory of a flow's files, its skills among them, or "" for one that is a file."""
     if flow.home is not None:
         return str(flow.home.at)
-    from .modules import placed, within
+    from .modules import owner
 
-    made = Path(flow.fn.__code__.co_filename)
-    held = within(placed(made))
+    held = owner(flow.globals.get("__name__"))
     if held is not None:
         return str(held.at)
+    made = Path(flow.fn.__code__.co_filename)
     return str(made.parent) if made.name == "__init__.py" else ""
 
 
@@ -146,6 +146,8 @@ def spec_of(flow: FlowImpl) -> dict[str, Any]:
         }
         if roles.flow_env is not None:
             said["flow_env"] = _env(roles.flow_env)
+        if flow.home is not None and flow.home.files is not None:
+            said["files"] = flow.home.files
         flow.spec = said
     return flow.spec
 

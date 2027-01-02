@@ -93,8 +93,8 @@ _SAYS = {
 
 
 def _own(world: World) -> None:
-    """Puts the page's flow among the project's own, as `@local/aim`."""
-    flow = world.workspace / ".hmz" / "flows" / "aim"
+    """Puts the page's flow among the project's own, as `./flows/aim`."""
+    flow = world.workspace / "flows" / "aim"
     flow.mkdir(parents=True)
     write_flow(flow, _AIM)
 
@@ -107,7 +107,7 @@ def test_the_task_is_one_goal_on_the_command_line(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/aim",
+            "./flows/aim",
             "-a",
             f"worker={AGENT}",
             "-p",
@@ -127,7 +127,7 @@ def test_a_harness_with_no_goal_command_is_refused_before_it_starts(
             "hmz",
             "run",
             "-f",
-            "@local/aim",
+            "./flows/aim",
             "-a",
             "worker=pi/gpt-5.5",
             "-p",
@@ -142,7 +142,7 @@ def test_a_harness_with_no_goal_command_is_refused_before_it_starts(
 def test_the_goal_is_one_prompt_in_the_app(world: World) -> None:
     _own(world)
     world.says(_SAYS)
-    name = world.epic("@local/aim", _TASK)
+    name = world.epic("./flows/aim", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         page.locator("[data-hmz=graph-session]").first.click()

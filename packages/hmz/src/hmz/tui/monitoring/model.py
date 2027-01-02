@@ -22,7 +22,7 @@ from hmz.tui import humanfia
 from hmz.tui.model.board import ANYONE
 from hmz.tui.model.figures import lasting, money, short, thousands
 from hmz.tui.pick.agents import _IDLE, _WORKING
-from hmz.tui.pick.flowsetup import named_as
+from hmz.tui.pick.flowsetup import call_named
 from hmz.tui.pick.marks import _DOT, _HERE, _INDENT
 from hmz.tui.words import t
 
@@ -179,7 +179,7 @@ def _flowing(started: str, calls: Sequence[Mapping[str, Any]]) -> list[str]:
         return [escape(started)]
     return [
         f"{'  ' * (one['depth'] - 1)}{'▸ ' if one['depth'] > 1 else ''}"
-        f"{escape(named_as(one['ref']))}{_progress(one)}"
+        f"{escape(call_named(one))}{_progress(one)}"
         f"   [$text-muted]{time.monotonic() - one['since']:.0f}s[/]"
         for one in calls
     ]
@@ -408,9 +408,8 @@ def place_key(placed: Mapping[str, Any]) -> str:
 def declared_places(flow: str) -> tuple[EnvRole, ...]:
     """Every environment role a flow declares, the workspace it runs in among them.
 
-    As this machine's daemon has said, and asked of it off the event loop where it has not
-    yet: this is asked each time the graph is drawn, and the flow of a run was set up before
-    it started, which asked already.
+    As this machine's daemon has said for a load the person pressed for: this is asked each
+    time the graph is drawn, which loads nothing.
 
     Args:
       flow: The flow, as it was named.

@@ -94,7 +94,13 @@ impl Record for Nowhere {
     fn held(&self, _: &SessionLine) -> std::io::Result<()> {
         Ok(())
     }
-    fn called(&self, _: &str, _: &str, _: bool) -> std::io::Result<Arc<dyn Record>> {
+    fn called(
+        &self,
+        _: &str,
+        _: &str,
+        _: bool,
+        _: Option<&str>,
+    ) -> std::io::Result<Arc<dyn Record>> {
         Err(std::io::Error::other("a title calls no flow"))
     }
     fn end(&self, _: Ending) -> std::io::Result<()> {

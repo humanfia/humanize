@@ -33,7 +33,7 @@ __all__ = [
     "state",
 ]
 
-#: The file a flow, a flowverse or a driver is described by, at its root.
+#: The file a flow or a driver is described by, at its root.
 MANIFEST = "hmz.toml"
 
 
@@ -81,8 +81,8 @@ def config() -> pathlib.Path:
 def data() -> pathlib.Path:
     """Where Humanize keeps what it would lose something by losing.
 
-    Epics and chats, accounts, flowverses and the user's own flows, this machine's identity
-    and Ai-chan's conversations: `hmz` in `XDG_DATA_HOME`, or in `~/.local/share` where
+    Epics and chats, accounts and the user's own flows, this machine's identity and Ai-chan's
+    conversations: `hmz` in `XDG_DATA_HOME`, or in `~/.local/share` where
     that names no absolute path.
 
     Returns:

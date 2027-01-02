@@ -81,44 +81,6 @@ usage error.
 ## Grammar
 
 ```
-ref      = name [":" key] / path [":" key] / vcs
-name     = ["@" source "/"] id
-id       = %x61-7A *(%x61-7A / DIGIT / "_" / "-")
-key      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
-path     = ("." / "/" / "~") *VCHAR
-vcs      = "git+" url ["@" rev] ["#" subdir] [":" key]
-agent    = role "=" (harness ["@" account] "/" model [":" effort] / agent-alias)
-env      = role "=" flow-env
-flow-env = driver ["@" (machine / "[" host "]")] [workdir]
-driver   = %x61-7A *(%x61-7A / DIGIT / "-")
-host     = [login "@"] hostname [":" 1*5DIGIT]
-workdir  = "/" *VCHAR
-param    = key "=" value / "budget." limit "=" value
-limit    = "duration" / "cost" / "output_tokens"
-         / "graceful" ["." ("duration" / "cost" / "output_tokens")]
-```
-
-- A _REF_ beginning *git+* or containing *#* is a _vcs_; one beginning *.*,
-  */* or *~* a _path_; any other a _name_. For a bare _ID_, *hmz run* searches
-  *user* first, then flows installed from *official*, then flows installed from
-  other flow sources. Use *@local/*_ID_ or a path for the workspace's
-  *.hmz/flows* and *@user/*_ID_ for the user's flows. *:*_KEY_ selects an entry
-  point declared as *[entries.*_KEY_*]* in *hmz.toml*. *hmz run* never installs
-  a flow.
-- _role_ is a Python identifier, given at most once across *-e*, and across
-  *-a* at most once for scalar roles or repeated in order for sequence roles
-  (`list[Agent]`, `tuple[Agent, ...]`, `Sequence[Agent]`). A rest with no */*
-  names a configured agent alias (*hmz-agent*(1)).
-- _driver_ is the *id* of an env driver (*local*, *ssh*, *docker*, *swarm*,
-  *apple-container*, *slurm*, or an installed driver package).
-- *budget.duration* takes seconds, unit-suffixed numbers (*w d h m s*), ISO
-  8601 duration or *HH:MM:SS*; *budget.cost* US dollars (optionally with *$*)
-  or *inf*; *budget.output_tokens* a whole number (with *\_*, *k* or *m*);
-  *budget.graceful*[*.*_LIMIT_] a boolean. A budget setting none of *duration*,
-  *cost* and *output_tokens* is a usage error, and a run with no budget is
-  refused.
-
-```
 flow-ref   = own / path [":" entry] / id [":" entry]
 own        = ":" entry                       ; in `load` alone
 path       = "." / ".." / ("./" / "../" / "/" / "~/") text
@@ -139,6 +101,16 @@ version    = a whole commit id, or a tag or branch name that git-check-ref-forma
              ; and that holds no character of the Unicode category Cf:
              ; invisible, or turning the direction of the text
 entry      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
+agent      = role "=" (harness ["@" account] "/" model [":" effort] / agent-alias)
+env        = role "=" flow-env
+flow-env   = driver ["@" (machine / "[" address "]")] [workdir]
+driver     = %x61-7A *(%x61-7A / DIGIT / "-")
+address    = [login "@"] hostname [":" 1*5DIGIT]
+workdir    = "/" *VCHAR
+param      = key "=" value / "budget." limit "=" value
+key        = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
+limit      = "duration" / "cost" / "output_tokens"
+           / "graceful" ["." ("duration" / "cost" / "output_tokens")]
 ```
 
 - The entry of a path is what follows its last `:`, where that holds no `/`:
@@ -155,6 +127,28 @@ entry      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
   Cf: names in Persian and in Indian scripts do.
 - The repository is asked for at `https://<host>/<repository>`, through the
   user's own `insteadOf` where there is one.
+- *-f* takes a _flow-ref_ but _own_: a path, or an id. Any other text, a
+  name as earlier releases took one among them, exits 2 before a daemon is
+  called, with a message that gives the form of an id and *hmz flow list*
+  first and, only where the current directory has a directory of that name
+  holding an *hmz.toml*, *./*_NAME_ as the code of this directory, not the
+  published flow. Where a _flow-ref_ names no entry, it is *main*.
+- A path is read on the machine of the flow env, a relative one from its
+  directory; nothing of this machine is sent to another, so a *~* meant there
+  is quoted. An id is fetched on that machine, and what was fetched is written
+  to standard error. *hmz run* installs nothing.
+- _role_ is a Python identifier, given at most once across *-e*, and across
+  *-a* at most once for scalar roles or repeated in order for sequence roles
+  (`list[Agent]`, `tuple[Agent, ...]`, `Sequence[Agent]`). A rest with no */*
+  names a configured agent alias (*hmz-agent*(1)).
+- _driver_ is the *id* of an env driver (*local*, *ssh*, *docker*, *swarm*,
+  *apple-container*, *slurm*, or an installed driver package).
+- *budget.duration* takes seconds, unit-suffixed numbers (*w d h m s*), ISO
+  8601 duration or *HH:MM:SS*; *budget.cost* US dollars (optionally with *$*)
+  or *inf*; *budget.output_tokens* a whole number (with *\_*, *k* or *m*);
+  *budget.graceful*[*.*_LIMIT_] a boolean. A budget setting none of *duration*,
+  *cost* and *output_tokens* is a usage error, and a run with no budget is
+  refused.
 
 ## Output and signals
 
@@ -217,7 +211,7 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 # OPTIONS
 
 *-f*, *--flow* _REF_
-	Flow to run.
+	Flow to run: a path or an id (see *Grammar*).
 
 *-a*, *--agents* _ROLE_=_SPEC_[,...]
 	Agent binding for a role. Repeatable.
@@ -313,18 +307,15 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 
 # FILES
 
-_WORKSPACE_/.hmz/flows/, _DATA_/flows/
-	Local and user flow directories.
-
 _MDIR_/daemon.sock
 	The Unix socket of this machine's controller.
 
 # EXAMPLES
 
-Run *ralph_loop* with a 5 USD budget:
+Run the flow *ralph_loop* of *humanfia/basic-flows* with a 5 USD budget:
 
 ```
-hmz run -f ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5 "$(cat TASK.md)"
+hmz run -f github.com/humanfia/basic-flows/ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5 "$(cat TASK.md)"
 ```
 
 List failed runs, export one, and stop a running epic:

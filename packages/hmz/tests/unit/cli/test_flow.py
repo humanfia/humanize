@@ -1,24 +1,32 @@
-"""`hmz flow`: the flows listed, one shown, the backends, and an epic checked and set up."""
+"""`hmz flow`: a catalogue listed, one flow shown, the backends, and an epic checked and set up."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace as Said
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
 
 from hmz.cli import main, tree
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 @pytest.fixture
-def flows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> mock.Mock:
-    """The flows family of the client the command reaches, asked from a directory."""
-    client = mock.Mock()
-    monkeypatch.setattr(tree, "reach", mock.Mock(return_value=client))
+def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> mock.Mock:
+    """The client the command reaches, asked from a directory."""
+    held = mock.Mock()
+    monkeypatch.setattr(tree, "reach", mock.Mock(return_value=held))
     monkeypatch.chdir(tmp_path)
+    return held
+
+
+@pytest.fixture
+def flows(client: mock.Mock) -> mock.Mock:
+    """The flows family of the client the command reaches."""
     return client.flows
 
 
@@ -34,6 +42,10 @@ def specs(monkeypatch: pytest.MonkeyPatch) -> Said:
     monkeypatch.setattr("hmz.sdk._internal.model.budget.parse_params", read.params)
     monkeypatch.setattr("hmz.sdk._internal.model.budget.parse_budget", read.budget)
     return read
+
+
+#: A flow named by its id, as the public catalogue lists it.
+RALPH = "github.com/humanfia/basic-flows/ralph_loop"
 
 
 def _role(name: str, **said: Any) -> Said:
@@ -72,55 +84,42 @@ def _declared(**said: Any) -> Said:
         "envs": (),
         "params": {},
         "remembered": {},
+        "entries": (),
+        "unknown": False,
         "answer": {"name": "tells"},
     }
     return Said(**(held | said))
 
 
-def test_the_flows_are_listed_in_columns_for_the_directory_stood_in(
-    flows: mock.Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path
+def test_the_flows_of_the_public_catalogue_are_listed_by_id_and_description(
+    client: mock.Mock, flows: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    flows.list.return_value = Said(
+    """`hmz flow list [CATALOG]` lists what catalog.list answers, nothing else."""
+    answer = {"catalog": "github.com/humanfia/flowverse", "flows": [], "skipped": []}
+    client.catalog.list.return_value = Said(
+        catalog="github.com/humanfia/flowverse",
         flows=(
-            Said(name="tells", whose="local", about="Tells a story."),
-            Said(name="@team/review", whose="team", about="Reviews."),
+            Said(id=RALPH, description="Loops.", versions=("v1.1.0", "v1.0.0")),
+            Said(id="git.test/team/flows//review", description="Reviews.", versions=()),
         ),
-        answer={"flows": [], "flow": "tells", "running": []},
+        skipped=(Said(at="broken", why="no hmz.toml"),),
+        answer=answer,
     )
 
     assert main(["flow", "list"]) == 0
 
-    assert capsys.readouterr().out == (
-        "tells         local  Tells a story.\n@team/review  team   Reviews.\n"
-    )
-    flows.list.assert_called_once_with(str(tmp_path))
+    assert capsys.readouterr().out.splitlines() == [
+        f"{RALPH}  Loops.",
+        "git.test/team/flows//review                 Reviews.",
+        "1 skipped",
+        "  broken  no hmz.toml",
+    ]
+    client.catalog.list.assert_called_once_with(None)
+    assert not flows.mock_calls
 
-    assert main(["flow", "list", "-w", "~/app", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {
-        "flows": [],
-        "flow": "tells",
-        "running": [],
-    }
-    flows.list.assert_called_with("~/app")
-
-
-def test_no_flow_on_offer_is_said_beside_the_empty_list(
-    flows: mock.Mock, capsys: pytest.CaptureFixture[str]
-) -> None:
-    flows.list.return_value = Said(flows=(), answer={"flows": []})
-
-    assert main(["flow", "list"]) == 0
-    said = capsys.readouterr()
-    assert said.out == ""
-    assert said.err == (
-        "No flows installed yet. A flow is what an epic runs. "
-        "Install one from a flowverse.\n"
-    )
-
-    assert main(["flow", "list", "--json"]) == 0
-    said = capsys.readouterr()
-    assert json.loads(said.out) == {"flows": []}
-    assert said.err == ""
+    assert main(["flow", "list", "git.test/team/catalog", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == answer
+    client.catalog.list.assert_called_with("git.test/team/catalog")
 
 
 def test_a_flow_is_shown_with_a_line_that_starts_it(
@@ -178,7 +177,7 @@ def test_a_flow_is_shown_with_a_line_that_starts_it(
         },
     )
 
-    assert main(["flow", "show", "tells"]) == 0
+    assert main(["flow", "show", "./tells"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "tells",
@@ -211,11 +210,13 @@ def test_a_flow_is_shown_with_a_line_that_starts_it(
         ),
         "Start the flow",
         (
-            "  hmz run -f tells -a coder=HARNESS/MODEL -e box=ENV -p about=VALUE "
+            "  hmz run -f ./tells -a coder=HARNESS/MODEL -e box=ENV -p about=VALUE "
             "-p budget.cost=USD TASK"
         ),
     ]
-    flows.get.assert_called_once_with("tells", str(tmp_path))
+    flows.get.assert_called_once_with(
+        "./tells", str(tmp_path), flow_env=None, load=True
+    )
 
 
 def test_a_flow_that_declares_nothing_says_none_and_answers_whole_as_json(
@@ -223,7 +224,7 @@ def test_a_flow_that_declares_nothing_says_none_and_answers_whole_as_json(
 ) -> None:
     flows.get.return_value = _declared(description="")
 
-    assert main(["flow", "show", "tells", "-w", "/w"]) == 0
+    assert main(["flow", "show", "./tells", "-w", "/w"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "tells",
         "ref        tells:tells",
@@ -235,11 +236,11 @@ def test_a_flow_that_declares_nothing_says_none_and_answers_whole_as_json(
         "params",
         "  none",
         "Start the flow",
-        "  hmz run -f tells -p budget.cost=USD TASK",
+        "  hmz run -f ./tells -p budget.cost=USD TASK",
     ]
-    flows.get.assert_called_once_with("tells", "/w")
+    flows.get.assert_called_once_with("./tells", "/w", flow_env=None, load=True)
 
-    assert main(["flow", "show", "tells", "--json"]) == 0
+    assert main(["flow", "show", "./tells", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"name": "tells"}
 
 
@@ -306,10 +307,11 @@ def test_an_epic_is_checked_with_what_the_line_sets_it_up_with(
         budget={"cost": 5.0, "duration": None, "graceful": False},
         backup=("origin",),
         unreadable="No price is known for it.",
+        declared=Said(unknown=False, answer={}),
         answer={"flow": "tells"},
     )
     line = [
-        "flow", "check", "tells", "-a", "coder=claude/opus:high, rev=codex/gpt",
+        "flow", "check", "./tells", "-a", "coder=claude/opus:high, rev=codex/gpt",
         "-e", "box=ssh@box/srv", "-p", "rounds=4", "-p", "budget.cost=5",
         "--profile-flow", "--resume", "--backup", "origin",
     ]  # fmt: skip
@@ -326,7 +328,8 @@ def test_an_epic_is_checked_with_what_the_line_sets_it_up_with(
     ]
     flows.check.assert_called_once_with(
         str(tmp_path),
-        "tells",
+        "./tells",
+        flow_env=None,
         resume=True,
         agents={"coder": "claude/opus:high", "rev": "codex/gpt"},
         envs={"box": "ssh@box/srv"},
@@ -346,10 +349,16 @@ def test_a_line_that_says_nothing_leaves_everything_to_the_daemon(
     specs.params.return_value = {}
     specs.budget.return_value = None
     flows.check.return_value = Said(
-        ref="r", names={}, budget=None, backup=(), unreadable="", answer={"flow": "x"}
+        ref="r",
+        names={},
+        budget=None,
+        backup=(),
+        unreadable="",
+        declared=_declared(),
+        answer={"flow": "x"},
     )
 
-    assert main(["flow", "check", "x", "-w", "/w", "--backup", "none"]) == 0
+    assert main(["flow", "check", "./x", "-w", "/w", "--backup", "none"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "An epic set up like this can start.",
@@ -360,7 +369,8 @@ def test_a_line_that_says_nothing_leaves_everything_to_the_daemon(
     ]
     flows.check.assert_called_once_with(
         "/w",
-        "x",
+        "./x",
+        flow_env=None,
         resume=None,
         agents=None,
         envs=None,
@@ -371,7 +381,7 @@ def test_a_line_that_says_nothing_leaves_everything_to_the_daemon(
         backup=[],
     )
 
-    assert main(["flow", "check", "x", "--json"]) == 0
+    assert main(["flow", "check", "./x", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"flow": "x"}
 
 
@@ -393,7 +403,7 @@ def test_flow_check_and_setup_preserve_repeated_agent_roles_in_order(
             [
                 "flow",
                 "check",
-                "chase",
+                "../chase",
                 "-w",
                 "/w",
                 "-a",
@@ -408,7 +418,8 @@ def test_flow_check_and_setup_preserve_repeated_agent_roles_in_order(
     capsys.readouterr()
     flows.check.assert_called_once_with(
         "/w",
-        "chase",
+        "../chase",
+        flow_env=None,
         resume=None,
         agents={"lead": "claude/opus", "chasers": ["claude/sonnet", "codex/gpt-5"]},
         envs=None,
@@ -439,7 +450,7 @@ def test_a_line_that_cannot_be_read_is_a_usage_error_and_asks_nothing(
     options: list[str],
     wrong: str,
 ) -> None:
-    assert main(["flow", "check", "tells", *options]) == 2
+    assert main(["flow", "check", "./tells", *options]) == 2
 
     said = capsys.readouterr()
     assert said.out == ""
@@ -448,7 +459,7 @@ def test_a_line_that_cannot_be_read_is_a_usage_error_and_asks_nothing(
     )
     flows.check.assert_not_called()
 
-    assert main(["flow", "setup", "tells", *options, "--json"]) == 2
+    assert main(["flow", "setup", "./tells", *options, "--json"]) == 2
 
     said = capsys.readouterr()
     assert json.loads(said.out) == {"error": {"code": 400, "message": wrong}}
@@ -463,7 +474,7 @@ def test_a_param_that_cannot_be_read_is_said_as_its_reader_says_it(
 
     specs.budget.side_effect = SpecError("-p budget.cost: not a number")
 
-    assert main(["flow", "check", "tells", "-p", "budget.cost=lots"]) == 2
+    assert main(["flow", "check", "./tells", "-p", "budget.cost=lots"]) == 2
 
     assert capsys.readouterr().err.splitlines()[0] == (
         "hmz flow check: -p budget.cost: not a number"
@@ -493,7 +504,7 @@ def test_a_set_up_is_saved_for_the_folder_named(
         "unknown": "1",
     }
 
-    line = ["flow", "setup", "tells", "-w", "/w", "-a", "coder=claude/opus"]
+    line = ["flow", "setup", "./tells", "-w", "/w", "-a", "coder=claude/opus"]
     assert main([*line, "-p", "budget.cost=5", "--profile-environment"]) == 0
 
     assert capsys.readouterr().out == (
@@ -501,7 +512,7 @@ def test_a_set_up_is_saved_for_the_folder_named(
     )
     flows.setup.assert_called_once_with(
         "/w",
-        "tells",
+        "./tells",
         agents={"coder": "claude/opus"},
         envs={},
         params={
@@ -516,25 +527,160 @@ def test_a_set_up_is_saved_for_the_folder_named(
         profile_environment=True,
         backup=None,
     )
-    flows.get.assert_called_once_with("tells", "/w")
+    flows.get.assert_called_once_with("./tells", "/w", load=True)
 
     assert main([*line, "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"name": "tells"}
 
 
-def test_a_flow_is_forked_into_the_folder_and_says_where(
+@pytest.mark.parametrize(
+    "line", [["show"], ["check"], ["setup", "-a", "coder=claude/opus"]]
+)
+@pytest.mark.parametrize(
+    "flow", ["tells", ":main", "tells:main", "@team/tells", "team/tells"]
+)
+def test_a_flow_that_is_no_path_and_no_id_is_refused_before_a_daemon_is_asked(
+    flows: mock.Mock,
+    specs: Said,
+    capsys: pytest.CaptureFixture[str],
+    line: list[str],
+    flow: str,
+) -> None:
+    """Exit 2, the form of an id and `hmz flow list` said, and no daemon asked."""
+    assert main(["flow", line[0], flow, *line[1:]]) == 2
+
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert f"{flow!r} is no path and no id" in said.err
+    assert "github.com/OWNER/REPO[/DIR][@VERSION]" in said.err
+    assert said.err.index("github.com/OWNER/REPO") < said.err.index("./DIR")
+    assert "`hmz flow list`" in said.err
+    assert "not the published flow" not in said.err
+    tree.reach.assert_not_called()  # type: ignore[attr-defined]
+
+
+def test_a_refused_name_that_is_a_folder_here_with_a_flow_says_dot_slash_before_it(
     flows: mock.Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    flows.fork.return_value = Said(said="copied tells to /w/x", at="/w/x")
+    """Where ./NAME/hmz.toml exists, `./NAME` is said as this folder's code."""
+    (tmp_path / "tells").mkdir()
+    (tmp_path / "tells" / "hmz.toml").write_text('type = "flow"\n')
 
-    assert main(["flow", "fork", "tells"]) == 0
-    assert capsys.readouterr().out == "copied tells to /w/x\n"
-    flows.fork.assert_called_once_with(str(tmp_path), "tells")
+    assert main(["flow", "show", "tells"]) == 2
 
-    (tmp_path / "sub").mkdir()
-    assert main(["flow", "fork", "tells", "-w", "sub", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {
-        "said": "copied tells to /w/x",
-        "at": "/w/x",
-    }
-    flows.fork.assert_called_with(str(Path.cwd() / "sub"), "tells")
+    err = capsys.readouterr().err
+    assert "./tells is the code of this directory, not the published flow" in err
+    tree.reach.assert_not_called()  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "flow",
+    [
+        RALPH,
+        f"{RALPH}@v1.0.0",
+        f"{RALPH}:fast",
+        "git.test/team/flows//review@v2",
+        "git.test:8080/team/flows",
+        ".",
+        "../up",
+        "/srv/flows/x:main",
+        "~/flows/x",
+    ],
+)
+def test_a_path_or_an_id_is_asked_of_the_daemon_as_it_was_written(
+    flows: mock.Mock, capsys: pytest.CaptureFixture[str], tmp_path: Path, flow: str
+) -> None:
+    """A path or an id reaches flows.get as given, with `load`."""
+    flows.get.return_value = _declared()
+
+    assert main(["flow", "show", flow, "--json"]) == 0
+
+    flows.get.assert_called_once_with(flow, str(tmp_path), flow_env=None, load=True)
+
+
+def test_what_was_fetched_to_show_or_check_a_flow_is_written_to_stderr(
+    flows: mock.Mock, specs: Said, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each repository fetched, its commit, the one before, and a first fetch."""
+    fetched = [
+        {
+            "machine": "this machine",
+            "repository": "github.com/humanfia/basic-flows",
+            "version": "v1.1.0",
+            "commit": "c0ffee",
+            "before": "decade",
+            "first": False,
+        },
+        {
+            "machine": "box",
+            "repository": "git.test/team/flows",
+            "version": None,
+            "commit": "beef",
+            "before": None,
+            "first": True,
+        },
+    ]
+    flows.get.return_value = _declared(answer={"name": "tells", "fetched": fetched})
+
+    assert main(["flow", "show", RALPH, "--json"]) == 0
+
+    said = capsys.readouterr()
+    assert json.loads(said.out)["fetched"] == fetched
+    assert said.err.splitlines() == [
+        (
+            "github.com/humanfia/basic-flows at v1.1.0 is commit c0ffee on this machine, "
+            "where it was decade the time before"
+        ),
+        (
+            "git.test/team/flows at its default branch is commit beef on box; its "
+            "author's code runs there as you, outside the sandbox, as it is the first "
+            "of that repository there"
+        ),
+    ]
+
+    flows.check.return_value = Said(
+        ref=RALPH,
+        names={},
+        budget=None,
+        backup=(),
+        unreadable="",
+        declared=_declared(answer={"fetched": fetched[:1]}),
+        answer={"flow": RALPH},
+    )
+
+    assert main(["flow", "check", RALPH, "--flow-env", "ssh@box/srv"]) == 0
+
+    said = capsys.readouterr()
+    assert said.err.splitlines() == [
+        (
+            "github.com/humanfia/basic-flows at v1.1.0 is commit c0ffee on this machine, "
+            "where it was decade the time before"
+        )
+    ]
+    assert flows.check.call_args.kwargs["flow_env"] == "ssh@box/srv"
+
+
+def test_a_flow_env_that_tells_nothing_before_an_epic_is_said_so(
+    flows: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    flows.get.return_value = _declared(unknown=True, answer={"unknown": True})
+
+    assert main(["flow", "show", "./tells", "--flow-env", "ssh@box/srv"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "tells",
+        "What the flow declares is told once an epic of it has started on that flow env.",
+    ]
+    assert flows.get.call_args.kwargs == {"flow_env": "ssh@box/srv", "load": True}
+
+
+@pytest.mark.parametrize("gone", ["install", "rm", "fork", "source", "update"])
+def test_no_flow_is_installed_removed_forked_or_sourced(
+    flows: mock.Mock, capsys: pytest.CaptureFixture[str], gone: str
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        main(["flow", gone, RALPH])
+
+    assert raised.value.code == 2
+    assert f"no command named {gone}" in capsys.readouterr().err
+    tree.reach.assert_not_called()  # type: ignore[attr-defined]

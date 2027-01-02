@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import case
-from .flowverses import commit, put, ref, verse
+from .repos import commit, put, ref
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,16 +33,14 @@ def env(on: Side) -> None:
     package(on.data / "hmz/envdrivers/again", "env", "two")
     package(on.data / "hmz/envdrivers/later", "env", "later", 'requires-python = "<3"')
     package(on.project / ".hmz/envdrivers/mine it's", "env", "mine")
-    flows = verse(on.root / "theirs")
-    ref(flows / "one", f"git+file://{one}@main", of="env-driver")
+    ref(on.root / "theirs/one", f"git+file://{one}@main", of="env-driver")
     client = on.start()
     where = {"workspace": str(on.project)}
     client.call("envdrivers.list")
     client.call("envdrivers.get", id="mine", **where)
     client.call("envdrivers.install", source=str(one))
     client.call("envdrivers.install", source=f"git+file://{one}@main")
-    client.call("flowverses.add", url=str(on.root / "theirs"))
-    client.call("envdrivers.install", source="@theirs/one")
+    client.call("envdrivers.install", source=str(on.root / "theirs/one"))
     client.call("envdrivers.get", id="one")
     client.call("envdrivers.list", **where)
     for name in ("two", "ssh", "none", "one", "one", "one", "@theirs", "@theirs/none"):
@@ -61,23 +59,23 @@ def refusals(on: Side) -> None:
     ref(on.root / "to-ref/other", "./more", of="env-driver")
     package(on.root / "later", "env", "later", 'requires-python = "<3"')
     client = on.start()
-    for source, version in (
-        ("", ""),
-        ("ftp://x.test/x", ""),
-        ("@x", ""),
-        ("@none/x", ""),
-        ("@local/x", ""),
-        ("@official/x", ""),
-        (str(one), "v1"),
-        (str(on.root / "harness"), ""),
-        (str(on.root / "wrong"), ""),
-        (str(on.root / "to-flow"), ""),
-        (str(on.root / "to-ref"), ""),
-        (str(on.root / "later"), ""),
-        (str(on.root / "nowhere"), ""),
-        ("https://x.test/x.rar", ""),
+    for source in (
+        "",
+        "ftp://x.test/x",
+        "@x",
+        "@none/x",
+        "@local/x",
+        "@official/x",
+        f"git+file://{one}@v1",
+        str(on.root / "harness"),
+        str(on.root / "wrong"),
+        str(on.root / "to-flow"),
+        str(on.root / "to-ref"),
+        str(on.root / "later"),
+        str(on.root / "nowhere"),
+        "https://x.test/x.rar",
     ):
-        client.call("envdrivers.install", source=source, version=version)
+        client.call("envdrivers.install", source=source)
     client.call("envdrivers.get", id="none")
 
 
@@ -111,22 +109,19 @@ def of_a_workspace(on: Side) -> None:
     package(one, "env", "one")
     commit(one, "v1.0.0", "v1.1.0")
     package(two, "harness", "two")
-    flows = verse(on.root / "theirs")
-    ref(flows / "one", f"git+file://{one}", of="env-driver")
+    referred = on.root / "theirs/one"
+    ref(referred, f"git+file://{one}@v1.0.0", of="env-driver")
     package(on.project / ".hmz/harnessdrivers/mine", "harness", "mine")
     client = on.start()
     where = {"workspace": str(on.project)}
     client.call("harnessdrivers.list")
     client.call("harnessdrivers.list", **where)
-    client.call("flowverses.add", url=str(on.root / "theirs"), **where)
-    client.call("envdrivers.install", source="@theirs/one", version="v1.0.0", **where)
-    client.call("envdrivers.install", source="@theirs/one", version="v9", **where)
+    client.call("envdrivers.install", source=str(referred), **where)
     client.call("envdrivers.get", id="one", **where)
     client.call("harnessdrivers.install", source=str(two), **where)
     client.call("harnessdrivers.get", id="two", **where)
     client.call("harnessdrivers.get", id="mine", **where)
     client.call("harnessdrivers.list", **where)
-    client.call("flowverses.fetch", name="theirs", **where)
     client.call("harnessdrivers.remove", id="two", **where)
     client.call("envdrivers.remove", id="one", **where)
     client.call("envdrivers.list", **where)

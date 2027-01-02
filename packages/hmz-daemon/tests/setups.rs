@@ -239,14 +239,8 @@ fn req_daemon_042_a_setup_that_cannot_be_moved_is_no_install() {
     let _daemon = env.spawn_foreground();
     let mut client = client(&env);
     let root = env.tmp.path().canonicalize().unwrap();
-    let verse = root.join("theirs");
-    put(
-        &verse.join("hmz.toml"),
-        "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n",
-    );
-    client.does("flowverses.add", json!({ "url": verse }));
     let data = env.data.join("hmz");
-    let cases: [(PathBuf, &str, &str, Value, PathBuf); 3] = [
+    let cases: [(PathBuf, &str, &str, Value, PathBuf); 2] = [
         (
             root.join("env"),
             "env-driver",
@@ -260,13 +254,6 @@ fn req_daemon_042_a_setup_that_cannot_be_moved_is_no_install() {
             "harnessdrivers.install",
             json!({ "source": root.join("harness") }),
             data.join("harnessdrivers/one"),
-        ),
-        (
-            verse.join("one"),
-            "flow",
-            "flowverses.install",
-            json!({ "flow": "@theirs/one" }),
-            data.join("flowverses/theirs/installed/one"),
         ),
     ];
     for (from, kind, method, asked, at) in cases {
@@ -393,4 +380,40 @@ fn a_setup_that_names_python_has_the_one_on_path() {
     let asked = sets_up(&env, command, r#"["python3"]"#);
     assert!(asked["result"].is_object(), "{asked}");
     assert!(env.data.join("hmz/envdrivers/one/ran").exists());
+}
+
+/// A flow named by a path is read where it is: the setup its hmz.toml names is run for no call.
+#[test]
+fn a_flow_named_by_a_path_is_never_set_up() {
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let (workspace, marked) = (root.join("work"), root.join("set-up"));
+    package(
+        &workspace.join("one"),
+        "flow",
+        &format!("touch {}", marked.display()),
+    );
+    let _daemon = env.spawn_foreground();
+    let mut client = client(&env);
+    let asked = |more: Value| {
+        let mut all = json!({"workspace": workspace, "flow": "./one"});
+        all.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        all
+    };
+    for (method, more) in [
+        ("flows.get", json!({})),
+        ("flows.get", json!({"load": true})),
+        ("flows.params", json!({"params": {}})),
+        ("flows.setup", json!({})),
+        ("flows.check", json!({"task": "t"})),
+    ] {
+        let said = client.call(method, asked(more));
+        assert!(
+            said.get("result").is_some() || said.get("error").is_some(),
+            "{said}"
+        );
+        assert!(!marked.exists(), "{method}: {said}");
+    }
 }

@@ -1,12 +1,12 @@
-//! What a worker asks of what is installed: flows by a ref, and what a driver states.
+//! What a worker asks of what is there: the files of a flow named by an id, and what a driver
+//! states.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::wire::flow::{
-    DriverGetParams, DriverGetResult, DriverType, EnvRole, ErrorKind, FlowResolveParams,
-    FlowResolveResult,
+    DriverGetParams, DriverGetResult, DriverType, EnvRole, ErrorKind, FlowFetchParams,
+    FlowFetchResult,
 };
 use serde_json::{Value, json};
 use tokio::sync::OnceCell;
@@ -15,42 +15,34 @@ use super::epic::Epic;
 use super::failing::failure;
 use super::mixins;
 use super::remote::Far;
-use crate::catalog::manifest::FILE;
-use crate::catalog::manifest::requirement::shown;
-use crate::catalog::names::{plain, tilded};
-use crate::flow_ids::fetching::{Fetched, Machine, set_up};
-use crate::flow_ids::{self, FlowId};
+use crate::catalog::names::plain;
+use crate::flow_ids::fetching::{self, Fetched, Machine, set_up};
+use crate::flow_ids::{FlowId, escaped};
+use crate::flow_refs::{FlowRef, parse};
 use crate::places::Places;
 use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
-use crate::seam::flow::{Flows, Found, NamedBy};
+use crate::seam::flow::Found;
 use crate::seam::reach::Need;
 use crate::session::lock;
 
-/// A flow a ref named, found once.
-type Resolved = Arc<OnceCell<FlowResolveResult>>;
+/// The files of a flow an id named, fetched once.
+type Fetching = Arc<OnceCell<FlowFetchResult>>;
 
-/// What is installed, as one worker asks of it.
+/// What is there, as one worker asks of it.
 pub struct Installed {
     pub places: Places,
-    pub flows: Arc<dyn Flows>,
-    pub workspace: PathBuf,
-    /// The flow the worker was started for: its directory, and all that its environment was made
-    /// with.
-    caller: (PathBuf, Vec<String>),
     /// The machine of the worker, where that is another.
     pub far: OnceLock<Arc<Far>>,
-    /// Where each flow's directory there is on this one.
-    homes: Mutex<HashMap<String, PathBuf>>,
-    resolved: Mutex<HashMap<(String, Option<String>), Resolved>>,
+    fetches: Mutex<HashMap<String, Fetching>>,
     /// What of a machine each env driver serves, read once; None for one that is not there.
     serves: Mutex<HashMap<String, Option<Arc<Serves>>>>,
     /// What was fetched for a flow named by an id and not told of yet.
     fetched: Mutex<Vec<Fetched>>,
     /// The commit each repository at each version is at in the epic, for a flow named by an id.
     commits: Mutex<HashMap<Version, String>>,
-    /// Held by the one resolve of a repository at a version that finds its commit, which the
+    /// Held by the one fetch of a repository at a version that finds its commit, which the
     /// others wait for.
     finding: Mutex<HashMap<Version, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -64,17 +56,34 @@ fn version_of(id: &FlowId) -> Version {
     (id.host.clone(), id.repository.clone(), id.version.clone())
 }
 
+/// What `flow.fetch` is given, read: an id alone, without an entry.
+fn id_of(said: &str) -> Result<FlowId, Failure> {
+    match parse(said) {
+        Ok(FlowRef::Id { id, entry: None }) => Ok(id),
+        Ok(FlowRef::Id { .. }) => {
+            let why = format!(
+                "{}: flow.fetch takes an id without an entry",
+                plain(&escaped(said))
+            );
+            Err(failure(ErrorKind::FlowRefError, why))
+        }
+        _ => {
+            let why = format!(
+                "{}: flow.fetch takes an id, and nothing else",
+                plain(&escaped(said))
+            );
+            Err(failure(ErrorKind::FlowRefError, why))
+        }
+    }
+}
+
 impl Installed {
-    /// What there is for the worker of a flow, in a workspace.
-    pub fn new(places: Places, flows: Arc<dyn Flows>, workspace: PathBuf, caller: &Found) -> Self {
+    /// What there is for the worker of a flow.
+    pub fn new(places: Places, caller: &Found) -> Self {
         Self {
             places,
-            flows,
-            workspace,
-            caller: (caller.at.clone(), caller.dependencies.clone()),
             far: OnceLock::new(),
-            homes: Mutex::default(),
-            resolved: Mutex::default(),
+            fetches: Mutex::default(),
             serves: Mutex::default(),
             fetched: Mutex::default(),
             finding: Mutex::default(),
@@ -88,98 +97,92 @@ impl Installed {
         }
     }
 
-    /// Where a directory of the worker's machine that a flow is in is on this one.
-    pub fn home(&self, at: &str) -> PathBuf {
-        let home = lock(&self.homes).get(at).cloned();
-        home.unwrap_or_else(|| PathBuf::from(at))
+    /// The machine a worker runs on.
+    fn machine(&self) -> Machine {
+        match self.far.get() {
+            Some(far) => Machine::There(far.env.clone()),
+            None => Machine::Here,
+        }
     }
 
-    /// Where a flow a ref names is, on the machine of the worker: the same from then on.
-    pub async fn resolves(&self, said: &FlowResolveParams) -> Result<FlowResolveResult, Failure> {
-        let key = (said.r#ref.clone(), said.from.clone());
-        let resolved = lock(&self.resolved).entry(key).or_default().clone();
-        let resolving = resolved.get_or_try_init(|| async {
-            let from = said.from.as_deref().map(|from| self.home(from));
+    /// The files of a flow an id names, on the machine of the worker: fetched there once, at the
+    /// commit its repository has at that version in the epic, and set up where it says how.
+    pub async fn fetches(&self, said: &FlowFetchParams) -> Result<FlowFetchResult, Failure> {
+        let asked = said.id.trim().to_owned();
+        let id = id_of(&asked)?;
+        let fetching = lock(&self.fetches).entry(asked).or_default().clone();
+        let fetched = fetching.get_or_try_init(|| async {
+            let version = version_of(&id);
             // A repository at a version is at the one commit in an epic: the first to find it
             // finds it alone, and the others are at it.
-            let version = match flow_ids::read(&said.r#ref) {
-                Some(Ok((id, _))) => Some(version_of(&id)),
-                _ => None,
-            };
-            let finding = version
-                .as_ref()
-                .map(|one| lock(&self.finding).entry(one.clone()).or_default().clone());
-            let held = match &finding {
-                Some(one) => Some(one.lock().await),
-                None => None,
-            };
-            let commit = version.and_then(|one| lock(&self.commits).get(&one).cloned());
-            let by = NamedBy::Flow(from.as_deref());
-            let found = self
-                .flows
-                .find_at(&self.workspace, &said.r#ref, by, commit.as_deref());
-            let mut found = found.await?;
-            if let Some(pinned) = &found.pinned {
-                let id = version_of(&pinned.fetched.id);
-                lock(&self.commits).insert(id, pinned.fetched.commit.clone());
-            }
+            let finding = lock(&self.finding)
+                .entry(version.clone())
+                .or_default()
+                .clone();
+            let held = finding.lock().await;
+            let commit = lock(&self.commits).get(&version).cloned();
+            let machine = self.machine();
+            let mut fetched = fetching::fetch(&machine, &id, commit.as_deref()).await?;
+            lock(&self.commits).insert(version, fetched.commit.clone());
             drop(held);
-            self.lists(&found)?;
-            if let Some(pinned) = &mut found.pinned {
-                // Set up where its worker is: here, or there as it is put there.
-                if let (Some(argv), None) = (&pinned.setup, self.far.get()) {
-                    pinned.fetched = set_up(&Machine::Here, &pinned.fetched, argv).await?;
-                    found.at = PathBuf::from(&pinned.fetched.at);
+            let manifest = fetching::declared(&machine, &fetched.at).await?;
+            let setup = match manifest {
+                crate::catalog::manifest::Manifest::Package(one) if one.kind == "flow" => {
+                    let is_built = one.format == "1";
+                    one.exec.and_then(|one| one.setup).filter(|_| is_built)
                 }
+                crate::catalog::manifest::Manifest::Ref(one) => {
+                    let names = if one.id.is_empty() { one.url } else { one.id };
+                    let why = format!(
+                        "{}: its hmz.toml is a ref to {}, which is followed nowhere",
+                        plain(&escaped(&said.id)),
+                        plain(&escaped(&names))
+                    );
+                    return Err(failure(ErrorKind::FlowDefinitionError, why));
+                }
+                other => {
+                    let why = format!(
+                        "{}: its hmz.toml is a {}, not a flow",
+                        escaped(&said.id),
+                        other.kind()
+                    );
+                    return Err(failure(ErrorKind::FlowDefinitionError, why));
+                }
+            };
+            if let Some(argv) = setup.filter(|one| !one.is_empty()) {
+                fetched = set_up(&machine, &fetched, &argv).await?;
             }
-            let at = self.puts(&found).await?;
-            // What a flow it calls was fetched as here is told as what was fetched there is.
-            if let Some(pinned) = &found.pinned {
-                lock(&self.fetched).push(pinned.fetched.clone());
-            }
-            Ok::<_, Failure>(FlowResolveResult {
-                at,
-                entry: found.entry,
+            lock(&self.fetched).push(fetched.clone());
+            Ok::<_, Failure>(FlowFetchResult {
+                at: fetched.at,
+                root: fetched.root,
+                commit: fetched.commit,
             })
         });
-        resolving.await.cloned()
+        fetched.await.cloned()
     }
 
-    /// Refuses a flow that depends on what the one it is loaded by does not say it does, whose
-    /// worker it is to run in.
-    fn lists(&self, found: &Found) -> Result<(), Failure> {
-        let (at, listed) = &self.caller;
-        let missing = found.dependencies.iter().find(|one| !listed.contains(one));
-        let Some(missing) = missing else {
-            return Ok(());
+    /// Where the flow an epic runs is on the worker's machine: where it was read, or, for one read
+    /// on this machine with a worker elsewhere, an id fetched there at the same commit and a path
+    /// looked for at the same path there, whose files are never sent.
+    /// Answers the directory of its package there, and of its checkout for one named by an id.
+    pub async fn puts(&self, found: &Found) -> Result<(String, Option<String>), Failure> {
+        let home = found.at.to_string_lossy().into_owned();
+        let Some(far) = self.far.get().filter(|_| !found.far) else {
+            return Ok((home, found.root()));
         };
-        let why = format!(
-            "{} depends on {}, which the flow that loads it does not list: name it so under \
-             dependencies in {}",
-            plain(&found.named),
-            shown(missing),
-            tilded(&at.join(FILE))
-        );
-        Err(failure(ErrorKind::FlowDefinitionError, why))
-    }
-
-    /// Where a flow's directory is on the worker's machine, put there where that is another: one
-    /// named by an id is fetched there at the commit it was fetched at here.
-    pub async fn puts(&self, found: &Found) -> Result<String, Failure> {
-        let home = &found.at;
-        let Some(far) = self.far.get() else {
-            return Ok(home.to_string_lossy().into_owned());
-        };
-        let at = match &found.pinned {
+        match &found.pinned {
             Some(pinned) => {
-                let (at, fresh) = far.fetches(pinned).await?;
+                let ((at, root), fresh) = far.fetches(pinned).await?;
                 lock(&self.fetched).extend(fresh);
-                at
+                Ok((at, Some(root)))
             }
-            None => far.puts(home).await?,
-        };
-        lock(&self.homes).insert(at.clone(), home.to_owned());
-        Ok(at)
+            None => {
+                let machine = Machine::There(far.env.clone());
+                fetching::declared(&machine, &home).await?;
+                Ok((home, None))
+            }
+        }
     }
 
     /// What was fetched for a flow named by an id since this was last asked: on the worker's
@@ -285,95 +288,7 @@ fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flow_ids::Pinned;
     use crate::plugins::load_manifest;
-    use async_trait::async_trait;
-    use std::path::Path;
-    use std::time::Duration;
-
-    /// Finds each id at a commit of its own each time a host is asked, as a branch that moves
-    /// meanwhile would be.
-    #[derive(Default)]
-    struct Moving {
-        /// The commit each find was told the epic has.
-        told: Mutex<Vec<Option<String>>>,
-    }
-
-    #[async_trait]
-    impl Flows for Moving {
-        async fn find(&self, at: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
-            self.find_at(at, named, by, None).await
-        }
-        async fn find_at(
-            &self,
-            _: &Path,
-            named: &str,
-            _: NamedBy<'_>,
-            commit: Option<&str>,
-        ) -> Result<Found, Failure> {
-            let asked = {
-                let mut told = lock(&self.told);
-                told.push(commit.map(str::to_owned));
-                told.len()
-            };
-            // Long enough for another to be asked for meanwhile.
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            let commit = commit.map_or_else(|| format!("{asked:040}"), str::to_owned);
-            let (id, _) = flow_ids::read(named).unwrap().unwrap();
-            let fetched = Fetched {
-                id,
-                machine: "local".to_owned(),
-                commit,
-                root: "/checkout".to_owned(),
-                at: "/checkout/flow".to_owned(),
-                first: false,
-                before: None,
-            };
-            Ok(Found {
-                named: named.to_owned(),
-                at: PathBuf::from("/checkout/flow"),
-                entry: "main".to_owned(),
-                format: "1".to_owned(),
-                pinned: Some(Pinned {
-                    fetched,
-                    setup: None,
-                }),
-                ..Found::default()
-            })
-        }
-        async fn offered(&self, _: &Path) -> Vec<(String, String)> {
-            Vec::new()
-        }
-    }
-
-    /// Flows of one repository at one version that a worker asks for at once are at one commit:
-    /// the first finds it, and the other is told it.
-    #[tokio::test]
-    async fn flows_of_a_repository_at_a_version_asked_for_at_once_are_at_one_commit() {
-        let root = tempfile::tempdir().unwrap();
-        let flows = Arc::new(Moving::default());
-        let at = root.path().to_owned();
-        let installed = Installed::new(Places::under(&at), flows.clone(), at, &Found::default());
-        let asked = |named: &str| FlowResolveParams {
-            r#ref: named.to_owned(),
-            from: None,
-        };
-        let (first, second) = (
-            asked("git.test/t/lib//a@main"),
-            asked("git.test/t/lib//b@main"),
-        );
-        let (first, second) = tokio::join!(installed.resolves(&first), installed.resolves(&second));
-        first.unwrap();
-        second.unwrap();
-        let told = lock(&flows.told).clone();
-        assert_eq!(told, [None, Some(format!("{:040}", 1))]);
-        let commits: Vec<_> = installed
-            .fetched_there()
-            .into_iter()
-            .map(|one| one.commit)
-            .collect();
-        assert_eq!(commits, [format!("{:040}", 1), format!("{:040}", 1)]);
-    }
 
     /// Humanize's own harnesses take a flow's tools both ways and work in an environment, but the
     /// one that is no program.

@@ -13,7 +13,7 @@ A pool role is typed as `EnvPool[E]`, where `E` is an `Env` subclass. `E`'s mixi
 
 ::: code-group
 
-```python [.hmz/flows/tune/__init__.py]
+```python [flows/tune/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -59,13 +59,12 @@ async def tune(task: str, repo: Repo, benches: Benches) -> list[str]:
     return await asyncio.gather(*(bench(gpus) for gpus in (2, 4, 4, 8)))
 ```
 
-```toml [.hmz/flows/tune/hmz.toml]
+```toml [flows/tune/hmz.toml]
 format = "0"
 type = "flow"
-id = "tune"
 name = "Tune"
 
-[entries.tune]
+[entries.main]
 function = "__init__:tune"
 ```
 
@@ -100,7 +99,7 @@ An acquire that would take the pool over a `total_` cap waits until enough is re
 A pool role is filled the way an environment role is, with `-e`. Environment roles and pool roles share one set of names.
 
 ```bash
-hmz run -f @local/tune -e benches=slurm@cluster -p budget.duration=2h "make it faster"
+hmz run -f ./flows/tune -e benches=slurm@cluster -p budget.duration=2h "make it faster"
 ```
 
 Every acquire is brought up on that runtime with the amounts it asks for, and moves down the runtime's fallback list where it cannot be held, as an environment role does. A machine with less than the acquire asked for raises `ResourceUnmet`.

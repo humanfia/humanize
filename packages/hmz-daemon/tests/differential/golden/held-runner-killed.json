@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -225,7 +225,7 @@
     "picks_up": false,
     "profile_environment": false,
     "profile_flow": false,
-    "ref": "works:works",
+    "ref": "<root>/project/works:works",
     "resumable": false,
     "sessions": [],
     "slot": "",
@@ -262,7 +262,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
    "mode": "0o600",
@@ -278,7 +278,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "exec:abc",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -311,7 +311,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "works:works",
+     "ref": "<root>/project/works:works",
      "resume": "",
      "roles": [
       "worker"
@@ -344,7 +344,8 @@
        "id": 0,
        "name": "works",
        "parent": null,
-       "ref": "works:works",
+       "ref": "<root>/project/works:works",
+       "resumable": false,
        "since": "<float>",
        "total": null
       }
@@ -443,7 +444,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "works:works",
+     "ref": "<root>/project/works:works",
      "resume": "",
      "roles": [
       "worker"

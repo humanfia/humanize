@@ -141,7 +141,7 @@ _SAYS = {
 
 def _staged(world: World) -> None:
     """Writes the flow in the project, and a backup target into settings."""
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     flows.mkdir(parents=True, exist_ok=True)
     write_flow(flows / "review_loop", _FLOW)
     # Beside what the made-up home's settings hold already.
@@ -183,7 +183,7 @@ def _exec(*more: str) -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/review_loop",
+        "./flows/review_loop",
         "-a",
         f"actor={AGENT}:high",
         "-a",
@@ -205,11 +205,11 @@ def test_an_epic_is_set_up_in_the_app(world: World) -> None:
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         picker.click()
-        flow = page.get_by_text("@local/review_loop", exact=True)
+        flow = page.get_by_text("./flows/review_loop", exact=True)
         expect(flow).to_be_visible()
         reel.web(page, hold=1.4, pointer=flow, click=True)
         flow.click()
-        expect(picker.locator("b")).to_have_text("@local/review_loop")
+        expect(picker.locator("b")).to_have_text("./flows/review_loop")
         chip = view.locator("[data-role=reviewer] [data-hmz=pick-model]")
         expect(chip).to_contain_text("Haiku 4.5")
         expect(view.get_by_text("Asking…")).to_have_count(0)
@@ -263,10 +263,10 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
     async with world.tui((100, 36)) as (app, pilot):
         await shows(pilot, MODEL)
         reel = shots.Reel(f"{_PAGE}-terminal")
-        await pilot.press(*"/flow @local/review_loop", "enter")
+        await pilot.press(*"/flow ./flows/review_loop", "enter")
         await on(pilot, Flows)
         await shows(pilot, "an epic needs one")
-        reel.tui(app, hold=2.0, keys="/flow @local/review_loop")
+        reel.tui(app, hold=2.0, keys="/flow ./flows/review_loop")
 
         # -- an agent role: its sheet -----------------------------------------------
         await pilot.press("enter")
@@ -294,7 +294,7 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
         await onto(pilot, "\x1eparams")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set up @local/review_loop")
+        await shows(pilot, "Set up ./flows/review_loop")
         await pilot.press("enter")
         await pilot.pause(0.3)
         await pilot.press("2", "enter")
@@ -307,7 +307,7 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
         await onto(pilot, "\x1ebudget")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set the budget for @local/review_loop")
+        await shows(pilot, "Set the budget for ./flows/review_loop")
         await pilot.press("enter")
         await pilot.pause(0.3)
         await pilot.press(*"30m", "enter")
@@ -330,9 +330,9 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
         await pilot.press("escape")
         await on(pilot, Confirms)
         await pilot.press("enter")
-        await shows(pilot, "Flow set up; `/flow @local/review_loop <task>` starts it.")
+        await shows(pilot, "Flow set up; `/flow ./flows/review_loop <task>` starts it.")
         await _settled(pilot)
-        await pilot.press(*f"/flow @local/review_loop {_TASK}")
+        await pilot.press(*f"/flow ./flows/review_loop {_TASK}")
         await pilot.pause()
         reel.tui(
             app, hold=1.8, keys="esc enter", caption="saved, and the task", cut=True

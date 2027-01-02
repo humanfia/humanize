@@ -9,6 +9,7 @@ import ast
 import base64
 import json
 import re
+import shutil
 import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.flows._internal.flowrefs import parse
 from tests.support.core.doubles_callback import (
     Ask,
     Daemon,
@@ -145,7 +147,7 @@ def test_a_loop_goes_round_until_the_budget_is_spent(
     ):
         script.serves(daemon)
         with pytest.raises(Failed) as failed:
-            ran(daemon, LOOPS / name, name)
+            ran(daemon, LOOPS / name, "main")
     assert (failed.value.kind, failed.value.message) == (
         "CostExceeded",
         "the budget is spent",
@@ -159,7 +161,7 @@ def test_the_goal_is_set_once(tmp_path: Path) -> None:
     script = Script()
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         script.serves(daemon)
-        assert ran(daemon, LOOPS / "goal", "goal") is None
+        assert ran(daemon, LOOPS / "goal", "main") is None
     assert [prompt for _, _, prompt in script.prompts] == ["/goal the task"]
 
 
@@ -171,7 +173,7 @@ def test_a_chaser_over_its_own_quota_hands_over_to_the_other(tmp_path: Path) -> 
             ran(
                 daemon,
                 LOOPS / "flame_chase",
-                "flame_chase",
+                "main",
                 params={"first_chaser_cost": "1.5"},
             )
         budgets = [one.get("budget") for one in daemon.seen("agent.run")]
@@ -198,7 +200,7 @@ def test_an_actor_works_until_its_reviewer_is_done(tmp_path: Path) -> None:
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         script.serves(daemon)
-        assert ran(daemon, LOOPS / "rlar", "rlar") == "all good"
+        assert ran(daemon, LOOPS / "rlar", "main") == "all good"
         assert next(iter(daemon.kept.values())) == {}
         assert worker.log == "all good\n"
         reviewer = daemon.seen("call.begin")[0]["flow"]["agents"][1]
@@ -272,6 +274,22 @@ def shown() -> dict[str, Shown]:
 
 
 SHOWN = shown()
+
+
+def loads(source: str) -> list[str]:
+    """What an example loads by a path or an id."""
+    return re.findall(r"""\bload\(\s*["']([^"':][^"']*)["']""", source)
+
+
+def mained(flow: Path, at: Path) -> Path:
+    """A copy of a flow of one entry, that entry keyed `main`, as a reference naming none takes."""
+    shutil.copytree(flow, at)
+    text = (at / "hmz.toml").read_text("utf-8")
+    keys = re.findall(r"^\[entries\.([^\]]+)\]$", text, re.MULTILINE)
+    if keys and "main" not in keys:
+        text = text.replace(f"[entries.{keys[0]}]", "[entries.main]")
+        (at / "hmz.toml").write_text(text, "utf-8")
+    return at
 
 
 def laid(under: Path, key: str) -> Path:
@@ -517,11 +535,24 @@ def test_a_flow_the_docs_show_runs_as_it_is(tmp_path: Path, key: str) -> None:
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         script.serves(daemon)
-        if key == "builder/calling-flows:shipped":
-            daemon.found["goal"] = str(LOOPS / "goal"), "goal"
-        if key == "builder/outworlder:judged":
-            approve = laid(tmp_path, "builder/outworlder:approve")
-            daemon.found["approve"] = str(approve), "approve"
+        for named in loads(SHOWN[key].source):
+            # Another flow of the docs: at the path the example names it by, or fetched by its id.
+            said = parse(named)
+            if key == "builder/outworlder:judged":
+                shown = tmp_path / "shown"
+                shown.mkdir(exist_ok=True)
+                flow = laid(shown, "builder/outworlder:approve")
+            else:
+                flow = LOOPS / "goal"
+            if said.kind == "id":
+                there = tmp_path / "checkout" / flow.name
+                if not there.exists():
+                    mained(flow, there)
+                daemon.found[str(said.id)] = str(there), str(there.parent)
+            elif said.kind == "path" and said.entry is None:
+                mained(flow, (at / named).resolve())
+            elif said.kind == "path":
+                shutil.copytree(flow, (at / named).resolve())
         daemon.model.files["kernel.cu"] = base64.b64encode(b"kernel").decode()
         for one in SHOWN[key].entries:
             assert daemon.call("flow.describe", at=str(at), entry=one).result()

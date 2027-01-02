@@ -484,7 +484,8 @@ impl Doing {
             "called" => {
                 let of = self.of(one)?;
                 let resumable = one["resumable"] == true;
-                let made = of.called(&text("flow"), &text("task"), resumable)?;
+                let files = one["files"].as_str();
+                let made = of.called(&text("flow"), &text("task"), resumable, files)?;
                 self.made.insert(text("name"), made);
             }
             what @ ("session" | "held") => {

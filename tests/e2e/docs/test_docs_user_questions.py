@@ -171,10 +171,10 @@ _WORK = {
 
 
 def _own(world: World, *, face: bool = False) -> None:
-    """Commits the scene's flow into the project, as `@local/ship_it`."""
-    files = flow_files(".hmz/flows/ship_it", _FACED if face else _FLOW)
+    """Commits the scene's flow into the project, as `./flows/ship_it`."""
+    files = flow_files("flows/ship_it", _FACED if face else _FLOW)
     if face:
-        files[".hmz/flows/ship_it/release.html"] = _FACE
+        files["flows/ship_it/release.html"] = _FACE
     world.committed("Add the ship_it flow", files)
     world.says(_WORK)
 
@@ -182,7 +182,7 @@ def _own(world: World, *, face: bool = False) -> None:
 def _asked(world: World, *, face: bool = False) -> str:
     """Leaves an epic of `ship_it` waiting at its form, and answers its name."""
     _own(world, face=face)
-    return world.epic("@local/ship_it", _TASK, until="asked")
+    return world.epic("./flows/ship_it", _TASK, until="asked")
 
 
 async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
@@ -357,7 +357,7 @@ def test_nobody_is_there_from_the_command_line(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/ship_it",
+            "./flows/ship_it",
             "-a",
             f"coder={AGENT}",
             "-p",

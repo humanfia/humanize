@@ -2,17 +2,17 @@ hmz-flow(1)
 
 # NAME
 
-hmz-flow - list flows, show what one declares, check and set up an epic, and install flows
+hmz-flow - list the flows of a catalogue, show what one declares, and check and set up an epic
 
 # SYNOPSIS
 
-*hmz flow list*
+*hmz flow list* [_CATALOG_]
 
-*hmz flow show* _NAME_
+*hmz flow show* _FLOW_ [*--flow-env* _SPEC_]
 
 *hmz flow backends*
 
-*hmz flow check* _FLOW_ [*-a* _ROLE_=_AGENT_]... [*-e* _ROLE_=_ENV_]...
+*hmz flow check* _FLOW_ [*--flow-env* _SPEC_] [*-a* _ROLE_=_AGENT_]... [*-e* _ROLE_=_ENV_]...
 \[*-p* _KEY_=_VALUE_]... [*--profile-flow*] [*--profile-environment*]
 \[*--backup* _NAME_]... [*--resume*]
 
@@ -20,60 +20,37 @@ hmz-flow - list flows, show what one declares, check and set up an epic, and ins
 \[*-p* _KEY_=_VALUE_]... [*--profile-flow*] [*--profile-environment*]
 \[*--backup* _NAME_]...
 
-*hmz flow fork* _FLOW_
-
-*hmz flow install* _FLOW_ [*--version* _VERSION_]
-
-*hmz flow rm* _FLOW_ [*-y*]
-
-*hmz flow source list*
-
-*hmz flow source show* _NAME_
-
-*hmz flow source add* _URL_ [*--name* _NAME_]
-
-*hmz flow source rm* _NAME_ [*-y*]
-
-*hmz flow source sync* _NAME_
-
 Every form also takes global options *-t*/*--target* _NAME_, *--json*,
-*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *list*, *show*,
-*check*, *setup* and *fork* also take *-w*/*--workspace* _DIR_.
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *show*, *check* and
+*setup* also take *-w*/*--workspace* _DIR_.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on flows and flow sources (formerly
-known as flowverses: directories, archives, or Git repositories whose root
-*hmz.toml* declares *type = "flowverse"*). A _FLOW_ of *check* or _URL_ of
-*source add* beginning *./* or *../* is resolved against the current directory;
-any other is sent as written.
+A group of declared commands (see *hmz*(1)) on flows. A _FLOW_ is a path or an
+id, as *hmz-run*(1) reads *-f*, and is refused the same way, with status 2,
+before a daemon is called. A relative path is sent as written: it is taken on
+the machine of the flow env, from its directory.
 
-*list*, *show*, *backends*
-	List every flow available in the workspace (one entry per entry point,
-	plus skipped entries with reasons); inspect a flow's declarations and last
-	workspace setup; list available harnesses, accounts, models and env
-	drivers.
+*list*
+	The flows the public catalogue lists, or the catalogue whose id is
+	_CATALOG_: each one's whole id, description and versions. Nothing it lists
+	is fetched or run; a catalogue is for looking alone, and being listed in
+	one is no review.
 
-*check*, *setup*, *fork*
-	Validate a flow configuration without starting an epic (*check*); save the
-	configuration as the workspace's remembered setup for _FLOW_ (*setup*);
-	copy _FLOW_ unpacked into _WORKSPACE_/.hmz/flows/_ID_ (*fork*).
+*show*
+	What _FLOW_ declares, and the set-up last kept for it in the workspace. Its
+	code is read where an epic of it would run: an id is fetched on that
+	machine, and its code runs there as the user, outside the sandbox. What was
+	fetched is written to standard error. For a flow env whose driver makes
+	what it opens, a container or a job, nothing is opened, fetched or run,
+	and what the flow declares is told once an epic of it has started.
 
-*install*, *rm*
-	Install _FLOW_ (*@*_SOURCE_*/*_ID_ or an _ID_ from *official*) at
-	*--version* (defaulting to the newest non-prerelease semver tag or
-	*current*), or uninstall _FLOW_ (confirming unless *-y*). Refused while an
-	epic is running on the controller. A package of format 1 may name a set-up
-	command, which the controller runs as its user, outside any sandbox, as
-	_FLOW_ is installed, updated or switched. Only install trusted code.
+*backends*
+	The harnesses, accounts, models and env drivers there are.
 
-*source list*, *source show*, *source add*, *source rm*, *source sync*
-	Manage flow sources: list configured sources, installed flows, updates and
-	skipped refs (*source list*); inspect one source and its flows/versions
-	(*source show*); register and fetch a new source (*source add*); remove a
-	source and every flow installed from it, confirming unless *-y* (*source
-	rm*, refused while an epic is running); or re-fetch a source and refresh
-	its tags (*source sync*).
+*check*, *setup*
+	Check an epic of _FLOW_ without starting it, reading the flow as *show*
+	does (*check*); keep the set-up as the workspace's for _FLOW_ (*setup*).
 
 # OPTIONS
 
@@ -84,13 +61,10 @@ any other is sent as written.
 *--profile-flow*, *--profile-environment*, *--backup* _NAME_, *--resume*
 	*check*, *setup*: profiling, backup targets, and resume validation.
 
-*--version* _VERSION_
-	*install*: specific tag, ref, or *current*.
+*--flow-env* _SPEC_
+	*show*, *check*: where the flow itself runs, as *hmz-run*(1) reads it.
 
-*--name* _NAME_
-	*source add*: local name for the flow source (defaults to URL basename).
-
-*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *-y*, *--yes*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	Global options (see *hmz*(1)).
 
 *-h*, *--help*
@@ -102,8 +76,7 @@ any other is sent as written.
 	Done.
 
 *1*
-	Refused, *check* found the epic would be refused, or confirmation not
-	answered yes.
+	Refused, or *check* found the epic would be refused.
 
 *2*
 	Usage error.
@@ -120,20 +93,12 @@ None.
 
 # FILES
 
-On the controller's machine:
-
-_${XDG_DATA_HOME}/hmz/flows/NAME/hmz.toml_
-	Flow source reference written by *source add* and deleted by *source rm*.
-
-_${XDG_DATA_HOME}/hmz/flowverses/SOURCE/installed/ID/_
-	Installed flows and their *.installed.json* metadata.
+None: the daemon keeps what is fetched (*hmz-daemon*(1)).
 
 # EXAMPLES
 
 ```
 hmz flow list
-hmz flow check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5
-hmz flow source add git+https://github.com/acme/flows --name team
-hmz flow source sync team
-hmz flow install @team/review --version v1.2.0
+hmz flow show github.com/humanfia/basic-flows/ralph_loop
+hmz flow check ./flows/review -a coder=claude/claude-opus-5:high -p budget.cost=5
 ```

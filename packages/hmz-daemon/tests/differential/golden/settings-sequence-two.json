@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -438,7 +438,7 @@
   {
    "method": "settings.set",
    "params": {
-    "flow": "git+https://h/x#y",
+    "flow": "h.example/x//y",
     "remembered": {
      "agents": {
       "b": "codex/a/b:c:low",
@@ -462,9 +462,9 @@
     "chat": "",
     "details": false,
     "every_epic": false,
-    "flow": "git+https://h/x#y",
+    "flow": "h.example/x//y",
     "flows": [
-     "git+https://h/x#y"
+     "h.example/x//y"
     ],
     "harness_sessions": false,
     "ice_servers": [
@@ -520,7 +520,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   },
   {
    "method": "workspaces.add",
@@ -567,7 +567,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   },
   {
    "method": "settings.forget",
@@ -624,7 +624,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   }
  ],
  "files": {
@@ -634,7 +634,7 @@
   },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"h.example/x//y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   }
  },
  "told": []

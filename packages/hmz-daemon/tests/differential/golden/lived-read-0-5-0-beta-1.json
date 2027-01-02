@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -253,7 +253,7 @@
   {
    "method": "settings.get",
    "params": {
-    "flow": "@local/works:carries",
+    "flow": "./.hmz/flows/works:carries",
     "workspace": "<root>/project"
    },
    "result": {
@@ -301,14 +301,9 @@
     },
     "prefer": "native",
     "remembered": {
-     "agents": {
-      "worker": "claude/claude-haiku-4-5:auto"
-     },
+     "agents": {},
      "backup": null,
-     "budget": {
-      "duration": "PT1M",
-      "graceful": true
-     },
+     "budget": {},
      "envs": {},
      "params": {},
      "profile_environment": false,
@@ -5207,8 +5202,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -5233,8 +5227,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5270,8 +5263,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5303,8 +5295,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5332,8 +5323,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -5358,8 +5348,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5389,8 +5378,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5424,8 +5412,7 @@
       ],
       "requires_python": "",
       "site": "<root>/cache/hmz/harnessdrivers/echo-cli/<hex 15>/site",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5454,8 +5441,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5488,8 +5474,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5516,8 +5501,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5546,8 +5530,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5575,8 +5558,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5605,8 +5587,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5631,8 +5612,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5659,8 +5639,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -5689,8 +5668,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "shadowed": [],
@@ -5736,8 +5714,7 @@
     "requires_python": "",
     "shadowed": [],
     "site": "<root>/cache/hmz/harnessdrivers/echo-cli/<hex 15>/site",
-    "url": "",
-    "verse": ""
+    "url": ""
    },
    "session": "test"
   },
@@ -5765,8 +5742,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/docker",
@@ -5788,8 +5764,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/local",
@@ -5811,8 +5786,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<root>/data/hmz/envdrivers/skybox",
@@ -5836,8 +5810,7 @@
       "ready": true,
       "requires_python": "",
       "site": "<root>/cache/hmz/envdrivers/skybox/<hex 15>/site",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/slurm",
@@ -5859,8 +5832,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/ssh",
@@ -5882,8 +5854,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/swarm",
@@ -5905,8 +5876,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "shadowed": [],
@@ -5942,308 +5912,156 @@
     "requires_python": "",
     "shadowed": [],
     "site": "<root>/cache/hmz/envdrivers/skybox/<hex 15>/site",
-    "url": "",
-    "verse": ""
+    "url": ""
    },
    "session": "test"
   },
   {
-   "method": "flowverses.list",
+   "method": "flows.get",
    "params": {
+    "flow": "./.hmz/flows/works:carries",
+    "load": true,
     "workspace": "<root>/project"
    },
    "result": {
-    "installed": [
+    "agents": [
      {
-      "commit": "<hex 16>",
-      "flow": "@more/other",
-      "id": "other",
-      "path": "flows/other",
-      "skills": {},
-      "url": "git+file://<root>/srv/theirs#flows/other",
-      "verse": "more",
-      "version": "v1.0.0"
-     },
-     {
-      "commit": "<hex 16>",
-      "flow": "@theirs/inner",
-      "id": "inner",
-      "path": "flows/inner",
-      "skills": {},
-      "url": "git+file://<root>/srv/theirs",
-      "verse": "theirs",
-      "version": "current"
+      "auto": false,
+      "clis": [
+       "claude",
+       "codex",
+       "dsh",
+       "litellm"
+      ],
+      "harness": "",
+      "multiple": false,
+      "name": "worker",
+      "permission": {
+       "granular": [],
+       "network": true,
+       "preset": "workspace-write"
+      },
+      "required": true,
+      "skills": []
      }
     ],
-    "skipped": [],
-    "updates": [],
-    "verses": [
+    "description": "Keeps what it did, and goes on from it.",
+    "entries": [
      {
-      "edited": false,
-      "error": "",
-      "fetched": false,
-      "fixed": true,
-      "installed": 0,
-      "name": "official",
-      "origin": "builtin",
-      "source": "git",
-      "url": "git+https://github.com/humanfia/flowverse"
+      "description": "Keeps what it did, and goes on from it.",
+      "key": "carries",
+      "name": ""
      },
      {
-      "edited": true,
-      "error": "",
-      "fetched": true,
-      "fixed": false,
-      "installed": 1,
-      "name": "more",
-      "origin": "user",
-      "source": "git",
-      "url": "git+file://<root>/srv/more"
-     },
-     {
-      "edited": true,
-      "error": "",
-      "fetched": true,
-      "fixed": false,
-      "installed": 1,
-      "name": "theirs",
-      "origin": "user",
-      "source": "git",
-      "url": "git+file://<root>/srv/theirs"
+      "description": "Ends as it is told to.",
+      "key": "works",
+      "name": ""
      }
-    ]
+    ],
+    "envs": [
+     {
+      "auto": true,
+      "capabilities": [
+       "FilesEnvMixin",
+       "ScratchDirEnvMixin",
+       "ShellEnvMixin",
+       "SubdirEnvMixin",
+       "TemporaryClonedDirEnvMixin"
+      ],
+      "cpu": 0,
+      "driver": "",
+      "gpu": 0,
+      "gpu_memory": 0,
+      "image": "",
+      "memory": "<int>",
+      "name": "workspace",
+      "pool": false,
+      "required": true
+     }
+    ],
+    "name": "works",
+    "params": {
+     "additionalProperties": false,
+     "properties": {
+      "how": {
+       "default": "returns",
+       "type": "string"
+      }
+     },
+     "title": "Params",
+     "type": "object"
+    },
+    "ref": "<root>/project/.hmz/flows/works:carries",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": true,
+    "resumed": "",
+    "resumes": false
    },
    "session": "test"
   },
   {
-   "method": "flowverses.get",
+   "method": "flows.get",
    "params": {
-    "name": "theirs"
+    "flow": "<root>/data/hmz/flows/mine",
+    "workspace": "<root>/project"
    },
    "result": {
-    "edited": true,
-    "error": "",
-    "fetched": true,
-    "fixed": false,
-    "flows": [
+    "agents": null,
+    "description": "About mine",
+    "entries": [
      {
-      "default": "current",
-      "description": "About inner",
-      "entries": [
-       {
-        "description": "",
-        "key": "one",
-        "name": "one"
-       },
-       {
-        "description": "",
-        "key": "two",
-        "name": "two"
-       }
-      ],
-      "flow": "@theirs/inner",
-      "id": "inner",
-      "installed": "current",
-      "kind": "flow",
-      "name": "The inner",
-      "path": "flows/inner",
-      "url": "git+file://<root>/srv/theirs",
-      "versions": [
-       {
-        "commit": "<hex 16>",
-        "prerelease": false,
-        "ref": "",
-        "semver": false,
-        "version": "current"
-       }
-      ]
-     },
-     {
-      "default": "current",
-      "description": "About other",
-      "entries": [
-       {
-        "description": "",
-        "key": "main",
-        "name": "main"
-       }
-      ],
-      "flow": "@theirs/other",
-      "id": "other",
-      "installed": "",
-      "kind": "flow",
-      "name": "The other",
-      "path": "flows/other",
-      "url": "git+file://<root>/srv/theirs",
-      "versions": [
-       {
-        "commit": "<hex 16>",
-        "prerelease": false,
-        "ref": "",
-        "semver": false,
-        "version": "current"
-       }
-      ]
-     }
-    ],
-    "name": "theirs",
-    "origin": "user",
-    "skipped": [],
-    "source": "git",
-    "url": "git+file://<root>/srv/theirs"
-   },
-   "session": "test"
-  },
-  {
-   "method": "flowverses.get",
-   "params": {
-    "name": "more"
-   },
-   "result": {
-    "edited": true,
-    "error": "",
-    "fetched": true,
-    "fixed": false,
-    "flows": [
-     {
-      "default": "current",
-      "description": "About extra",
-      "entries": [
-       {
-        "description": "",
-        "key": "main",
-        "name": "main"
-       }
-      ],
-      "flow": "@more/extra",
-      "id": "extra",
-      "installed": "",
-      "kind": "flow",
-      "name": "The extra",
-      "path": "flows/extra",
-      "url": "git+file://<root>/srv/more",
-      "versions": [
-       {
-        "commit": "<hex 17>",
-        "prerelease": false,
-        "ref": "",
-        "semver": false,
-        "version": "current"
-       }
-      ]
-     },
-     {
-      "default": "v1.0.0",
       "description": "",
-      "entries": [
-       {
-        "description": "",
-        "key": "main",
-        "name": "main"
-       }
-      ],
-      "flow": "@more/other",
-      "id": "other",
-      "installed": "v1.0.0",
-      "kind": "ref",
-      "name": "other",
-      "path": "",
-      "url": "git+file://<root>/srv/theirs#flows/other",
-      "versions": [
-       {
-        "commit": "<hex 16>",
-        "prerelease": false,
-        "ref": "v1.0.0",
-        "semver": true,
-        "version": "v1.0.0"
-       }
-      ]
+      "key": "main",
+      "name": "main"
      }
     ],
-    "name": "more",
-    "origin": "user",
-    "skipped": [],
-    "source": "git",
-    "url": "git+file://<root>/srv/more"
-   },
-   "session": "test"
-  },
-  {
-   "method": "flows.list",
-   "params": {
-    "workspace": "<root>/project"
-   },
-   "result": {
-    "flow": "@local/works:carries",
-    "flows": [
-     {
-      "about": "About other",
-      "name": "@more/other",
-      "whose": "more"
-     },
-     {
-      "about": "",
-      "name": "@theirs/inner:one",
-      "whose": "theirs"
-     },
-     {
-      "about": "",
-      "name": "@theirs/inner:two",
-      "whose": "theirs"
-     },
-     {
-      "about": "Keeps what it did, and goes on from it.",
-      "name": "@local/works:carries",
-      "whose": "local"
-     },
-     {
-      "about": "Ends as it is told to.",
-      "name": "@local/works:works",
-      "whose": "local"
-     },
-     {
-      "about": "About mine",
-      "name": "@user/mine",
-      "whose": "user"
-     }
-    ],
-    "running": [],
-    "skipped": []
+    "envs": null,
+    "name": "main",
+    "params": null,
+    "ref": "<root>/data/hmz/flows/mine:main",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": null,
+    "resumed": "",
+    "resumes": null
    },
    "session": "test"
   },
   {
    "error": {
-    "code": 404,
-    "message": "@theirs/inner:one cannot be set up: <root>/data/hmz/flowverses/theirs/installed/inner: [entries.one] names __init__:one, which is not there"
+    "code": 400,
+    "message": "@theirs/inner:one: \"@theirs/inner:one\" is no flow reference: \"@theirs\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
    },
    "method": "flows.get",
    "params": {
-    "name": "@theirs/inner:one",
+    "flow": "@theirs/inner:one",
     "workspace": "<root>/project"
    },
    "session": "test"
   },
   {
    "error": {
-    "code": 404,
-    "message": "@more/other cannot be set up: <root>/data/hmz/flowverses/more/installed/other: [entries.main] names __init__:main, which is not a flow: decorate it with @flow"
+    "code": 400,
+    "message": "@user/mine: \"@user/mine\" is no flow reference: \"@user\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
    },
    "method": "flows.get",
    "params": {
-    "name": "@more/other",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "@user/mine cannot be set up: <root>/data/hmz/flows/mine: [entries.main] names __init__:main, which is not a flow: decorate it with @flow"
-   },
-   "method": "flows.get",
-   "params": {
-    "name": "@user/mine",
+    "flow": "@user/mine",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -15292,11 +15110,11 @@
       "nous": "claude/claude-haiku-4-5",
       "preset": "read-only",
       "scope": "daemon",
-      "slot": "ai:<hex 18>",
+      "slot": "ai:<hex 16>",
       "state": "folded",
       "title": "hello",
       "updated": "<time>",
-      "workspace": "<root>/data/hmz/ai/<hex 19>"
+      "workspace": "<root>/data/hmz/ai/<hex 17>"
      }
     ]
    },
@@ -15973,7 +15791,7 @@
       "ended": "<time>",
       "epic": "<stamp 2>",
       "flow": "@local/works:carries",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 2>",
@@ -15987,7 +15805,7 @@
       "ended": "<time>",
       "epic": "<stamp 3>",
       "flow": "@local/works:carries",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "done",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 3>",
@@ -16001,7 +15819,7 @@
       "ended": "<time>",
       "epic": "<stamp 4>",
       "flow": "@local/works:carries",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 4>",
@@ -16015,7 +15833,7 @@
       "ended": "<time>",
       "epic": "<stamp 5>",
       "flow": "@local/works:works",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "failed",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 5>",
@@ -16029,7 +15847,7 @@
       "ended": "<time>",
       "epic": "<stamp 6>",
       "flow": "@local/works:works",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "done",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 6>",
@@ -16046,10 +15864,10 @@
       "head": "",
       "here": false,
       "how": "stopped",
-      "key": "their-machine/-srv-somebody-home-of-an-older1-data-hmz-ai-<hex 20>/<stamp 7>",
+      "key": "their-machine/-srv-somebody-home-of-an-older1-data-hmz-ai-<hex 18>/<stamp 7>",
       "machine": "their-machine",
       "task": "hello",
-      "workspace": "/srv/somebody/home-of-an-older1/data/hmz/ai/<hex 20>"
+      "workspace": "/srv/somebody/home-of-an-older1/data/hmz/ai/<hex 18>"
      },
      {
       "began": "<time>",
@@ -16057,7 +15875,7 @@
       "ended": "<time>",
       "epic": "<stamp 8>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 8>",
@@ -16071,7 +15889,7 @@
       "ended": "<time>",
       "epic": "<stamp 9>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 9>",
@@ -16085,7 +15903,7 @@
       "ended": "<time>",
       "epic": "<stamp 10>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 10>",
@@ -16099,7 +15917,7 @@
       "ended": "<time>",
       "epic": "<stamp 11>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 11>",
@@ -16113,7 +15931,7 @@
       "ended": "<time>",
       "epic": "<stamp 12>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 12>",
@@ -16127,7 +15945,7 @@
       "ended": "<time>",
       "epic": "<stamp 13>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 13>",
@@ -16141,7 +15959,7 @@
       "ended": "<time>",
       "epic": "<stamp 14>",
       "flow": "",
-      "head": "<hex 21>",
+      "head": "<hex 19>",
       "here": false,
       "how": "stopped",
       "key": "their-machine/-srv-somebody-home-of-an-older1-project/<stamp 14>",
@@ -16254,7 +16072,7 @@
       "archived": false,
       "asking": [],
       "began": "<time>",
-      "env": "local<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 23>",
+      "env": "local<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 21>",
       "folderless": false,
       "id": "<stamp 11>",
       "model": "claude-haiku-4-5",
@@ -16271,7 +16089,7 @@
       "state": "resting",
       "title": "in a worktree that is lost",
       "updated": "<time>",
-      "workdir": "<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 23>",
+      "workdir": "<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 21>",
       "workspace": "<root>/project"
      },
      {
@@ -16279,7 +16097,7 @@
       "archived": false,
       "asking": [],
       "began": "<time>",
-      "env": "local<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 24>",
+      "env": "local<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 22>",
       "folderless": false,
       "id": "<stamp 12>",
       "model": "claude-haiku-4-5",
@@ -16296,7 +16114,7 @@
       "state": "resting",
       "title": "in a worktree",
       "updated": "<time>",
-      "workdir": "<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 24>",
+      "workdir": "<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 22>",
       "workspace": "<root>/project"
      },
      {
@@ -16434,7 +16252,7 @@
       "archived": false,
       "asking": [],
       "began": "<time>",
-      "env": "local<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 23>",
+      "env": "local<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 21>",
       "folderless": false,
       "id": "<stamp 11>",
       "model": "claude-haiku-4-5",
@@ -16451,7 +16269,7 @@
       "state": "resting",
       "title": "in a worktree that is lost",
       "updated": "<time>",
-      "workdir": "<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 23>",
+      "workdir": "<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 21>",
       "workspace": "<root>/project"
      },
      {
@@ -16459,7 +16277,7 @@
       "archived": false,
       "asking": [],
       "began": "<time>",
-      "env": "local<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 24>",
+      "env": "local<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 22>",
       "folderless": false,
       "id": "<stamp 12>",
       "model": "claude-haiku-4-5",
@@ -16476,7 +16294,7 @@
       "state": "resting",
       "title": "in a worktree",
       "updated": "<time>",
-      "workdir": "<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 24>",
+      "workdir": "<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 22>",
       "workspace": "<root>/project"
      },
      {
@@ -16672,7 +16490,7 @@
    },
    "result": {
     "epic": "<stamp 6>",
-    "layout": "<hex 25>",
+    "layout": "<hex 23>",
     "live": false,
     "origin": 1798301946.142,
     "processes": [
@@ -16870,7 +16688,7 @@
    },
    "result": {
     "epic": "<stamp 5>",
-    "layout": "<hex 25>",
+    "layout": "<hex 23>",
     "live": false,
     "origin": 1798301946.21,
     "processes": [
@@ -17073,7 +16891,7 @@
    },
    "result": {
     "epic": "<stamp 4>",
-    "layout": "<hex 25>",
+    "layout": "<hex 23>",
     "live": false,
     "origin": 1798301946.289,
     "processes": [
@@ -17277,7 +17095,7 @@
    },
    "result": {
     "epic": "<stamp 3>",
-    "layout": "<hex 25>",
+    "layout": "<hex 23>",
     "live": false,
     "origin": 1798301946.461,
     "processes": [
@@ -17479,7 +17297,7 @@
    },
    "result": {
     "epic": "<stamp 2>",
-    "layout": "<hex 25>",
+    "layout": "<hex 23>",
     "live": false,
     "origin": 1798301946.537,
     "processes": [
@@ -17674,7 +17492,7 @@
    },
    "result": {
     "epic": "<stamp 1>",
-    "layout": "<hex 25>",
+    "layout": "<hex 23>",
     "live": false,
     "origin": 1798301947.611,
     "processes": [
@@ -18095,7 +17913,7 @@
     ],
     "began": "<time>",
     "earlier": 0,
-    "env": "local<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 24>",
+    "env": "local<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 22>",
     "folderless": false,
     "forked": "",
     "id": "<stamp 12>",
@@ -18173,7 +17991,7 @@
      }
     ],
     "updated": "<time>",
-    "workdir": "<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 24>",
+    "workdir": "<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 22>",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -18225,7 +18043,7 @@
     ],
     "began": "<time>",
     "earlier": 0,
-    "env": "local<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 23>",
+    "env": "local<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 21>",
     "folderless": false,
     "forked": "",
     "id": "<stamp 11>",
@@ -18303,7 +18121,7 @@
      }
     ],
     "updated": "<time>",
-    "workdir": "<root>/state/hmz/envs/project-<hex 22>/worktrees/head-<hex 23>",
+    "workdir": "<root>/state/hmz/envs/project-<hex 20>/worktrees/head-<hex 21>",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -18761,7 +18579,7 @@
     ],
     "archived": false,
     "asking": [],
-    "at": "<root>/data/hmz/chats/<root>-data-hmz-ai-<hex 19>/<stamp 7>",
+    "at": "<root>/data/hmz/chats/<root>-data-hmz-ai-<hex 17>/<stamp 7>",
     "backed": {
      "own": {
       "at": "<time>",
@@ -18775,7 +18593,7 @@
     ],
     "began": "<time>",
     "earlier": 0,
-    "env": "local<root>/data/hmz/ai/<hex 19>",
+    "env": "local<root>/data/hmz/ai/<hex 17>",
     "folderless": false,
     "forked": "",
     "id": "<stamp 7>",
@@ -18853,8 +18671,8 @@
      }
     ],
     "updated": "<time>",
-    "workdir": "<root>/data/hmz/ai/<hex 19>",
-    "workspace": "<root>/data/hmz/ai/<hex 19>"
+    "workdir": "<root>/data/hmz/ai/<hex 17>",
+    "workspace": "<root>/data/hmz/ai/<hex 17>"
    },
    "session": "test"
   },
@@ -18862,7 +18680,7 @@
    "method": "btw.list",
    "params": {
     "chat": "<stamp 7>",
-    "workspace": "<root>/data/hmz/ai/<hex 19>"
+    "workspace": "<root>/data/hmz/ai/<hex 17>"
    },
    "result": {
     "asides": []
@@ -18876,8 +18694,6 @@
     "data/hmz/chats/<root>-project/<stamp 15>/host.log": "new, -rw-------",
     "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": "written",
     "data/hmz/epics/<root>-project/<stamp 1>/host.log": "new, -rw-------",
-    "data/hmz/flowverses/more/installed/other": "drwxr-xr-x to drwx------",
-    "data/hmz/flowverses/theirs/installed/inner": "drwxr-xr-x to drwx------",
     "run/hmz/backup/own/.git/FETCH_HEAD": "written",
     "run/hmz/backup/own/.git/logs/HEAD": "written",
     "run/hmz/coganchor.json": "written",
@@ -18905,11 +18721,11 @@
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 26>/.git/index": "as it was",
-    "data/hmz/flowverses/theirs/clones/<hex 27>/.git/index": "as it was",
+    "data/hmz/flowverses/more/clones/<hex 24>/.git/index": "as it was",
+    "data/hmz/flowverses/theirs/clones/<hex 25>/.git/index": "as it was",
     "project/.git/index": "as it was",
     "run/hmz/backup/own/.git/index": "written",
-    "run/hmz/pinned/<hex 28>/<hex 16>/.git/index": "as it was",
+    "run/hmz/pinned/<hex 26>/<hex 27>/.git/index": "as it was",
     "srv/more/.git/index": "as it was",
     "srv/theirs/.git/index": "as it was"
    }

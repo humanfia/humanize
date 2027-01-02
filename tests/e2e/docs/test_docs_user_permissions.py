@@ -186,7 +186,7 @@ def test_a_chat_begun_is_set_to_read_only(world: World) -> None:
 
 def test_a_read_only_role_cannot_write(world: World) -> None:
     _runs_commands()
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     flows.mkdir(parents=True, exist_ok=True)
     write_flow(flows / "audit", _FLOW)
     world.says(
@@ -207,7 +207,7 @@ def test_a_read_only_role_cannot_write(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/audit",
+            "./flows/audit",
             "-a",
             f"auditor={AGENT}",
             "-p",

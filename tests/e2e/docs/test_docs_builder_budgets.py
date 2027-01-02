@@ -149,8 +149,8 @@ _SAYS = {
 
 
 def _own(world: World, name: str, source: str) -> None:
-    """Puts a flow among the project's own, as `@local/<name>`: its one entry point, `<name>`."""
-    flow = world.workspace / ".hmz" / "flows" / name
+    """Puts a flow among the project's own, as `./flows/<name>`: its one entry point, `main`."""
+    flow = world.workspace / "flows" / name
     flow.mkdir(parents=True)
     write_flow(flow, source, **{name: name})
 
@@ -173,7 +173,7 @@ def test_a_turn_over_its_own_limit_is_cut_off_and_the_flow_goes_on(
             "hmz",
             "run",
             "-f",
-            "@local/capped",
+            "./flows/capped",
             "-a",
             f"coder={AGENT}",
             "-p",
@@ -200,7 +200,7 @@ def test_a_called_flow_is_ended_by_its_own_budget_in_the_app(world: World) -> No
             "Summarise": "A discount code at checkout, tested, with the codes in a file.",
         }
     )
-    name = world.epic("@local/drafted", _TASK, budget={"output_tokens": 20000})
+    name = world.epic("./flows/drafted", _TASK, budget={"output_tokens": 20000})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         expect(page.get_by_text("Done", exact=True).first).to_be_visible()

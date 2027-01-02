@@ -7,7 +7,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::naming::is_verse;
 use crate::accounts::known::Known as Harnesses;
 use crate::harness::added::{broken, command};
 use crate::nous::book::Book;
@@ -199,7 +198,9 @@ pub fn words(line: &str) -> Option<Vec<String>> {
 
 /// Whether a machine may be called that.
 pub fn is_machine(name: &str) -> bool {
-    is_verse(name)
+    static NAMED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9._-]*\z").expect("a pattern"));
+    NAMED.is_match(name)
 }
 
 /// Whether an env driver may be called that.

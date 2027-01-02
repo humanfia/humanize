@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.flows import HarnessKind
-from tests.e2e.real import needs
+from tests.e2e.real import needs, published
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -97,7 +97,7 @@ def test_the_harness_does_a_real_task(harness: HarnessKind, workspace: Path) -> 
 
     ran = _run(
         [
-            *(sys.executable, "-m", "hmz", "run", "-f", "ralph_loop"),
+            *(sys.executable, "-m", "hmz", "run", "-f", published("ralph_loop")),
             *("-a", f"agent={harness}/{model}", "-p", BUDGET, TASK),
         ],
         workspace,

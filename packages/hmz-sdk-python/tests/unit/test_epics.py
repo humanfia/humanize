@@ -120,8 +120,8 @@ GOT: dict[str, Any] = {
     "name": "e2",
     "at": "/data/hmz/epics/w/e2",
     "workspace": "/w",
-    "flow": "goal",
-    "ref": "@local/goal",
+    "flow": "./goal",
+    "ref": "/w/goal:main",
     "task": "win\nfor real",
     "began": "2026-12-07T00:00:00Z",
     "ended": "",
@@ -267,7 +267,7 @@ def test_an_epic_is_read_back_as_its_record(daemon: Daemon) -> None:
         ),
     )
     assert (ran.ref, ran.envs, ran.params, ran.budget) == (
-        "@local/goal",
+        "/w/goal:main",
         ("docker",),
         {"rounds": 2},
         {"cost": 1},
@@ -357,16 +357,18 @@ def test_another_refusal_of_a_read_is_raised(daemon: Daemon) -> None:
 def test_the_epic_resumed_is_the_one_the_daemon_chooses_for_the_flow(
     daemon: Daemon,
 ) -> None:
-    chosen = {"@local/goal": "e1", "@local/other": ""}
+    chosen = {"./goal": "e1", "./other": ""}
 
     def gets(params: dict[str, Any]) -> dict[str, Any]:
-        name = params["name"]
+        name = params["flow"]
+        assert params["load"] is True
         if name not in chosen:
-            raise Refused(f"{name} is not a flow on offer here.", code=404)
+            raise Refused(f"{name}: there is no package there.", code=404)
         return {
             "name": name,
-            "ref": name,
+            "ref": f"/w/{name[2:]}:main",
             "description": "",
+            "entries": [{"key": "main", "name": "", "description": ""}],
             "resumable": True,
             "resumes": bool(chosen[name]),
             "resumed": chosen[name],
@@ -379,10 +381,10 @@ def test_the_epic_resumed_is_the_one_the_daemon_chooses_for_the_flow(
     daemon.answers["flows.get"] = gets
 
     # As a run of it with `resume=True` would choose: asked of the daemon, once.
-    assert Epics().resumed("@local/goal") == "e1"
-    assert Epics().resumed("@local/other") is None
-    with pytest.raises(Refused, match="not a flow on offer"):
-        Epics().resumed("none")
+    assert Epics().resumed("./goal") == "e1"
+    assert Epics().resumed("./other") is None
+    with pytest.raises(Refused, match="no package there"):
+        Epics().resumed("./none")
     assert not daemon.asked("runs.get")
 
 
@@ -591,7 +593,7 @@ def test_an_epic_is_resumed_by_its_name_from_where_it_is_kept(
     daemon: Daemon, tmp_path: Path
 ) -> None:
     daemon.answers["runs.get"] = {"at": "/data/hmz/epics/w/e2"}
-    daemon.answers["flows.check"] = {"ref": "@local/goal"}
+    daemon.answers["flows.check"] = {"ref": "/w/goal:main"}
 
     Hmz(tmp_path).runner("goal", budget={"cost": 1}, resume="e2")
 
@@ -603,7 +605,7 @@ def test_an_epic_is_resumed_by_its_name_from_where_it_is_kept(
 def test_an_epic_by_its_directory_is_resumed_as_it_is(
     daemon: Daemon, tmp_path: Path
 ) -> None:
-    daemon.answers["flows.check"] = {"ref": "@local/goal"}
+    daemon.answers["flows.check"] = {"ref": "/w/goal:main"}
 
     Hmz(tmp_path).runner("goal", budget={"cost": 1}, resume=str(tmp_path / "e2"))
 

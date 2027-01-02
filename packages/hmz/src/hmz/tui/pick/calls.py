@@ -40,7 +40,7 @@ __all__ = [
     "_session",
     "agents_here",
     "apart",
-    "flows_here",
+    "catalogued",
     "keeps_here",
     "kept_here",
     "remotes",
@@ -288,25 +288,22 @@ def agents_here(
     )
 
 
-def flows_here(workspace: str) -> tuple[str, ...] | None:
-    """The flows on offer in a workspace, by name, as this machine's daemon lists them.
+def catalogued() -> tuple[str, ...] | None:
+    """The flows the public catalogue lists, by id, as this machine's daemon reads it.
 
-    Args:
-      workspace: The workspace, which need not exist: its own flows are among them.
+    `catalog.list`: the daemon fetches the catalogue's repository; nothing it lists is fetched
+    or run.
 
     Returns:
-      Their names, in the order `flows.list` answers them, or None for a daemon that was not
-      reached.
+      Their ids, in the order `catalog.list` answers them, or None for a daemon that was not
+      reached or a catalogue it could not read.
     """
     try:
-        said = cast(
-            "dict[str, Any]",
-            _rpc(LOCAL_DAEMON, "flows.list", {"workspace": workspace}) or {},
-        )
+        said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "catalog.list") or {})
     except _UNREACHED:
         return None
     listed = cast("list[dict[str, Any]]", said.get("flows") or [])
-    return tuple(str(one.get("name") or "") for one in listed)
+    return tuple(str(one.get("id") or "") for one in listed)
 
 
 def kept_here(workspace: str, flow: str | None = None) -> dict[str, Any]:

@@ -1,10 +1,10 @@
 // The env drivers: what a runtime, and an `-e`, may be of. Each found on the daemon's machine --
-// shipped with hmz, installed for its user or from a flowverse. Each row shows where
+// shipped with hmz, or installed for its user. Each row shows where
 // it was found, its id, what an environment of it may ask for
 // (its mixins) and which pool it draws from, and why it cannot be used where it cannot: its
 // host would not start, or its dependencies are not installed yet. One is installed from a
-// directory or an archive on the daemon's machine, a git URL, an https archive or a flowverse
-// (`@<verse>/<id>`). Project sources appear under skipped. Only the installed copies are active.
+// directory or an archive on the daemon's machine, a git URL or an https archive. Project sources
+// appear under skipped. Only the installed copies are active.
 
 import { unread } from '../../again.js'
 import { kindSaid, learnKinds } from '../../chips/environment.js'
@@ -14,7 +14,7 @@ import { t } from '../../i18n.js'
 import { toast } from '../../ui.js'
 
 /** Where a driver was found, as the page's language says it. */
-const ORIGINS = { builtin: t('Built in'), user: t('Installed'), flowverse: t('Flowverse') }
+const ORIGINS = { builtin: t('Built in'), user: t('Installed') }
 
 /** What an environment of a driver may ask it for, as the page's language says it. */
 const MIXINS = { cpu: t('CPU'), memory: t('Memory'), gpu: t('GPU'), image: t('Image@@container') }
@@ -57,8 +57,8 @@ export function draw(holder, query, parts, scope) {
     learnKinds(data.env_drivers)
     states = data.env_drivers.map((one) => ({ one, cell: h('td', { 'data-label': t('State') }, stateOf(one)) }))
     const rows = states.map(({ one, cell }) => {
-      const removable = one.origin === 'user' || one.origin === 'flowverse'
-      const handle = one.origin === 'flowverse' ? `@${one.verse}/${one.id}` : one.id
+      const removable = one.origin === 'user'
+      const handle = one.id
       return h(
         'tr',
         { 'data-hmz': 'env-driver', 'data-id': one.id, 'data-origin': one.origin },
@@ -68,7 +68,6 @@ export function draw(holder, query, parts, scope) {
           'td',
           { 'data-label': t('Source'), title: one.at },
           ORIGINS[one.origin] || one.origin,
-          one.verse ? h('div', { class: 'dim' }, `@${one.verse}`) : null,
           one.installed && one.installed.version ? h('div', { class: 'dim' }, one.installed.version) : null,
           one.origin === 'builtin' ? null : h('div', { class: 'dim mono', style: { overflowWrap: 'anywhere' } }, one.at),
         ),
@@ -114,16 +113,15 @@ export function draw(holder, query, parts, scope) {
 
   function drawInstalling() {
     const source = h('input', { type: 'text', id: 'env-driver-source', placeholder: 'git+https://example.com/toy-driver.git', autocomplete: 'off', spellcheck: 'false' })
-    const version = h('input', { type: 'text', id: 'env-driver-version', placeholder: t('The default'), autocomplete: 'off', spellcheck: 'false' })
     fill(
       installing,
       h('h2', {}, t('Install an env driver')),
-      h('p', { class: 'dim' }, t('A directory or an archive on the daemon’s machine, git+<url>[@<ref>][#<dir>], an https:// archive, or @<verse>/<id> out of a flowverse.')),
+      h('p', { class: 'dim' }, t('A directory or an archive on the daemon’s machine, git+<url>[@<ref>][#<dir>], or an https:// archive.')),
       runsAsYou(),
       h(
         'form',
         { class: 'form', onsubmit: (event) => event.preventDefault() },
-        h('div', { class: 'grid' }, h('div', { class: 'field wide' }, h('label', { for: 'env-driver-source' }, t('Source')), source), h('div', { class: 'field' }, h('label', { for: 'env-driver-version' }, t('Version')), version, h('span', { class: 'hint' }, t('Only of a flowverse’s.')))),
+        h('div', { class: 'grid' }, h('div', { class: 'field wide' }, h('label', { for: 'env-driver-source' }, t('Source')), source)),
         h(
           'div',
           { class: 'row' },
@@ -132,10 +130,9 @@ export function draw(holder, query, parts, scope) {
             async () => {
               const from = source.value.trim()
               if (!from) throw new Error(t('Say where it is installed from.'))
-              const answer = await scope.call('envdrivers.install', { source: from, ...(version.value.trim() ? { version: version.value.trim() } : {}), ...within })
+              const answer = await scope.call('envdrivers.install', { source: from, ...within })
               toast(answer.said)
               source.value = ''
-              version.value = ''
               drawListing(answer)
               ask()
             },

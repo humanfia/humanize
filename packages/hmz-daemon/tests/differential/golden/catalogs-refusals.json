@@ -1,0 +1,161 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "5.2.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "5.2.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "git.example/plain holds no catalogue: its hmz.toml is a flow, not a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/plain"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "git.example/outside holds no catalogue: hmz.toml (flowverse): flows: '../up': '../up' is not a directory inside the root"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/outside"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "git.example/nowhere cannot be fetched on this machine: there is no repository git.example/nowhere: fatal: Could not read from remote repository. Please make sure you have the correct access rights and the repository exists."
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "git.example/plain@v9: git.example/plain has no commit, tag or branch v9"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/plain@v9"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is no id of a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "github.com/humanfia/flowverse cannot be fetched on this machine: there is no repository github.com/humanfia/flowverse: fatal: Could not read from remote repository. Please make sure you have the correct access rights and the repository exists."
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./srv/plain is no id of a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "./srv/plain"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/srv/plain is no id of a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "<root>/srv/plain"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@theirs is no id of a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "@theirs"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git+https://git.example/plain is no id of a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git+https://git.example/plain"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git.example/plain:main is no id of a catalogue"
+   },
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/plain:main"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "github.com/humanfia/flowverse cannot be fetched on this machine: there is no repository github.com/humanfia/flowverse: fatal: Could not read from remote repository. Please make sure you have the correct access rights and the repository exists."
+   },
+   "method": "catalog.list",
+   "params": {},
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

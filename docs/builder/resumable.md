@@ -17,7 +17,7 @@ This flow runs for four rounds, saving the round count and the conversation afte
 
 ::: code-group
 
-```python [.hmz/flows/in_rounds/__init__.py]
+```python [flows/in_rounds/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -59,13 +59,12 @@ async def in_rounds(
     return params.rounds
 ```
 
-```toml [.hmz/flows/in_rounds/hmz.toml]
+```toml [flows/in_rounds/hmz.toml]
 format = "0"
 type = "flow"
-id = "in_rounds"
 name = "In rounds"
 
-[entries.in_rounds]
+[entries.main]
 function = "__init__:in_rounds"
 ```
 
@@ -93,7 +92,7 @@ Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow i
 1. Run the flow. Here, a small budget stops the epic after two rounds:
 
 ```sh
-hmz run -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/in_rounds -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=160 "Add a discount code to checkout"
 ```
 
@@ -102,7 +101,7 @@ hmz run -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
 2. Run it again with `--resume`. A new epic starts from the saved state and continues at round 3:
 
 ```sh
-hmz run -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -154,12 +153,12 @@ Pass `resume=True` to `Hmz().run` to pick up the newest epic, or pass an epic's 
 from hmz.sdk import Hmz
 
 hmz = Hmz()
-epic = hmz.epics.resumed("@local/in_rounds")
+epic = hmz.epics.resumed("./flows/in_rounds")
 print("picks up:", epic)
 print("rounds done:", hmz.epics.state(epic)["done"])
 
 run = hmz.run(
-    "@local/in_rounds",
+    "./flows/in_rounds",
     "Add a discount code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},

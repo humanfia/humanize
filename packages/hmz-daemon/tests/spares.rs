@@ -73,12 +73,13 @@ impl Home {
     }
 
     fn flow(&self) -> PathBuf {
-        self.env.workspace.join(".hmz/flows/tasked")
+        self.env.workspace.join("flows/tasked")
     }
 
-    /// Asks what a flow of the project declares.
+    /// Asks what a flow of the project declares, loading it.
     fn gets(&mut self, name: &str) -> Value {
-        let asked = json!({"workspace": self.env.workspace, "name": format!("@local/{name}")});
+        let flow = format!("./flows/{name}");
+        let asked = json!({"workspace": self.env.workspace, "flow": flow, "load": true});
         self.client.does("flows.get", asked)
     }
 
@@ -86,7 +87,7 @@ impl Home {
         self.client.call(
             "flows.check",
             json!({
-                "workspace": self.env.workspace, "flow": "@local/tasked",
+                "workspace": self.env.workspace, "flow": "./flows/tasked",
                 "agents": {"worker": "double/m"}, "budget": {"duration": 60},
             }),
         )
@@ -118,7 +119,8 @@ impl Home {
 
     /// Asks what the flow declares by a connection of its own, which is not waited for.
     fn asks_another(&self) -> RpcClient {
-        let params = json!({"workspace": self.env.workspace, "name": "@local/tasked"});
+        let params =
+            json!({"workspace": self.env.workspace, "flow": "./flows/tasked", "load": true});
         let asked = json!({"jsonrpc": "2.0", "id": "g", "method": "flows.get", "params": params});
         let mut client = RpcClient::connect(&self.env.sock());
         client.hello();
@@ -256,7 +258,7 @@ fn there_is_one_at_the_most() {
     let other = home.flow().with_file_name("other");
     copies(&home.flow(), &other);
     let manifest = std::fs::read_to_string(other.join("hmz.toml")).unwrap();
-    let manifest = manifest.replace("id = \"tasked\"", "id = \"other\"");
+    let manifest = manifest.replace("name = \"tasked\"", "name = \"other\"");
     std::fs::write(other.join("hmz.toml"), manifest).unwrap();
     let of_other = |count: usize| {
         let all = || lines(&other.join("workers"));
@@ -294,7 +296,7 @@ fn a_flow_that_ends_its_worker_is_told_of() {
     home.is_started(2);
     // The double fails without it as it is asked.
     std::fs::remove_file(home.flow().join("spec.json")).unwrap();
-    let asked = json!({"workspace": home.env.workspace, "name": "@local/tasked"});
+    let asked = json!({"workspace": home.env.workspace, "flow": "./flows/tasked", "load": true});
     let said = home.client.call("flows.get", asked);
     let why = said["error"]["message"].as_str().unwrap_or_default();
     assert!(why.contains("ended with status 1"), "{said}");
@@ -349,14 +351,14 @@ fn a_flow_that_hangs_holds_no_other_call_up() {
     let other = home.flow().with_file_name("other");
     copies(&home.flow(), &other);
     let manifest = std::fs::read_to_string(other.join("hmz.toml")).unwrap();
-    let manifest = manifest.replace("id = \"tasked\"", "id = \"other\"");
+    let manifest = manifest.replace("name = \"tasked\"", "name = \"other\"");
     std::fs::write(other.join("hmz.toml"), manifest).unwrap();
     std::fs::write(home.flow().join("hangs"), "").unwrap();
     let mut asking = home.asks_another();
     let hangs = home.is_started(1);
     let began = Instant::now();
     for _ in 0..3 {
-        assert_eq!(home.gets("other")["name"], "@local/other");
+        assert_eq!(home.gets("other")["name"], "other");
         home.client.does("hosts.list", json!({}));
     }
     assert!(began.elapsed() < Duration::from_secs(20));
@@ -458,7 +460,7 @@ fn the_next_epic_runs_in_the_worker_started_ahead() {
     let at = json!({"workspace": home.env.workspace});
     let sub = home.client.does("epic.attach", at)["sub"].clone();
     let start = json!({
-        "sub": sub, "flow": "@local/tasked", "task": "return", "agents": {"worker": "double/m"},
+        "sub": sub, "flow": "./flows/tasked", "task": "return", "agents": {"worker": "double/m"},
         "budget": {"duration": 60},
     });
     for round in 1..=2 {
@@ -483,7 +485,7 @@ fn a_runner_of_one_epic_starts_none_ahead() {
     let at = json!({"workspace": home.env.workspace, "slot": "exec:"});
     let sub = home.client.does("epic.attach", at)["sub"].clone();
     let start = json!({
-        "sub": sub, "flow": "@local/tasked", "task": "return", "agents": {"worker": "double/m"},
+        "sub": sub, "flow": "./flows/tasked", "task": "return", "agents": {"worker": "double/m"},
         "budget": {"duration": 60},
     });
     home.client.does("epic.start", start);
@@ -519,9 +521,9 @@ fn bare(at: &Path, base: &Path, more: &str) {
     script(at, &text);
 }
 
-/// Puts a flow of format 0 that agents have no part in among those of the project.
+/// Puts a flow of format 0 that agents have no part in under `flows/` in the project.
 fn declares(env: &IsolatedEnv, name: &str, first: &str) {
-    let at = env.workspace.join(".hmz/flows").join(name);
+    let at = env.workspace.join("flows").join(name);
     std::fs::create_dir_all(&at).unwrap();
     let manifest = format!(
         "format = \"0\"\ntype = \"flow\"\nid = \"{name}\"\nname = \"{name}\"\n\
@@ -554,8 +556,8 @@ fn the_first_package_of_a_user_is_found() {
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let asked = |name: &str| json!({"workspace": env.workspace, "name": name});
-    client.does("flows.get", asked("@local/plain"));
+    let asked = |flow: &str| json!({"workspace": env.workspace, "flow": flow, "load": true});
+    client.does("flows.get", asked("./flows/plain"));
     // The worker is no child of the daemon's: each names the home in its environment.
     let waits = || {
         let mut all = those_of(&env.tmp.path().to_string_lossy()).into_iter();
@@ -566,7 +568,7 @@ fn the_first_package_of_a_user_is_found() {
     eventually("one is started ahead", waits);
     std::fs::create_dir_all(&own).unwrap();
     std::fs::write(own.join("brought.py"), "").unwrap();
-    client.does("flows.get", asked("@local/needs"));
+    client.does("flows.get", asked("./flows/needs"));
 }
 
 /// An interpreter that looks for packages where no text names it is one all the
@@ -586,7 +588,7 @@ fn a_python_that_looks_where_no_text_names_is_used() {
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let asked = json!({"workspace": env.workspace, "name": "@local/plain"});
+    let asked = json!({"workspace": env.workspace, "flow": "./flows/plain", "load": true});
     for _ in 0..2 {
         client.does("flows.get", asked.clone());
     }

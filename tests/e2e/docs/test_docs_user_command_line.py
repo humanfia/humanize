@@ -28,7 +28,10 @@ _TASK = "Add a discount code to checkout"
 _ANSWER = "Checkout takes a discount code now: WELCOME10 is 10% off. All 6 tests pass."
 
 #: The line the page runs, without its task.
-_EXEC = f"hmz run -f goal -a worker={AGENT} -p budget.output_tokens=20000"
+_EXEC = (
+    "hmz run -f github.com/humanfia/basic-flows/goal"
+    f" -a worker={AGENT} -p budget.output_tokens=20000"
+)
 
 _ASK = "What does charge() do with an empty cart?"
 
@@ -102,7 +105,10 @@ def test_a_line_with_no_budget_is_refused(world: World) -> None:
         [
             "sh",
             "-c",
-            f'hmz run -f goal -a worker={AGENT} "{_TASK}"; echo "exit status $?"',
+            (
+                "hmz run -f github.com/humanfia/basic-flows/goal"
+                f' -a worker={AGENT} "{_TASK}"; echo "exit status $?"'
+            ),
         ],
         f"{_PAGE}-refused",
     )

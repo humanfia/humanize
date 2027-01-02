@@ -1,7 +1,7 @@
 """``hmz`` -- the whole command line, over layers that have none of their own.
 
     hmz
-    hmz run -f ralph_loop -a agent=claude/MODEL:high -p budget.cost=5 "$(cat TASK.md)"
+    hmz run -f github.com/humanfia/basic-flows/ralph_loop -a agent=claude/MODEL:high "fix the build"
     hmz chat start -a claude/MODEL:high "what does this repository do?"
 
 A few commands anybody types -- running a flow, opening the terminal interface, and moving
@@ -121,6 +121,26 @@ def _run(argv: list[str]) -> int:
         raise SystemExit(128 + signal.SIGINT) from None
 
 
+def _flow_of(argv: list[str]) -> str | None:
+    """The flow an `hmz run` line names, where it names one and asks for no help.
+
+    Read as the line is, with every other option left to the reading of the whole line.
+    """
+    import argparse
+
+    if {"-h", "--help"} & set(argv):
+        return None
+    parser = argparse.ArgumentParser(
+        add_help=False, allow_abbrev=False, exit_on_error=False
+    )
+    parser.add_argument("-f", "--flow")
+    try:
+        known, _ = parser.parse_known_args(argv)
+    except argparse.ArgumentError:
+        return None
+    return known.flow
+
+
 def _read(reads: Callable[[], Line], *, quiet: bool) -> Line:
     """The line, read, with a program of this machine's daemon there for the run.
 
@@ -164,6 +184,14 @@ def _runs(argv: list[str]) -> int:
     hmz.reports()
     end = argv.index("--") if "--" in argv else len(argv)
     quiet = "--json" in argv[:end]
+    from ._internal.flowref import fetched, refused
+
+    # A flow that is no path and no id is refused before any daemon is asked of it.
+    flow = _flow_of(argv[:end])
+    why = refused(flow) if flow is not None else None
+    if why is not None:
+        print(f"hmz run: error: argument -f/--flow: {why}", file=sys.stderr)
+        raise SystemExit(2)
     with _before():
         if plainly(argv):
             from hmz.sdk.frontend import read_line
@@ -199,6 +227,9 @@ def _runs(argv: list[str]) -> int:
                 backup=line.backup,
                 **extra,
             )
+        # What the flow named by an id was fetched as, before anything of it runs.
+        for said in fetched(running.declaration):
+            out.aside(f"hmz run: {said}")
         ended: list[int] = []
         running.watch(shown.heard)
         running.opened(shown.opened)

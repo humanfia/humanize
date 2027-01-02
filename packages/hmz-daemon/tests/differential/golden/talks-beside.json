@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -475,7 +475,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./talks:talks\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"talks:talks\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"does\": \"works\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 8, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 8, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 16, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 16, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./talks:talks\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/talks:talks\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"does\": \"works\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 8, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 8, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 16, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 16, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
@@ -678,7 +678,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -713,7 +713,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "talks:talks",
+     "ref": "<root>/project/talks:talks",
      "resume": "",
      "roles": [
       "worker"
@@ -1167,7 +1167,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "talks:talks",
+     "ref": "<root>/project/talks:talks",
      "resume": "",
      "roles": [
       "worker"

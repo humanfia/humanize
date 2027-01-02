@@ -1,39 +1,55 @@
-"""Flows imported as packages, each once, and the names they hold while this process lives."""
+"""Flow packages, each imported under a module name of its own, from the sources its load read.
+
+A package is read whole as it is loaded: the names and bytes of its files, which a package named
+by a path is told by, and the source of each of its modules, which is what runs from then on,
+whatever is written to its directory since. Nothing is put on `sys.path`: a module of a package
+that imports a module at the top of its package by a plain name gets that one, by an `__import__`
+of the package's own.
+"""
 
 from __future__ import annotations
 
-import contextlib
+import builtins
 import hashlib
 import importlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
-import keyword
+import itertools
 import os
 import re
 import sys
 import threading
-from pathlib import Path
-from typing import TYPE_CHECKING
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any
 
-from hmz.flows.errors import (
-    FlowDefinitionError,
-    FlowException,
-    FlowLoadConflict,
-    FlowNotFound,
-)
+from hmz.flows.errors import FlowDefinitionError, FlowException, FlowNotFound
 
+from .flowrefs import parse
 from .flows import FlowImpl
-from .manifests import OWN, Entry, Manifest, read
+from .manifests import FILE, OWN, Entry, Manifest, read
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from types import ModuleType
 
-__all__ = ["FlowModule", "module_of", "placed", "within"]
+    from .flowrefs import FlowId
+
+__all__ = [
+    "ENTRY",
+    "FlowModule",
+    "Read",
+    "module_of",
+    "owner",
+    "placed",
+    "read_package",
+    "top",
+]
 
 #: The file that makes a directory a package.
 ENTRY = "__init__.py"
+#: The entry taken where a reference names none.
+MAIN = "main"
 
 
 def placed(file: str | os.PathLike[str]) -> Path:
@@ -49,74 +65,199 @@ def placed(file: str | os.PathLike[str]) -> Path:
     return Path(os.path.realpath(file.parent)) / ENTRY
 
 
-class FlowModule:
-    """One flow, imported as a package, and what it claims of `sys.modules`.
+class Read:
+    """What a package's directory held as its load read it.
 
     Attributes:
-      at: The flow's directory, which holds its `hmz.toml`.
-      manifest: What its `hmz.toml` says.
-      name: What its package is imported as.
-      module: The package.
-      claims: The top-level names it holds: its package's, and whatever its directory keeps
-        beside its entry points.
+      files: The lowercase hex BLAKE2b of 16 bytes over the name and bytes of every regular file
+        of it, but for what is in a `__pycache__` or in a directory whose name begins with `.`.
+      sources: The bytes of each Python file of it, by its path from the directory.
     """
 
-    __slots__ = ("_flows", "at", "claims", "manifest", "module", "name")
+    __slots__ = ("files", "sources")
+
+    def __init__(self, files: str, sources: dict[PurePosixPath, bytes]) -> None:
+        self.files = files
+        self.sources = sources
+
+
+def read_package(at: Path) -> Read:
+    """Reads every file of a package's directory, as it is now.
+
+    Raises:
+      FlowDefinitionError: A file of it cannot be read.
+    """
+    found: list[tuple[str, Path]] = []
+    for root, dirs, names in os.walk(at):
+        dirs[:] = sorted(
+            one for one in dirs if one != "__pycache__" and not one.startswith(".")
+        )
+        for name in names:
+            path = Path(root, name)
+            if path.is_file():
+                found.append((path.relative_to(at).as_posix(), path))
+    found.sort(key=lambda one: one[0].encode("utf-8", "surrogateescape"))
+    digest = hashlib.blake2b(digest_size=16)
+    sources: dict[PurePosixPath, bytes] = {}
+    for name, path in found:
+        try:
+            data = path.read_bytes()
+        except OSError as why:
+            raise FlowDefinitionError(
+                f"{path} could not be read: {why.strerror or why}"
+            ) from None
+        digest.update(name.encode("utf-8", "surrogateescape"))
+        digest.update(b"\0")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+        if name.endswith(".py"):
+            sources[PurePosixPath(name)] = data
+    return Read(digest.hexdigest(), sources)
+
+
+class FlowModule:
+    """One package, as one load read and imported it.
+
+    Attributes:
+      at: The package's directory, links resolved, which holds its `hmz.toml`.
+      manifest: What its `hmz.toml` says.
+      place: What its flows' refs begin with: the id without its version, or the absolute path.
+      id: Its id, with the version it was fetched at, for a package in a checkout; else None.
+      root: The checkout it is in, or the copy of it a setup ran in; None for none.
+      files: What its files came to as it was read, for a package in no checkout; else None.
+      name: The module name its package is imported as, which no other package has.
+      module: The package.
+    """
+
+    __slots__ = (
+        "_flows",
+        "_import",
+        "_sources",
+        "at",
+        "files",
+        "id",
+        "manifest",
+        "module",
+        "name",
+        "place",
+        "root",
+    )
 
     def __init__(
         self,
         at: Path,
         manifest: Manifest,
-        name: str,
-        module: ModuleType,
-        claims: tuple[str, ...],
+        read: Read,
+        *,
+        place: str,
+        id_: FlowId | None,
+        root: Path | None,
     ) -> None:
         self.at = at
         self.manifest = manifest
-        self.name = name
-        self.module = module
-        self.claims = claims
+        self.place = place
+        self.id = id_
+        self.root = root
+        self.files = None if root is not None else read.files
+        self._sources = read.sources
+        self.name = f"_hmz_flow_{next(_COUNT)}_{_safe(at.name)}"
+        self.module: ModuleType | None = None
         self._flows: dict[str, FlowImpl] = {}
+        self._import = _Importing(self)
 
     def __repr__(self) -> str:
-        return f"<flow {self.stem} at {self.at}>"
+        return f"<flow package {self.place} at {self.at}>"
 
-    @property
-    def stem(self) -> str:
-        """What the flow is called: its `id`."""
-        return self.manifest.id
+    def source(self, path: PurePosixPath) -> bytes | None:
+        """The source of one of its Python files as its load read it, or None."""
+        return self._sources.get(path)
 
-    def pick(self, key: str, ref: str, *, assumed: bool = False) -> FlowImpl:
-        """The flow one entry point names, its module imported if it is not.
+    def has_top(self, name: str) -> bool:
+        """Whether a module of that name is at the top of the package."""
+        return (
+            PurePosixPath(f"{name}.py") in self._sources
+            or PurePosixPath(name, ENTRY) in self._sources
+        )
+
+    def pick(self, key: str | None, ref: str, *, assumed: bool = False) -> FlowImpl:
+        """The flow one entry names, its module imported if it is not.
 
         Args:
-          key: The entry point's key.
+          key: The entry's key; `main` for None.
           ref: What it was asked for as, for the refusal.
-          assumed: Whether an entry point naming no function names the one its key does, in
-            the flow's `__init__.py`.
+          assumed: Whether an entry naming no function names the one its key does, in the
+            package's `__init__.py`.
 
         Raises:
-          FlowNotFound: For a key it declares no entry point of.
-          FlowDefinitionError: If the module will not import, or what the entry point names
-            is not there or is no flow.
+          FlowNotFound: For a key it declares no entry of, listing those it has.
+          FlowDefinitionError: If the module will not import, or what the entry names is not
+            there or is no flow.
         """
+        key = MAIN if key is None else key
         entry = self.manifest.entries.get(key)
         if entry is None:
             raise FlowNotFound(
-                f"{ref}: {self.stem} has no entry point {key!r}; it has "
+                f"{ref}: the package at {self.at} has no entry {key!r}; its {FILE} has "
                 f"{', '.join(sorted(self.manifest.entries)) or 'none'}"
             )
         with _LOCK:
             held = self._flows.get(key)
             if held is None:
                 module, held = self._named(key, entry, assumed=assumed)
-                if held.home is self and held.ref != f"{self.stem}:{key}":
-                    # Another entry point's too, which is a flow of its own to whoever asks.
+                if held.home is not None and (
+                    held.home is not self or held.ref != f"{self.place}:{key}"
+                ):
+                    # Another entry's too, or another package's: a flow of its own to whoever
+                    # asks.
                     held = held.again()
                 held.housed(self, key)
                 if not _initializing(module):
                     self._flows[key] = held
             return held
+
+    def imported(self) -> ModuleType:
+        """The package's module, imported if it is not.
+
+        Raises:
+          FlowDefinitionError: If running its `__init__.py` failed.
+        """
+        with _LOCK:
+            if self.module is None:
+                self._imports()
+            assert self.module is not None  # noqa: S101 -- so by construction
+            return self.module
+
+    def _imports(self) -> None:
+        _FINDER.installed()
+        _PACKAGES[self.name] = self
+        spec = importlib.util.spec_from_loader(
+            self.name, _Loader(self, PurePosixPath()), is_package=True
+        )
+        assert spec is not None  # noqa: S101 -- a loader always makes one
+        own = self.at / ENTRY
+        spec.origin = str(own) if PurePosixPath(ENTRY) in self._sources else None
+        spec.has_location = spec.origin is not None
+        spec.submodule_search_locations = [str(self.at)]
+        module = importlib.util.module_from_spec(spec)
+        self.module = module
+        sys.modules[self.name] = module
+        try:
+            spec.loader.exec_module(module)  # type: ignore[union-attr]
+        except BaseException as error:
+            self._evicted()
+            if isinstance(error, FlowException) or not isinstance(error, Exception):
+                raise
+            raise FlowDefinitionError(
+                f"importing the flow at {self.at} failed: {error!r}"
+            ) from error
+
+    def _evicted(self) -> None:
+        """Lets go of the modules of a package that would not import."""
+        self.module = None
+        _PACKAGES.pop(self.name, None)
+        for name in list(sys.modules):
+            if name == self.name or name.startswith(f"{self.name}."):
+                del sys.modules[name]
 
     def _named(
         self, key: str, entry: Entry, *, assumed: bool
@@ -129,7 +270,8 @@ class FlowModule:
             module, attr, said = OWN, key, f"{OWN}:{key}"
         else:
             module, attr, said = entry.module, entry.attr, entry.function
-        held = self.module if module == OWN else _submodule(self, module)
+        package = self.imported()
+        held = package if module == OWN else self._submodule(module)
         value = getattr(held, attr, None)
         if entry.function is None and type(value) is not FlowImpl:
             value = next(
@@ -151,61 +293,120 @@ class FlowModule:
             )
         return held, value
 
+    def _submodule(self, dotted: str) -> ModuleType:
+        """One module of the package, by its dotted path from the package's directory.
+
+        Raises:
+          FlowDefinitionError: If it is not there or will not import.
+        """
+        try:
+            return importlib.import_module(f"{self.name}.{dotted}")
+        except BaseException as error:
+            if isinstance(error, FlowException) or not isinstance(error, Exception):
+                raise
+            raise FlowDefinitionError(
+                f"importing {dotted} of the flow at {self.at} failed: {error!r}"
+            ) from error
+
 
 def _initializing(module: ModuleType) -> bool:
     spec = getattr(module, "__spec__", None)
     return bool(getattr(spec, "_initializing", False))
 
 
-def _submodule(held: FlowModule, dotted: str) -> ModuleType:
-    """One module of a flow, by its dotted path from the flow's directory, imported.
-
-    Raises:
-      FlowDefinitionError: If it is not there or will not import.
-    """
-    importlib.invalidate_caches()
-    try:
-        return importlib.import_module(f"{held.name}.{dotted}")
-    except BaseException as error:
-        if isinstance(error, FlowException) or not isinstance(error, Exception):
-            raise
-        raise FlowDefinitionError(
-            f"importing {dotted} of the flow at {held.at} failed: {error!r}"
-        ) from error
+def _safe(name: str) -> str:
+    return re.sub(r"\W", "_", name, flags=re.ASCII)[:40]
 
 
-#: Every flow imported, by its directory, and every top-level name one claims.
-_MODULES: dict[str, FlowModule] = {}
+_COUNT = itertools.count(1)
 
-_CLAIMS: dict[str, FlowModule] = {}
+#: Every package imported in this process, by its module name.
+_PACKAGES: dict[str, FlowModule] = {}
 
-#: Held while modules are brought in or let go. Reentrant: a flow's module may load another
-#: flow as it is imported.
+#: Held while modules are brought in. Reentrant: a flow's module may load another as it runs.
 _LOCK = threading.RLock()
 
 
-class _Alias(importlib.abc.Loader):
-    """Hands over a module already imported under another name, as it is."""
+class _Importing:
+    """The `__import__` of one package's modules.
 
-    def __init__(self, module: ModuleType) -> None:
-        self._module = module
-        self._spec = module.__spec__
+    A plain name at the top of the package is the package's own module of that name; every
+    other import is as Python makes it.
+    """
 
-    def create_module(self, spec: importlib.machinery.ModuleSpec) -> ModuleType:  # noqa: ARG002
-        return self._module
+    __slots__ = ("_package",)
+
+    def __init__(self, package: FlowModule) -> None:
+        self._package = package
+
+    def __call__(
+        self,
+        name: str,
+        globals: Mapping[str, Any] | None = None,  # noqa: A002 -- as __import__ names it
+        locals: Mapping[str, Any] | None = None,  # noqa: A002 -- the same
+        fromlist: Sequence[str] = (),
+        level: int = 0,
+    ) -> ModuleType:
+        top = name.partition(".")[0]
+        package = self._package
+        if level or not name or not package.has_top(top):
+            return builtins.__import__(name, globals, locals, fromlist, level)
+        whole = f"{package.name}.{name}"
+        if fromlist:
+            return builtins.__import__(whole, globals, locals, fromlist, 0)
+        builtins.__import__(whole, globals, locals, (), 0)
+        return sys.modules[f"{package.name}.{top}"]
+
+
+class _Loader(importlib.abc.SourceLoader):
+    """Runs one module of a package from the source its load read."""
+
+    def __init__(self, package: FlowModule, path: PurePosixPath) -> None:
+        self._package = package
+        self._path = path
+
+    def _file(self) -> PurePosixPath:
+        return self._path / ENTRY if self._is_package() else self._path
+
+    def _is_package(self) -> bool:
+        return self._path == PurePosixPath() or not self._path.name.endswith(".py")
+
+    def get_filename(self, fullname: str) -> str:  # noqa: ARG002
+        return str(self._package.at / self._file())
+
+    def is_package(self, fullname: str) -> bool:  # noqa: ARG002
+        return self._is_package()
+
+    def get_data(self, path: str) -> bytes:
+        at = Path(path)
+        try:
+            inner = PurePosixPath(at.relative_to(self._package.at).as_posix())
+        except ValueError:
+            inner = None
+        held = None if inner is None else self._package.source(inner)
+        if held is None:
+            raise OSError(f"{path} was not read as the flow was loaded")
+        return held
+
+    def create_module(self, spec: importlib.machinery.ModuleSpec) -> ModuleType | None:  # noqa: ARG002
+        return None
 
     def exec_module(self, module: ModuleType) -> None:
-        # Importing it under its plain name gave it that name's spec; it keeps its own.
-        module.__spec__ = self._spec
+        own = dict(vars(builtins))
+        own["__import__"] = self._package._import  # noqa: SLF001 -- its own
+        vars(module)["__builtins__"] = own
+        if self._package.source(self._file()) is None:
+            # A directory without an `__init__.py`: a package of nothing but its modules.
+            return
+        super().exec_module(module)
 
 
-class _Plain(importlib.abc.MetaPathFinder):
-    """What a flow's directory keeps, imported by its plain name: the module of its package.
+class _Finder(importlib.abc.MetaPathFinder):
+    """Finds the modules below a package, by its module name, in the sources its load read."""
 
-    `_humanize1` imported plainly and `._humanize1` imported from inside the flow's package
-    are one module, which is the package's -- so that nothing a flow keeps is run twice, and
-    a class of it is one class whichever way it was reached.
-    """
+    def installed(self) -> None:
+        if self not in sys.meta_path:
+            sys.meta_path.insert(0, self)
 
     def find_spec(
         self,
@@ -213,171 +414,108 @@ class _Plain(importlib.abc.MetaPathFinder):
         path: Sequence[str] | None,  # noqa: ARG002
         target: ModuleType | None = None,  # noqa: ARG002
     ) -> importlib.machinery.ModuleSpec | None:
-        top = fullname.partition(".")[0]
-        held = _CLAIMS.get(top)
-        if held is None or top == held.name:
+        top, dot, rest = fullname.partition(".")
+        package = _PACKAGES.get(top)
+        if package is None or not dot:
             return None
-        module = importlib.import_module(f"{held.name}.{fullname}")
-        return importlib.util.spec_from_loader(
-            fullname, _Alias(module), is_package=hasattr(module, "__path__")
+        inner = PurePosixPath(*rest.split("."))
+        file = inner.with_name(f"{inner.name}.py")
+        if package.source(file) is not None:
+            return importlib.util.spec_from_file_location(
+                fullname, package.at / file, loader=_Loader(package, file)
+            )
+        if package.source(inner / ENTRY) is not None or any(
+            inner in one.parents
+            for one in package._sources  # noqa: SLF001 -- its own
+        ):
+            loader = _Loader(package, inner)
+            spec = importlib.util.spec_from_loader(fullname, loader, is_package=True)
+            assert spec is not None  # noqa: S101 -- a loader always makes one
+            has_own = package.source(inner / ENTRY) is not None
+            spec.origin = str(package.at / inner / ENTRY) if has_own else None
+            spec.has_location = has_own
+            spec.submodule_search_locations = [str(package.at / inner)]
+            return spec
+        # Nothing written there since its load is imported, and nothing else is looked for.
+        raise ModuleNotFoundError(
+            f"No module named {fullname!r}: the flow at {package.at} had no such module as it "
+            "was loaded",
+            name=fullname,
         )
 
 
-_PLAIN = _Plain()
+_FINDER = _Finder()
+
+
+def loaded(
+    at: Path,
+    *,
+    place: str | None = None,
+    id_: FlowId | None = None,
+    root: Path | None = None,
+) -> FlowModule:
+    """The package at a directory, read and made ready to import afresh.
+
+    Args:
+      at: Its directory, links resolved.
+      place: What its refs begin with; its directory for None.
+      id_: Its id, for one in a checkout.
+      root: The checkout it is in.
+
+    Raises:
+      FlowDefinitionError: Its `hmz.toml` cannot be read or is no flow's, or a file of it
+        cannot be read.
+    """
+    manifest = read(at)
+    return FlowModule(
+        at,
+        manifest,
+        read_package(at),
+        place=str(at) if place is None else place,
+        id_=id_,
+        root=root,
+    )
+
+
+#: The packages the daemon named, by their directory, place and checkout: one reading for all
+#: that is asked of a worker about it.
+_TOPS: dict[tuple[str, str | None, str | None], FlowModule] = {}
+
+
+def top(at: str, place: str | None, root: str | None) -> FlowModule:
+    """The package of a flow the daemon asks about or runs, read the first time it is named.
+
+    Raises:
+      FlowDefinitionError: It cannot be read.
+    """
+    key = (at, place, root)
+    with _LOCK:
+        held = _TOPS.get(key)
+        if held is None:
+            real = Path(os.path.realpath(at))
+            checkout = None if root is None else Path(os.path.realpath(root))
+            id_ = None if place is None else parse(place).id
+            held = _TOPS[key] = loaded(real, place=place, id_=id_, root=checkout)
+        return held
 
 
 def module_of(at: Path) -> FlowModule:
-    """The flow in a directory, imported if it is not.
+    """The package at a directory named by its path, read once in this process.
 
     Raises:
-      FlowLoadConflict: If something else in this process has a name this one needs.
-      FlowDefinitionError: If its `hmz.toml` cannot be read, or its package will not import.
+      FlowDefinitionError: It cannot be read.
     """
-    at = Path(os.path.realpath(at))
+    return top(str(at), None, None)
+
+
+def owner(name: object) -> FlowModule | None:
+    """The package a module of that name is of, or None."""
+    if not isinstance(name, str):
+        return None
+    return _PACKAGES.get(name.partition(".")[0])
+
+
+def forget() -> None:
+    """Forgets the packages the daemon named, as a worker that serves another does."""
     with _LOCK:
-        return _MODULES.get(str(at)) or _imported(at)
-
-
-def within(path: Path) -> FlowModule | None:
-    """The imported flow whose directory holds `path`."""
-    with _LOCK:
-        held = _MODULES.get(str(path))
-        if held is not None:
-            return held
-        for parent in path.parents:
-            held = _MODULES.get(str(parent))
-            if held is not None:
-                return held
-    return None
-
-
-def _beside(at: Path) -> list[str]:
-    """What a flow's directory keeps beside its `__init__.py` that imports by a plain name."""
-    names: list[str] = []
-    with contextlib.suppress(OSError):
-        for one in sorted(at.iterdir()):
-            if one.name.startswith(".") or one.name == ENTRY:
-                continue
-            if one.is_dir() and (one / ENTRY).is_file() and one.name.isidentifier():
-                names.append(one.name)
-            elif one.suffix == ".py" and one.stem.isidentifier():
-                names.append(one.stem)
-    return names
-
-
-def _from(module: object, at: Path) -> bool:
-    """Whether a module in `sys.modules` was imported from inside `at`."""
-    said = getattr(module, "__file__", None)
-    if not said:
-        return list(getattr(module, "__path__", None) or ()) == [str(at)]
-    real = str(placed(said))
-    root = str(at)
-    return real == root or real.startswith(root + os.sep)
-
-
-def _named(at: Path, stem: str) -> str:
-    """What to import a flow's package as: its own id where that is free."""
-    if stem.isidentifier() and not keyword.iskeyword(stem):
-        there = sys.modules.get(stem)
-        if there is not None:
-            if _from(there, at):
-                return stem
-        else:
-            try:
-                spec = importlib.util.find_spec(stem)
-            except (ImportError, ValueError):
-                spec = None
-            if spec is None or (
-                spec.origin and placed(spec.origin) == placed(at / ENTRY)
-            ):
-                return stem
-    safe = re.sub(r"\W", "_", stem)
-    return f"_hmz_flow_{safe}_{hashlib.blake2b(str(at).encode(), digest_size=4).hexdigest()}"
-
-
-def _imported(at: Path) -> FlowModule:
-    """Imports a flow's package, claiming its names.
-
-    Raises:
-      FlowLoadConflict: If another flow or anything else holds one of those names.
-      FlowDefinitionError: If its `hmz.toml` cannot be read, or running its `__init__.py`
-        failed.
-    """
-    said = read(at)
-    name = _named(at, said.id)
-    claims = (name, *(one for one in _beside(at) if one != name))
-    for claimed in claims:
-        owner = _CLAIMS.get(claimed)
-        if owner is not None and owner.at != at:
-            raise FlowLoadConflict(
-                f"{at} and {owner.at} both import {claimed!r}, and a run going now "
-                "uses the second"
-            )
-        there = sys.modules.get(claimed)
-        if there is not None and not _from(there, at):
-            raise FlowLoadConflict(
-                f"importing {at} would replace the module {claimed!r} "
-                f"({getattr(there, '__file__', None) or 'built in'})"
-            )
-    if _PLAIN not in sys.meta_path:
-        sys.meta_path.insert(0, _PLAIN)
-    there = sys.modules.get(name)
-    if there is not None:
-        # Imported already, by whoever put the flow's directory on `sys.path` themselves.
-        held = FlowModule(at, said, name, there, claims)
-        _registered(held)
-        return held
-    importlib.invalidate_caches()
-    own = at / ENTRY
-    if own.is_file():
-        spec = importlib.util.spec_from_file_location(
-            name, own, submodule_search_locations=[str(at)]
-        )
-    else:
-        spec = importlib.machinery.ModuleSpec(name, None, is_package=True)
-        spec.submodule_search_locations = [str(at)]
-    if spec is None:  # pragma: no cover - a .py file always has one
-        raise FlowDefinitionError(f"{own} cannot be imported")
-    module = importlib.util.module_from_spec(spec)
-    held = FlowModule(at, said, name, module, claims)
-    _registered(held)
-    sys.modules[name] = module
-    if own.is_file() and spec.loader is not None:
-        added = str(at) not in sys.path
-        if added:
-            sys.path.append(str(at))
-        try:
-            spec.loader.exec_module(module)
-        except BaseException as error:
-            _evict(held)
-            if isinstance(error, FlowException) or not isinstance(error, Exception):
-                raise
-            raise FlowDefinitionError(
-                f"importing the flow at {at} failed: {error!r}"
-            ) from error
-        finally:
-            if added:
-                with contextlib.suppress(ValueError):
-                    sys.path.remove(str(at))
-    return held
-
-
-def _registered(held: FlowModule) -> None:
-    _MODULES[str(held.at)] = held
-    for claimed in held.claims:
-        _CLAIMS[claimed] = held
-
-
-def _evict(held: FlowModule) -> None:
-    """Releases the modules and names of a flow that would not import."""
-    if _MODULES.get(str(held.at)) is held:
-        del _MODULES[str(held.at)]
-    for claimed in held.claims:
-        if _CLAIMS.get(claimed) is held:
-            del _CLAIMS[claimed]
-    for name, module in list(sys.modules.items()):
-        top = name.partition(".")[0]
-        if (name == held.name or top in held.claims) and (
-            module is held.module or _from(module, held.at)
-        ):
-            del sys.modules[name]
+        _TOPS.clear()

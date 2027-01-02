@@ -24,7 +24,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The driver: what -e <id>@<runtime>/<path> and machines.<id> name. Of two drivers found under one id, the user's wins over a flowverse's, and a flowverse's over hmz's own."
+      "description": "The driver: what -e <id>@<runtime>/<path> and machines.<id> name. Of two drivers found under one id, the user's wins over hmz's own."
     },
     "name": {
       "type": "string",
@@ -116,6 +116,11 @@
               "default": false,
               "description": "Whether -e <id>/<path>, naming no runtime, is one on this machine that no runtime has to be written down for."
             },
+            "standing": {
+              "type": "boolean",
+              "default": false,
+              "description": "Whether the machine a runtime of it names is there before it is opened, as a directory or an ssh host is; false for a driver that makes what it opens, a container or a job, where a flow's declaration is read only once an epic has started."
+            },
             "address": {
               "type": "string",
               "format": "regex",
@@ -192,6 +197,10 @@
               "default": "none"
             },
             "here-default": {
+              "type": "boolean",
+              "default": false
+            },
+            "standing": {
               "type": "boolean",
               "default": false
             },

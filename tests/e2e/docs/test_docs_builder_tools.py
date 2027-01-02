@@ -182,8 +182,8 @@ _WORK = {
 
 
 def _own(world: World) -> None:
-    """Puts the page's flow among the project's own, as `@local/triage`."""
-    flow = world.workspace / ".hmz" / "flows" / "triage"
+    """Puts the page's flow among the project's own, as `./flows/triage`."""
+    flow = world.workspace / "flows" / "triage"
     flow.mkdir(parents=True)
     write_flow(flow, _TRIAGE)
 
@@ -204,7 +204,7 @@ def _really(world: World) -> None:
 
 def test_the_command_line_as_the_agent_finds_it(world: World) -> None:
     _own(world)
-    flow = world.workspace / ".hmz" / "flows" / "triage" / "__init__.py"
+    flow = world.workspace / "flows" / "triage" / "__init__.py"
     tix = world.home.parent / "bin" / "tix"
     tix.write_text(f"#!{sys.executable}\n{_TIX.format(flow=str(flow))}")
     tix.chmod(0o755)
@@ -226,7 +226,7 @@ def test_the_agent_calls_the_tool_and_runs_the_command_line(world: World) -> Non
             "hmz",
             "run",
             "-f",
-            "@local/triage",
+            "./flows/triage",
             "-a",
             f"triager={AGENT}",
             "-p",
@@ -241,7 +241,7 @@ def test_the_app_shows_the_calls_among_the_agent_s_work(world: World) -> None:
     _own(world)
     _really(world)
     world.says({"build is red": _WORK})
-    name = world.epic("@local/triage", _TASK)
+    name = world.epic("./flows/triage", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         # The triager's one session, in the sidebar under the epic: its transcript.

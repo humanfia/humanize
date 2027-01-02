@@ -16,7 +16,7 @@ use super::workers::Workers;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
-use crate::seam::flow::{Engine, Flows, Launch};
+use crate::seam::flow::{Engine, Launch};
 use crate::seam::reach::{Controller, Driving, Parts};
 use crate::seam::run::{Outworlder, Running};
 use crate::session::lock;
@@ -26,7 +26,6 @@ use crate::session::lock;
 pub struct Epics {
     pub places: Places,
     pub parts: Parts,
-    pub flows: Arc<dyn Flows>,
     /// What starts a worker on another machine, or None where this can start none there.
     pub controller: Option<Arc<dyn Controller>>,
     pub workers: Arc<Workers>,
@@ -110,12 +109,7 @@ impl Epics {
                 return Err(refused(why));
             }
         };
-        let installed = Installed::new(
-            self.places.clone(),
-            self.flows.clone(),
-            launch.workspace.clone(),
-            &launch.flow,
-        );
+        let installed = Installed::new(self.places.clone(), &launch.flow);
         let epic = Epic::new(launch, loaded, self.parts.clone(), installed, outworlder);
         Ok(Flowing::new(
             epic,

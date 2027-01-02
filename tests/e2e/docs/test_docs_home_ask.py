@@ -1,7 +1,7 @@
 """The home page's Ask scene: a flow asks its person a question, and goes on when answered.
 
 `rlar` has no person in it, so the flow is the scene's own, written into the project as
-`@local/rlar`: the loop of `rlar` -- an actor works, a reviewer reads what it did -- with a
+`./flows/rlar`: the loop of `rlar` -- an actor works, a reviewer reads what it did -- with a
 person at its end, the `owner`, who is asked whether the change ships before the actor opens
 its pull request. Both reels are of the actor's thread, with the question under it, and both
 open on the question waiting and rest there:
@@ -207,9 +207,9 @@ def _asked(world: World, page: Page, *, short: bool) -> str:
       The epic's name.
     """
     flow = _TITLED if short else _FLOW
-    world.committed("Add our rlar", flow_files(".hmz/flows/rlar", flow))
+    world.committed("Add our rlar", flow_files("flows/rlar", flow))
     world.says(_says(short=short))
-    name = world.epic("@local/rlar", home.TASK, until="asked")
+    name = world.epic("./flows/rlar", home.TASK, until="asked")
     go(page, f"/epics/{name}")
     expect(page.locator('[data-hmz="question"]').first).to_be_visible(timeout=60_000)
     actor = page.get_by_label("Say it to").locator("option").nth(1)

@@ -1,0 +1,192 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "5.2.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "5.2.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.get",
+   "params": {
+    "flow": "./flows/goal",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agents": null,
+    "description": "all of goal",
+    "entries": [
+     {
+      "description": "",
+      "key": "main",
+      "name": ""
+     }
+    ],
+    "envs": null,
+    "name": "goal",
+    "params": null,
+    "ref": "<root>/project/flows/goal:main",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": null,
+    "resumed": "",
+    "resumes": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.get",
+   "params": {
+    "flow": "./flows/many:do",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agents": null,
+    "description": "does",
+    "entries": [
+     {
+      "description": "does",
+      "key": "do",
+      "name": ""
+     },
+     {
+      "description": "plans",
+      "key": "plan",
+      "name": ""
+     }
+    ],
+    "envs": null,
+    "name": "many",
+    "params": null,
+    "ref": "<root>/project/flows/many:do",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": null,
+    "resumed": "",
+    "resumes": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.get",
+   "params": {
+    "flow": "./flows/many:plan",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agents": null,
+    "description": "plans",
+    "entries": [
+     {
+      "description": "does",
+      "key": "do",
+      "name": ""
+     },
+     {
+      "description": "plans",
+      "key": "plan",
+      "name": ""
+     }
+    ],
+    "envs": null,
+    "name": "many",
+    "params": null,
+    "ref": "<root>/project/flows/many:plan",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": null,
+    "resumed": "",
+    "resumes": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "flows/many/inner: \"flows/many/inner\" is no flow reference: \"flows\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "flows/many/inner",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.get",
+   "params": {
+    "flow": "<root>/project/flows/goal"
+   },
+   "result": {
+    "agents": null,
+    "description": "all of goal",
+    "entries": [
+     {
+      "description": "",
+      "key": "main",
+      "name": ""
+     }
+    ],
+    "envs": null,
+    "name": "goal",
+    "params": null,
+    "ref": "<root>/project/flows/goal:main",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": null,
+    "resumed": "",
+    "resumes": null
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

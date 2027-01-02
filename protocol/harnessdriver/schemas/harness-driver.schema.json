@@ -24,7 +24,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the user's wins over a flowverse's, and a flowverse's over hmz's own."
+      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the user's wins over hmz's own."
     },
     "name": {
       "type": "string",

@@ -28,7 +28,7 @@ globalThis.history = { state: null, replaceState() {} }
 const CLOSED = 'The daemon closed.'
 
 const settings = { chat: '', ai_chan: '', details: false, harness_sessions: false, reports: null, flow: '', flows: [], workspace: '/w', backup: { targets: [{ name: 'box', url: 'https://box', policies: [], every: 10 }], defaults: [] } }
-const flow = { name: 'tidy', ref: 'tidy', description: 'Tidies up', params: {}, agents: [], envs: [], resumable: false, remembered: {} }
+const flow = { name: 'tidy', ref: '/w/tidy:main', description: 'Tidies up', entries: [], params: {}, agents: [], envs: [], resumable: false, remembered: {} }
 /** What is not answered, and why: refused by the daemon itself, or its session gone under it. */
 let refusing = ''
 let why = { code: 404, message: 'No such thing.' }
@@ -48,10 +48,8 @@ const served = daemon({
       'envdrivers.list': () => ({ env_drivers: [], skipped: [] }),
       'flows.backends': () => ({ clis: {}, installable: {}, envs: ['local'] }),
       'flows.check': () => ({}),
-      'flows.get': ({ name }) => ({ ...flow, name, ref: name }),
-      'flows.list': () => ({ flows: ['tidy', 'sweep'].map((name) => ({ name, whose: 'local', about: name })), skipped: [] }),
-      'flowverses.get': () => ({ name: 'official', fixed: true, flows: [], skipped: [] }),
-      'flowverses.list': () => ({ verses: [{ name: 'official', fixed: true }], installed: [], updates: [] }),
+      'catalog.list': () => ({ catalog: 'github.com/humanfia/flowverse', flows: ['tidy', 'sweep'].map((name) => ({ id: `github.com/humanfia/basic-flows/${name}`, description: name, versions: [] })), skipped: [] }),
+      'flows.get': ({ flow: named }) => ({ ...flow, name: named.split('/').pop(), ref: `${named}:main` }),
       'harnessdrivers.list': () => ({ harness_drivers: [] }),
       'hosts.list': () => [],
       'hosts.running': () => ({ running: [] }),
@@ -96,8 +94,8 @@ const VIEWS = [
   ['views/download.js', {}, 'backups.epics'],
   ['views/chatdelete.js', { parts: ['delete', 'c1'] }, 'chat.get'],
   ['views/hoststop.js', { parts: ['hosts', 'stop'], query: 'workspace=/w' }, 'hosts.list'],
-  ['views/flows.js', { query: 'flow=tidy' }, 'flows.get'],
-  ['views/flows.js', { query: 'tab=verses&verse=official' }, 'flowverses.get'],
+  ['views/flows.js', { query: 'flow=./tidy' }, 'flows.get'],
+  ['views/flows.js', {}, 'catalog.list'],
   ['views/settings/accounts.js', {}, 'accounts.list'],
   ['views/settings/backup.js', {}, 'settings.get'],
   ['views/settings/envdrivers.js', {}, 'envdrivers.list'],
@@ -132,7 +130,7 @@ for (const [path, at, method] of VIEWS)
     const before = read(method)
     await until(() => read(method) > before)
     // What it polls beside it comes back by itself, in its own time: asked for now.
-    api.refresh('flowverses.list')
+    api.refresh('catalog.list')
     await until(() => !said(root).length).catch(() => assert.deepEqual(said(root), []))
     leave()
   })
@@ -142,7 +140,7 @@ test('a daemon that goes as a flow picked is read has it read again, and set up'
   await api.reconnect('local')
   refusing = 'flows.get'
   why = { code: 503, message: CLOSED }
-  const { root, leave } = await opened('views/new.js', { query: 'workspace=/w&flow=tidy' })
+  const { root, leave } = await opened('views/new.js', { query: 'workspace=/w&flow=./tidy' })
   await until(() => said(root).includes(CLOSED))
   const task = root.querySelector('textarea')
   task.value = 'What was typed meanwhile'
@@ -158,7 +156,7 @@ test('a daemon that goes as a flow picked is read has it read again, and set up'
 test('a flow picked while the daemon is away is the one the folder is opened on', async () => {
   leaving = 0
   await api.reconnect('local')
-  const { root, leave } = await opened('views/new.js', { query: 'workspace=/w&flow=tidy' })
+  const { root, leave } = await opened('views/new.js', { query: 'workspace=/w&flow=./tidy' })
   const task = root.querySelector('textarea')
   await until(() => task.placeholder === 'What should tidy do?')
   const picks = async (menu, choice) => {
@@ -167,7 +165,7 @@ test('a flow picked while the daemon is away is the one the folder is opened on'
     await until(found)
     found().click()
   }
-  refusing = 'flows.list flows.get'
+  refusing = 'flows.get'
   why = { code: 503, message: CLOSED }
   await picks('folder', 'No folder')
   await until(() => said(root).includes(CLOSED))
@@ -223,7 +221,7 @@ test('what the daemon itself refuses is said, and not asked again as the daemon 
   const before = read(refusing)
   await api.reconnect('local')
   await api.hello('local')
-  await api.call('flows.list')
+  await api.call('hosts.running')
   assert.equal(read(refusing), before)
   refusing = ''
   leave()
@@ -237,6 +235,6 @@ test('a view that was left reads nothing again', async () => {
   for (const { leave } of views) leave()
   const before = [read('flows.backends'), read('chat.harness.get')]
   await until(() => api.stateOf('local').state === 'up')
-  await api.call('flows.list')
+  await api.call('hosts.running')
   assert.deepEqual([read('flows.backends'), read('chat.harness.get')], before)
 })

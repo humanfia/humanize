@@ -14,6 +14,7 @@ Chromium and in WebKit.
 from __future__ import annotations
 
 import re
+import urllib.parse
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
@@ -1058,10 +1059,10 @@ _FOCUSED = (
 )
 
 
-@pytest.mark.usefixtures("loops")
 def test_a_form_read_late_leaves_the_focus_where_it_was_put(
-    project: Path, engine: str
+    project: Path, engine: str, loops: Path
 ) -> None:
+    goal = f"/new?flow={urllib.parse.quote(str(loops / 'goal'), safe='')}"
     wire = Wire()
     with (
         served() as site,
@@ -1120,11 +1121,11 @@ def test_a_form_read_late_leaves_the_focus_where_it_was_put(
         assert page.evaluate(_FOCUSED) == "composer-text"
 
         # A new epic's form reads its flow the same way.
-        reads("/new?flow=goal", "flows.get")
+        reads(goal, "flows.get")
         wire.lets_through()
         expect(box).to_have_attribute("placeholder", "What should goal do?")
         assert page.evaluate(_FOCUSED) == "composer-text"
-        reads("/new?flow=goal", "flows.get")
+        reads(goal, "flows.get")
         picker = page.locator("[data-hmz=flow]")
         picker.click()
         expect(page.get_by_role("menu", name="Flow")).to_be_visible()
@@ -1139,8 +1140,8 @@ def test_a_form_read_late_leaves_the_focus_where_it_was_put(
 def test_a_new_epic_with_no_flow_says_so_where_it_is_read(
     project: Path, engine: str, width: int
 ) -> None:
-    # A machine with no flow installed, as hmz is installed: it ships none.
-    wire = Wire(faked={"flows.list": lambda _: {"result": {"flows": [], "flow": ""}}})
+    # A catalogue that lists nothing, and no flow named: hmz ships none.
+    wire = Wire()
     with (
         served() as site,
         opened(
@@ -1148,22 +1149,23 @@ def test_a_new_epic_with_no_flow_says_so_where_it_is_read(
         ) as page,
     ):
         go(page, "/new")
-        # hmz ships no flow: the middle of the page says so, and where one is installed.
+        # None is named: the middle of the page says so, how one is, and where to look.
         lacking = page.locator("[data-hmz=no-flow]")
         expect(lacking).to_be_visible()
-        expect(lacking).to_contain_text("No flow installed yet.")
+        expect(lacking).to_contain_text("No flow picked yet.")
+        expect(lacking).to_contain_text("name one by its path or its id")
         assert _box(page, "[data-hmz=no-flow]")["height"] > 40
         opens = lacking.locator("[data-hmz=no-flow-open]")
         expect(opens).to_have_text("Open Flows")
-        # Flows is of no folder: where one is installed, its flowverses.
-        expect(opens).to_have_attribute("href", re.compile(r"#/flows\?tab=verses$"))
-        # What picks the flow says there is none, and offers the same.
+        # Flows is of no folder: the catalogue, and a flow named by its path or its id.
+        expect(opens).to_have_attribute("href", re.compile(r"#/flows$"))
+        # What picks the flow says there is none, and offers where to name one.
         picker = page.locator("[data-hmz=flow]")
         expect(picker).to_have_text("Flow: None")
         picker.click()
-        expect(
-            page.get_by_role("menu", name="Flow").get_by_role("menuitem")
-        ).to_have_text(["Open Flows"])
+        menu = page.get_by_role("menu", name="Flow")
+        expect(menu.get_by_label("A path or an id")).to_be_visible()
+        expect(menu.get_by_role("menuitem")).to_have_text(["Open Flows"])
         page.keyboard.press("Escape")
         # With no flow there is nothing to set up: no panel, no Setup, and no Options.
         expect(page.get_by_role("button", name="Options", exact=True)).to_have_count(0)
@@ -1174,7 +1176,7 @@ def test_a_new_epic_with_no_flow_says_so_where_it_is_read(
         text.fill("do it")
         text.press("Enter")
         expect(page.locator("[data-hmz=start] .composer-said")).to_have_text(
-            "Install a flow first, from Flows."
+            "Pick a flow to run first: open Flow under the box and choose one."
         )
         opens.click()
         expect(page).to_have_url(re.compile(r"#/flows"))

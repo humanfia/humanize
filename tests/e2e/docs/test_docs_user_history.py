@@ -128,14 +128,16 @@ def _history(world: World, *, chat: bool = False) -> dict[str, str]:
             "cent": "total() rounded each line before adding them up. It adds first now.",
         }
     )
-    names = {_CURRENCY: world.epic("goal", _CURRENCY)}
-    names[_RECEIPT] = world.epic("goal", _RECEIPT, failing=True)
+    names = {_CURRENCY: world.epic("github.com/humanfia/basic-flows/goal", _CURRENCY)}
+    names[_RECEIPT] = world.epic(
+        "github.com/humanfia/basic-flows/goal", _RECEIPT, failing=True
+    )
     names[_CATALOGUE] = world.epic(
         "stateful_ralph", _CATALOGUE, budget={"output_tokens": 300}
     )
     if chat:
         world.chat(_CENT)
-    names[_DISCOUNT] = world.epic("rlar", _DISCOUNT)
+    names[_DISCOUNT] = world.epic("github.com/humanfia/basic-flows/rlar", _DISCOUNT)
     return names
 
 

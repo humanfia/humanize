@@ -1,14 +1,12 @@
 """Where env drivers are, and which one an id is.
 
-Three places hold active drivers, each searched as :func:`manifest.scan` searches -- every directory
+Two places hold active drivers, each searched as :func:`manifest.scan` searches -- every directory
 holding an `hmz.toml`, and every archive holding one, is an entry -- for entries of
 `type = "env-driver"`:
 
 1. `user`: the user's, `envdrivers/` in Humanize's data directory, where `hmz driver env install`
    puts one given by a path or a URL;
-2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/envdrivers/` in the data
-   directory;
-3. `builtin`: Humanize's own, a directory each beside this package's `_kit`.
+2. `builtin`: Humanize's own, a directory each beside this package's `_kit`.
 
 One id is answered by the nearest place in that order, and what a nearer one hides is kept
 apart as shadowed. Within one place, the first entry of an id in the order searched is taken
@@ -60,13 +58,12 @@ __all__ = [
     "record",
     "searched",
     "user",
-    "verses",
 ]
 
-type Origin = Literal["user", "flowverse", "builtin"]
+type Origin = Literal["user", "builtin"]
 type DriverType = Literal["env-driver", "harness-driver"]
 
-#: The directory for each manifest type in a workspace, user data, a flowverse and the cache.
+#: The directory for each manifest type in a workspace, user data and the cache.
 DIRECTORIES: dict[DriverType, str] = {
     "env-driver": "envdrivers",
     "harness-driver": "harnessdrivers",
@@ -83,15 +80,13 @@ class Installed:
 
     Attributes:
       id: The driver.
-      verse: The flowverse it was installed out of, or "" for one given by a path or a URL.
       version: The version installed: a tag, a ref, or `current`.
       commit: The commit it was copied out of, or "" for what is no repository.
-      url: Where it came from: a URL, a path, or the flowverse's URL.
-      path: The directory it was copied out of, inside the repository or the flowverse.
+      url: Where it came from: a URL or a path.
+      path: The directory it was copied out of, inside the repository.
     """
 
     id: str
-    verse: str = ""
     version: str = "current"
     commit: str = ""
     url: str = ""
@@ -104,11 +99,10 @@ class Driver:
 
     Attributes:
       id: What it is called by, the driver of `-e <id>@<runtime>/<path>`.
-      origin: The place it was found in: `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user` or `builtin`.
       at: Its directory, or the archive holding it, where it was found.
       root: The directory holding its `hmz.toml`: `at`, or the archive unpacked.
       manifest: What its `hmz.toml` says.
-      verse: The flowverse it was installed out of, "" for any other place.
       installed: What its record says it was installed from, or None for one that was put
         there by hand -- and for every `builtin`.
     """
@@ -118,7 +112,6 @@ class Driver:
     at: Path
     root: Path
     manifest: EnvDriver
-    verse: str = ""
     installed: Installed | None = None
 
 
@@ -145,13 +138,6 @@ def user(kind: DriverType = "env-driver") -> Path:
     return data() / DIRECTORIES[kind]
 
 
-def verses() -> Path:
-    """Where the flowverses are kept: each one's installed drivers are in `envdrivers/`."""
-    from hmz.drivers._internal.model.verses import KEPT
-
-    return data() / KEPT
-
-
 def builtin() -> Path:
     """Where Humanize's own drivers are, of either type: a directory not there holds none.
 
@@ -172,7 +158,6 @@ def record(at: Path) -> Installed | None:
     said = Checked(cast("dict[str, Any]", held))
     installed = Installed(
         id=said.required("id"),
-        verse=said.text("verse"),
         version=said.text("version", "current"),
         commit=said.text("commit"),
         url=said.text("url"),
@@ -181,20 +166,9 @@ def record(at: Path) -> Installed | None:
     return None if said.wrong else installed
 
 
-def places(kind: DriverType, shipped: Path) -> list[tuple[Origin, Path, str]]:
-    """Every directory searched, nearest first, each with its place and flowverse."""
-    places: list[tuple[Origin, Path, str]] = [("user", user(kind), "")]
-    try:
-        held = sorted(
-            one
-            for one in verses().iterdir()
-            if one.is_dir() and not one.name.startswith(".")
-        )
-    except OSError:
-        held = []
-    places.extend(("flowverse", one / DIRECTORIES[kind], one.name) for one in held)
-    places.append(("builtin", shipped, ""))
-    return places
+def places(kind: DriverType, shipped: Path) -> list[tuple[Origin, Path]]:
+    """Every directory searched, nearest first, each with its place."""
+    return [("user", user(kind)), ("builtin", shipped)]
 
 
 def project(kind: DriverType, name: str | None = None) -> list[Skipped]:
@@ -263,7 +237,7 @@ def drivers() -> Found:
     chosen: dict[str, Driver] = {}
     shadowed: list[Driver] = []
     skipped: list[Skipped] = []
-    for origin, place, verse in places("env-driver", builtin()):
+    for origin, place in places("env-driver", builtin()):
         seen: dict[str, Path] = {}
         found, passed = searched(origin, place, "env-driver")
         skipped.extend(passed)
@@ -303,7 +277,6 @@ def drivers() -> Found:
                 entry.at,
                 root,
                 said,
-                verse,
                 None if origin == "builtin" else record(entry.at),
             )
             if said.id in chosen:
@@ -322,27 +295,15 @@ def named(id_: str) -> Driver | None:
     return drivers().find(id_)
 
 
-def installed(id_: str, verse: str = "") -> list[Path]:
-    """Every directory an install put a driver of an id in, nearest first.
+def installed(id_: str) -> list[Path]:
+    """Every directory an install put a driver of an id in: the user's, or none.
 
-    The user's, then each flowverse's: found by its place and its record, whether or not the
-    search takes what is there now -- one that no longer reads, or no longer runs on this
-    Python, is still installed, and still to be removed.
+    Found by its place and its record, whether or not the search takes what is there now --
+    one that no longer reads, or no longer runs on this Python, is still installed, and still
+    to be removed.
 
     Args:
       id_: The driver.
-      verse: The flowverse whose copy alone is wanted, or "" for every one.
     """
-    places = [] if verse else [user() / id_]
-    try:
-        held = sorted(
-            one / DIRECTORIES["env-driver"] / id_
-            for one in verses().iterdir()
-            if one.is_dir()
-            and not one.name.startswith(".")
-            and (not verse or one.name == verse)
-        )
-    except OSError:
-        held = []
-    places.extend(held)
-    return [at for at in places if (kept := record(at)) is not None and kept.id == id_]
+    at = user() / id_
+    return [at] if (kept := record(at)) is not None and kept.id == id_ else []

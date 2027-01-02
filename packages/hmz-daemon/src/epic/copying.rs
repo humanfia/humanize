@@ -254,16 +254,6 @@ pub fn opened(at: &Path) -> io::Result<File> {
     }
 }
 
-/// Opens the directory at a path for what is in it to be opened, reached from `/` through no link.
-/// It may be one that lets nobody list it.
-pub(crate) fn entered(at: &Path) -> io::Result<OwnedFd> {
-    if at == Path::new("/") {
-        return Ok(nix::fcntl::open(at, PASSED, Mode::empty())?);
-    }
-    let (above, name) = above(at)?;
-    Ok(openat(&above, name, PASSED, Mode::empty())?)
-}
-
 /// Whether a path is a regular file reached from `/` through no link. It is not opened: a
 /// database this process holds open would lose its locks as it closed.
 pub fn reached(at: &Path) -> bool {

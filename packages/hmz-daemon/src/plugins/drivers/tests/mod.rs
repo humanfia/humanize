@@ -64,7 +64,6 @@ fn driver(root: &Path, says: &str) -> Driver {
     std::fs::create_dir_all(root).unwrap();
     Driver {
         plugin: harness(root, says),
-        verse: String::new(),
         at: root.to_owned(),
         installed: None,
     }

@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -48,8 +48,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -74,8 +73,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -111,8 +109,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -144,8 +141,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -173,8 +169,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -199,8 +194,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -230,8 +224,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -260,8 +253,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -294,8 +286,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -322,8 +313,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -352,8 +342,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -381,8 +370,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -411,8 +399,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -437,8 +424,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -465,8 +451,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -495,8 +480,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "shadowed": [],
@@ -534,8 +518,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -560,8 +543,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -597,8 +579,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -630,8 +611,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -659,8 +639,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -685,8 +664,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -716,8 +694,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -746,8 +723,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -780,8 +756,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -808,8 +783,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -838,8 +812,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -867,8 +840,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -897,8 +869,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -923,8 +894,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -951,8 +921,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -981,8 +950,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "shadowed": [],
@@ -996,48 +964,9 @@
    "session": "test"
   },
   {
-   "method": "flowverses.add",
-   "params": {
-    "url": "<root>/theirs",
-    "workspace": "<root>/project"
-   },
-   "result": {
-    "installed": [],
-    "said": "added theirs",
-    "skipped": [],
-    "updates": [],
-    "verses": [
-     {
-      "edited": false,
-      "error": "",
-      "fetched": false,
-      "fixed": true,
-      "installed": 0,
-      "name": "official",
-      "origin": "builtin",
-      "source": "git",
-      "url": "git+https://github.com/humanfia/flowverse"
-     },
-     {
-      "edited": false,
-      "error": "",
-      "fetched": true,
-      "fixed": false,
-      "installed": 0,
-      "name": "theirs",
-      "origin": "user",
-      "source": "local",
-      "url": "<root>/theirs"
-     }
-    ]
-   },
-   "session": "test"
-  },
-  {
    "method": "envdrivers.install",
    "params": {
-    "source": "@theirs/one",
-    "version": "v1.0.0",
+    "source": "<root>/theirs/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -1061,8 +990,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/docker",
@@ -1084,8 +1012,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/local",
@@ -1107,11 +1034,10 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
-      "at": "<root>/data/hmz/flowverses/theirs/envdrivers/one",
+      "at": "<root>/data/hmz/envdrivers/one",
       "dependencies": [],
       "description": "About one",
       "env_mixins": [],
@@ -1120,18 +1046,17 @@
       "installed": {
        "commit": "<hex 2>",
        "path": "",
-       "url": "git+file://<root>/one",
-       "version": "v1.0.0"
+       "url": "<root>/theirs/one",
+       "version": "current"
       },
       "name": "The one",
       "object": "one_driver:Driver",
-      "origin": "flowverse",
+      "origin": "user",
       "pool": "none",
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": "theirs"
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/slurm",
@@ -1153,8 +1078,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/ssh",
@@ -1176,8 +1100,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/swarm",
@@ -1199,15 +1122,14 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
-    "said": "installed @theirs/one v1.0.0",
+    "said": "installed one current",
     "shadowed": [],
     "skipped": [],
     "touched": {
-     "at": "<root>/data/hmz/flowverses/theirs/envdrivers/one",
+     "at": "<root>/data/hmz/envdrivers/one",
      "dependencies": [],
      "description": "About one",
      "env_mixins": [],
@@ -1216,32 +1138,18 @@
      "installed": {
       "commit": "<hex 2>",
       "path": "",
-      "url": "git+file://<root>/one",
-      "version": "v1.0.0"
+      "url": "<root>/theirs/one",
+      "version": "current"
      },
      "name": "The one",
      "object": "one_driver:Driver",
-     "origin": "flowverse",
+     "origin": "user",
      "pool": "none",
      "ready": true,
      "requires_python": "",
      "site": "",
-     "url": "",
-     "verse": "theirs"
+     "url": ""
     }
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 400,
-    "message": "theirs lists no version v9 of one; there are: v1.1.0, v1.0.0"
-   },
-   "method": "envdrivers.install",
-   "params": {
-    "source": "@theirs/one",
-    "version": "v9",
-    "workspace": "<root>/project"
    },
    "session": "test"
   },
@@ -1252,7 +1160,7 @@
     "workspace": "<root>/project"
    },
    "result": {
-    "at": "<root>/data/hmz/flowverses/theirs/envdrivers/one",
+    "at": "<root>/data/hmz/envdrivers/one",
     "dependencies": [],
     "description": "About one",
     "env_mixins": [],
@@ -1261,19 +1169,18 @@
     "installed": {
      "commit": "<hex 2>",
      "path": "",
-     "url": "git+file://<root>/one",
-     "version": "v1.0.0"
+     "url": "<root>/theirs/one",
+     "version": "current"
     },
     "name": "The one",
     "object": "one_driver:Driver",
-    "origin": "flowverse",
+    "origin": "user",
     "pool": "none",
     "ready": true,
     "requires_python": "",
     "shadowed": [],
     "site": "",
-    "url": "",
-    "verse": "theirs"
+    "url": ""
    },
    "session": "test"
   },
@@ -1308,8 +1215,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -1334,8 +1240,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1371,8 +1276,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1404,8 +1308,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1433,8 +1336,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -1459,8 +1361,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1490,8 +1391,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1520,8 +1420,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1554,8 +1453,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1582,8 +1480,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1612,8 +1509,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1641,8 +1537,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1671,8 +1566,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1697,8 +1591,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1725,8 +1618,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1755,8 +1647,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -1784,8 +1675,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "said": "installed two",
@@ -1822,8 +1712,7 @@
      ],
      "requires_python": "",
      "site": "",
-     "url": "",
-     "verse": ""
+     "url": ""
     }
    },
    "session": "test"
@@ -1861,8 +1750,7 @@
     "requires_python": "",
     "shadowed": [],
     "site": "",
-    "url": "",
-    "verse": ""
+    "url": ""
    },
    "session": "test"
   },
@@ -1908,8 +1796,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -1934,8 +1821,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -1971,8 +1857,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2004,8 +1889,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2033,8 +1917,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -2059,8 +1942,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2090,8 +1972,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2120,8 +2001,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2154,8 +2034,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2182,8 +2061,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2212,8 +2090,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2241,8 +2118,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2271,8 +2147,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2297,8 +2172,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2325,8 +2199,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2355,8 +2228,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -2384,8 +2256,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "shadowed": [],
@@ -2393,44 +2264,6 @@
      {
       "at": "<root>/project/.hmz/harnessdrivers/mine",
       "why": "mine runs only from an installed copy. Install or refresh it with hmz driver harness install <root>/project/.hmz/harnessdrivers/mine"
-     }
-    ]
-   },
-   "session": "test"
-  },
-  {
-   "method": "flowverses.fetch",
-   "params": {
-    "name": "theirs",
-    "workspace": "<root>/project"
-   },
-   "result": {
-    "installed": [],
-    "said": "fetched theirs",
-    "skipped": [],
-    "updates": [],
-    "verses": [
-     {
-      "edited": false,
-      "error": "",
-      "fetched": false,
-      "fixed": true,
-      "installed": 0,
-      "name": "official",
-      "origin": "builtin",
-      "source": "git",
-      "url": "git+https://github.com/humanfia/flowverse"
-     },
-     {
-      "edited": false,
-      "error": "",
-      "fetched": true,
-      "fixed": false,
-      "installed": 0,
-      "name": "theirs",
-      "origin": "user",
-      "source": "local",
-      "url": "<root>/theirs"
      }
     ]
    },
@@ -2467,8 +2300,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -2493,8 +2325,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2530,8 +2361,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2563,8 +2393,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2592,8 +2421,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -2618,8 +2446,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2649,8 +2476,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2679,8 +2505,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2713,8 +2538,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2741,8 +2565,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2771,8 +2594,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2800,8 +2622,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2830,8 +2651,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2856,8 +2676,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2884,8 +2703,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -2914,8 +2732,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "removed": true,
@@ -2957,8 +2774,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/docker",
@@ -2980,8 +2796,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/local",
@@ -3003,8 +2818,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/slurm",
@@ -3026,8 +2840,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/ssh",
@@ -3049,8 +2862,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/swarm",
@@ -3072,8 +2884,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "removed": true,
@@ -3109,8 +2920,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/docker",
@@ -3132,8 +2942,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/local",
@@ -3155,8 +2964,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/slurm",
@@ -3178,8 +2986,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/ssh",
@@ -3201,8 +3008,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "at": "<repo>/packages/hmz-drivers/swarm",
@@ -3224,8 +3030,7 @@
       "ready": true,
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "shadowed": [],
@@ -3238,10 +3043,6 @@
   "config/hmz/settings.toml": {
    "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
-  },
-  "data/hmz/flows/theirs/hmz.toml": {
-   "mode": "0o644",
-   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/theirs\"\n"
   }
  },
  "told": []

@@ -27,7 +27,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Build an actor–reviewer loop under test', link: '/tutorials/review-loop' },
         { text: 'Build a flow that asks you', link: '/tutorials/ask-the-person' },
         { text: 'Fan out agents across git worktrees', link: '/tutorials/parallel-worktrees' },
-        { text: 'Publish a flow to a flowverse', link: '/tutorials/publish-a-flow' },
+        { text: 'Publish a flow', link: '/tutorials/publish-a-flow' },
         { text: 'Drive Humanize from Python', link: '/tutorials/drive-from-python' },
       ],
     },
@@ -72,7 +72,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
       text: 'Run flows',
       collapsed: false,
       items: [
-        { text: 'Find and install flows', link: '/user/flows' },
+        { text: 'Find and name flows', link: '/user/flows' },
         { text: 'Start an epic', link: '/user/epics' },
         { text: 'Budgets', link: '/user/budgets' },
         { text: 'Watch a run', link: '/user/watch-a-run' },

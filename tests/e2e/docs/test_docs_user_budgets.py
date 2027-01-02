@@ -25,7 +25,7 @@ from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import AGENT, MODEL
+from tests.e2e.docs.conftest import AGENT, MODEL, flow_id
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, screen, shows, until
 from tests.support.homes import setting
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 _PAGE = "user-budgets"
 
 #: The flow the page runs, which only its budget ends, and the task it is set.
-_FLOW = "ralph_loop"
+_FLOW = "github.com/humanfia/basic-flows/ralph_loop"
 _TASK = "Add a discount code to checkout"
 
 
@@ -286,7 +286,7 @@ def test_exec_says_a_cost_limit_cannot_hold_an_unpriced_model(world: World) -> N
             "hmz",
             "run",
             "-f",
-            "goal",
+            flow_id("goal"),
             "-a",
             f"worker={AGENT}",
             "-p",

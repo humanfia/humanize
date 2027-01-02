@@ -17,14 +17,14 @@ Write a flow in one Python file, describe it in an `hmz.toml`, and run it from t
 
 ## 1. Create the flow files
 
-Create a directory for the flow under `.hmz/flows/` in your project folder, where your own flows live:
+Create a directory for the flow under `flows/` in your project folder:
 
 ```sh
 cd ~/shop
-mkdir -p .hmz/flows/polish
+mkdir -p flows/polish
 ```
 
-Create `.hmz/flows/polish/__init__.py` with this code:
+Create `flows/polish/__init__.py` with this code:
 
 ```python
 from hmz.flows import (
@@ -64,34 +64,32 @@ async def polish(
 | `coder.spawn()` | Opens a session, which is one conversation with the agent. |
 | `coder.run()` | Takes one turn in the session: sends the text and waits for the agent to finish. The agent works in the folder you run the flow in. |
 
-Then describe the flow beside it, in `.hmz/flows/polish/hmz.toml`. Use the `id` after `@local/` when you run a project flow. The `[entries.polish]` table names the function to run.
+Then describe the flow beside it, in `flows/polish/hmz.toml`. The `[entries.main]` table names the function to run; `main` is the entry point Humanize runs when you name none.
 
 ```toml
 format = "0"
 type = "flow"
-id = "polish"
 name = "Polish"
 description = "Do the task, then read it over and fix it."
 
-[entries.polish]
+[entries.main]
 function = "__init__:polish"
 ```
 
-Humanize finds every directory under `.hmz/flows/` that holds an `hmz.toml`. Check that it finds yours:
+You name the flow by its path, `./flows/polish`; nothing is installed. Check that Humanize reads it:
 
 ```sh
-hmz flow list
-hmz flow show @local/polish
+hmz flow show ./flows/polish
 ```
 
-`hmz flow list` prints `@local/polish` among the flows on offer. `hmz flow show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flow list` prints the reason after the flows. Every key of the file is in [hmz.toml](../reference/hmz-toml.md).
+It prints the role `coder` the flow needs and the line to start it. If the directory has no `hmz.toml`, or the file cannot be read, it says why. Every key of the file is in [hmz.toml](../reference/hmz-toml.md).
 
 ## 2. Run it from the command line
 
 Run the flow on a task. Pass `-f` to name the flow, `-a` to assign a coding agent to the `coder` role, and `-p budget.duration` to cap the run time. Every run needs a budget.
 
 ```sh
-hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
+hmz run -f ./flows/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
     "Add a discount code to checkout"
 ```
 
@@ -145,7 +143,7 @@ async def polish(
 Set the param with `-p`. If you omit it, `rounds` defaults to 2.
 
 ```sh
-hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
+hmz run -f ./flows/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
     -p budget.duration=10m "Add a discount code to checkout"
 ```
 
@@ -157,7 +155,7 @@ hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
 
 Each name in the file maps to a flag on the command line:
 
-![The project flow name @local/polish follows -f, the agent role what follows -a, the param what follows -p, and the workspace is the folder you run in](/diagrams/tutorials-first-flow-1.svg)
+![The project flow name ./flows/polish follows -f, the agent role what follows -a, the param what follows -p, and the workspace is the folder you run in](/diagrams/tutorials-first-flow-1.svg)
 
 ## 5. Run it from the app
 
@@ -165,14 +163,14 @@ Open Humanize Desktop, or run `hmz-web` in your project folder to open the same 
 
 1. Click **New epic** in the sidebar.
 2. Under the message box, check that **Folder** is your project.
-3. Open the **Flow** menu beside it and pick `@local/polish` under `local`. The **Flow setup** panel opens beside the form.
+3. Open the **Flow** menu beside it and pick `./flows/polish` under `local`. The **Flow setup** panel opens beside the form.
 4. In the panel, under **Agents**, check the coding agent chosen for `coder`, or open its menu to pick another. Under **Parameters**, set `rounds` to 3.
 5. Under **Budget**, type 10 in **Time, min**.
 6. Type the task in the box at the bottom and press <kbd>enter</kbd>.
 
-![In the app: New epic, the Flow menu, @local/polish, rounds set to 3, ten minutes, the task, and the epic running to done](/shots/tutorials-first-flow-app.svg)
+![In the app: New epic, the Flow menu, ./flows/polish, rounds set to 3, ten minutes, the task, and the epic running to done](/shots/tutorials-first-flow-app.svg)
 
-The app and the command line both use `@local/polish` for the project flow.
+The app and the command line both use `./flows/polish` for the project flow.
 
 ## 6. Read the epic
 
@@ -182,7 +180,7 @@ Click the session under the agent in the sidebar. Each run is recorded as an epi
 
 ## What you did
 
-- Wrote a flow in `.hmz/flows/polish/` with one agent role and one environment, described it in its `hmz.toml`, and checked that Humanize finds it.
+- Wrote a flow in `flows/polish/` with one agent role and one environment, described it in its `hmz.toml`, and checked that Humanize finds it.
 - Ran it with `hmz run` and from **New epic** in the app.
 - Turned a single turn into a multi-turn loop in one session.
 - Added a param and set it with `-p` and in the form.

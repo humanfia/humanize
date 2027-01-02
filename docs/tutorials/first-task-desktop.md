@@ -1,11 +1,11 @@
 ---
 title: Finish your first task in Humanize Desktop
-description: Install Humanize Desktop, chat with a coding agent, install a flow, and run it on a task under a budget until it is done.
+description: Install Humanize Desktop, chat with a coding agent, pick a flow, and run it on a task under a budget until it is done.
 ---
 
 # Finish your first task in Humanize Desktop
 
-In fifteen minutes, you install the app, chat with a coding agent, install a flow, and run it on a task in your project until it is done.
+In fifteen minutes, you install the app, chat with a coding agent, pick a flow, and run it on a task in your project until it is done.
 
 ![Humanize Desktop showing a finished epic: two agents in a graph, and the time and tokens it used](/shots/tutorials-first-task-desktop-done.svg)
 
@@ -98,15 +98,12 @@ Where is checkout handled?
 
 A chat runs directly without a flow or a budget.
 
-## 7. Install a flow
+## 7. Pick a flow
 
-A flow is a loop that runs agents on a task. Humanize starts with no flows installed. You install flows from a flowverse, and the official flowverse is already listed.
+A flow is a loop that runs agents on a task. Humanize ships none and installs none: you name a published flow by its id, and Humanize fetches it when an epic of it starts.
 
-1. Click **Flows** in the sidebar.
-2. Click **Browse Flowverses**. The `Official` tab lists the available flows.
-3. Click **Install** beside `rlar`. The row updates to show its version and `installed`.
-
-![Flows, Browse Flowverses, then Install beside rlar, which becomes installed](/shots/tutorials-first-task-desktop-install.svg)
+1. Click **Flows** in the sidebar. The page lists the flows of the public catalogue, each by its id and a line about it.
+2. Click `github.com/humanfia/basic-flows/rlar`. The page shows what its `hmz.toml` says, where its code comes from, and that it runs on the daemon's machine as you, outside the sandbox. Nothing is fetched yet.
 
 In `rlar`, an actor works on the task until a fresh reviewer marks it done. See the [catalogue](https://humanfia.ai/flows/) for other flows.
 
@@ -114,7 +111,7 @@ In `rlar`, an actor works on the task until a fresh reviewer marks it done. See 
 
 An epic is one recorded run of a flow.
 
-1. Click **New epic** in the sidebar. The flow defaults to `rlar`, and **Folder** is `shop`.
+1. Click **New epic** in the sidebar. Set **Flow** to `github.com/humanfia/basic-flows/rlar`; **Folder** is `shop`.
 2. In the **Flow setup** panel beside the form, under **Agents**, the `actor` and `reviewer` roles already have agents assigned. Click an agent to change it.
 3. Under **Budget**, type `10` in **Time, min**. Every epic requires at least one limit; you can also set **Cost, $** and **Output tokens**.
 4. Type the task at the bottom and press <kbd>enter</kbd>:
@@ -146,13 +143,13 @@ The agent's changes are now in your project folder.
 ## What you did
 
 - You installed Humanize Desktop, opened your project, and chatted with a coding agent.
-- You installed `rlar` from the official flowverse.
+- You picked `github.com/humanfia/basic-flows/rlar` from the public catalogue.
 - You ran an epic on a task under a budget.
 - You inspected the agents' sessions once the run finished.
 
 ## Next
 
 - [Humanize Desktop](../user/desktop.md): learn what else the app does and how to troubleshoot startup issues.
-- [Find and install flows](../user/flows.md): browse, update, and add your own flows.
+- [Find and name flows](../user/flows.md): browse flows, pin a version, and keep your own.
 - [Budgets](../user/budgets.md): see all limit types and what happens when a run reaches one.
 - [Leave a long task running overnight](overnight-run.md): close the window and return to a finished run.

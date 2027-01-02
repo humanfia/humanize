@@ -44,6 +44,13 @@ test('a refusal is said in its sentence, an unreadable budget as a warning, and 
   assert.equal(saidOf({ error: new Error('dropped') }), null)
 })
 
+test('What the flow was fetched as is told beside Start, with what else the check says or alone', () => {
+  const fetched = [{ machine: 'this machine', repository: 'github.com/humanfia/basic-flows', version: 'v1', commit: 'a'.repeat(40), before: null, first: true }]
+  assert.deepEqual(saidOf({ answer: { flow: 'f', unreadable: '', fetched } }), { refused: false, text: '', fetched })
+  assert.deepEqual(saidOf({ answer: { flow: 'f', unreadable: 'cost: nothing reads it', fetched } }), { refused: false, text: 'cost: nothing reads it', fetched })
+  assert.equal(saidOf({ answer: { flow: 'f', unreadable: '', fetched: [] } }), null)
+})
+
 test('changes in quick succession are asked once, a moment after the last, with what it held', async () => {
   const timer = clock()
   const asked = []

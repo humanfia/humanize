@@ -145,7 +145,7 @@ A chat row has only `Follow` and `Copy ID`. Press <kbd>n</kbd> or choose **New e
 Run `hmz run list` to list the epics the daemon wrote down, newest first: name, status, flow, when it began, and the first line of its task.
 
 ```console
-$ hmz run list --status failed --flow goal --search checkout
+$ hmz run list --status failed --flow github.com/humanfia/basic-flows/goal --search checkout
 $ hmz run show 20261012T091500.123Z-1a2b3c
 ```
 

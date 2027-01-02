@@ -25,6 +25,7 @@ from tests.support.doubles_core import (
     write_flow,
 )
 from tests.support.homes import rehome
+from tests.support.integration import loop
 from tests.support.records import Epic, logs, sessions, under
 
 #: Every epic here is held by a daemon of the test's own.
@@ -42,7 +43,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _loop(*more: str) -> None:
     ran = hmz_run(
         "-f",
-        "flame_chase",
+        loop("flame_chase"),
         "-a",
         f"first_chaser={AGENT}",
         "-a",
@@ -63,7 +64,7 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     (first,) = epics.all()
     assert epics.picks_up(first)
     assert set(epics.state(first)) == {"turn"}
-    assert epics.resumed("flame_chase") == first
+    assert epics.resumed(loop("flame_chase")) == first
 
     _loop("--resume")
 
@@ -79,7 +80,7 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     assert standing.line == (first, second)
     assert not standing.picks_up
     assert f"picked up already by {second}" in standing.barred
-    assert epics.resumed("flame_chase") == second
+    assert epics.resumed(loop("flame_chase")) == second
 
 
 def test_an_epic_whose_record_cannot_be_read_is_listed_as_one_not_known(
@@ -162,7 +163,7 @@ def test_resume_of_a_flow_that_cannot_be_picked_up_is_refused(
             [
                 "run",
                 "-f",
-                "goal",
+                loop("goal"),
                 "-a",
                 f"worker={AGENT}",
                 "-p",
@@ -213,8 +214,8 @@ def test_a_flow_of_an_earlier_name_starts_and_resumes_no_epic(
     project: Path, tmp_path: Path
 ) -> None:
     """Neither anew nor from an epic before, which is read as ever."""
-    at = write_flow(project / ".hmz" / "flows", "grants", GRANTS)
-    line = ("-f", "@local/grants", "-a", f"coder={AGENT}", "-p", "budget.duration=1m")
+    at = write_flow(project / "flows", "grants", GRANTS)
+    line = ("-f", "./flows/grants", "-a", f"coder={AGENT}", "-p", "budget.duration=1m")
     ran = hmz_run(*line, "work")
     assert ran.returncode == 0, ran.stderr
     epics = Hmz(project).epics
@@ -242,7 +243,7 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     hmz.accounts.make("claude", "work", "key", {"ANTHROPIC_API_KEY": SECRET})
     ran = hmz_run(
         "-f",
-        "goal",
+        loop("goal"),
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -273,7 +274,7 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     assert any(name.startswith(f"{epic}/sessions/{session.name}/") for name in names)
     assert SECRET.encode() not in said
     assert b"[redacted]" in said
-    assert manifest["run"]["flow"] == "goal"
+    assert manifest["run"]["flow"] == loop("goal")
     assert manifest["run"]["how"] == "done"
     assert [one["runs"] for one in manifest["agents"]] == [f"{AGENT}:auto"]
     assert SECRET not in json.dumps(manifest)

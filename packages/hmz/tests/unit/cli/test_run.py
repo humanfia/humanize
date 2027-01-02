@@ -23,6 +23,7 @@ from hmz.sdk.frontend import BudgetExceeded
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 
 class _Running:
@@ -38,6 +39,8 @@ class _Running:
         self.closed = threading.Event()
         #: The epic, once named; none, as before its `run` snapshot, unless a test names one.
         self.epic: str | None = None
+        #: What the check of the flow declared, with what was fetched to read it.
+        self.declaration: dict[str, object] = {}
 
     def watch(self, heard: object) -> None:
         self.watched.append(heard)
@@ -70,7 +73,7 @@ class _Running:
 
 _LINE = SimpleNamespace(
     as_json=False,
-    flow="ralph_loop",
+    flow="github.com/humanfia/basic-flows/ralph_loop",
     task="do the thing",
     agents={"coder": "claude/m:high"},
     envs={"box": "local"},
@@ -96,11 +99,12 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
 def test_hmz_run_runs_the_flow_the_line_names(
     runtime: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["run", "-f", "ralph_loop", "do the thing"]) == 0
+    argv = ["-f", "github.com/humanfia/basic-flows/ralph_loop", "do the thing"]
+    assert main(["run", *argv]) == 0
     runtime.reports.assert_called_once_with()
-    runtime.read.assert_called_once_with(["-f", "ralph_loop", "do the thing"])
+    runtime.read.assert_called_once_with(argv)
     runtime.run.assert_called_once_with(
-        "ralph_loop",
+        "github.com/humanfia/basic-flows/ralph_loop",
         "do the thing",
         agents={"coder": "claude/m:high"},
         envs={"box": "local"},
@@ -189,7 +193,7 @@ def test_a_flow_refused_before_it_runs_is_a_bad_line(
 ) -> None:
     runtime.run.side_effect = Refused("no flow called nope")
     with pytest.raises(SystemExit) as raised:
-        main(["run", "-f", "nope", "x"])
+        main(["run", "-f", "./nope", "x"])
     assert raised.value.code == 2
     assert capsys.readouterr().err == "hmz run: error: no flow called nope\n"
 
@@ -353,3 +357,86 @@ def test_a_backup_not_done_in_time_is_left_saying_so(
         "hmz run: a backup took longer than 1s and was left; "
         "`hmz backup run EPIC` sends it again\n"
     )
+
+
+@pytest.mark.parametrize("flow", ["ralph_loop", ":main", "ralph_loop:main", "@team/x"])
+def test_a_flow_that_is_no_path_and_no_id_exits_two_before_a_daemon_is_asked(
+    runtime: mock.Mock,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    flow: str,
+) -> None:
+    """Refused as the line is read, though `-a` would have asked the daemon."""
+    from hmz.sdk import client
+    from hmz.sdk.lines import read
+
+    monkeypatch.setattr(
+        client.Client,
+        "local",
+        mock.Mock(side_effect=AssertionError("a daemon was asked")),
+    )
+    runtime.read.side_effect = lambda argv: read(argv, None)
+
+    with pytest.raises(SystemExit) as raised:
+        main(["run", "-f", flow, "-a", "coder=claude/m", "x"])
+
+    assert raised.value.code == 2
+    err = capsys.readouterr().err
+    assert f"{flow!r} is no path and no id" in err
+    assert "`hmz flow list`" in err
+    runtime.run.assert_not_called()
+
+
+def test_a_name_that_is_a_folder_here_with_a_flow_says_dot_slash_before_it(
+    runtime: mock.Mock,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`./NAME` is this folder's code, not the published flow."""
+    from hmz.sdk.lines import read
+
+    (tmp_path / "ralph_loop").mkdir()
+    (tmp_path / "ralph_loop" / "hmz.toml").write_text('type = "flow"\n')
+    monkeypatch.chdir(tmp_path)
+    runtime.read.side_effect = lambda argv: read(argv, None)
+
+    with pytest.raises(SystemExit):
+        main(["run", "-f", "ralph_loop", "x"])
+
+    assert (
+        "./ralph_loop is the code of this directory, not the published flow"
+        in capsys.readouterr().err
+    )
+
+
+def test_what_was_fetched_for_the_run_is_said_on_stderr(
+    runtime: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each repository fetched, on stderr before the run goes on."""
+    running = _Running()
+    running.declaration = {
+        "fetched": [
+            {
+                "machine": "this machine",
+                "repository": "github.com/humanfia/basic-flows",
+                "version": "v1.0.0",
+                "commit": "c0ffee",
+                "before": None,
+                "first": True,
+            }
+        ]
+    }
+    runtime.run.return_value = running
+
+    assert main(["run", "-f", "github.com/humanfia/basic-flows/ralph_loop", "x"]) == 0
+
+    said = capsys.readouterr()
+    assert said.err.splitlines() == [
+        (
+            "hmz run: github.com/humanfia/basic-flows at v1.0.0 is commit c0ffee on this "
+            "machine; its author's code runs there as you, outside the sandbox, as it is "
+            "the first of that repository there"
+        )
+    ]
+    assert "c0ffee" not in said.out

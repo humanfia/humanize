@@ -42,7 +42,7 @@ python -m hmz ...
 |  | `env` | Work in the environments of a chat or an epic: their files, git and terminals. |
 |  | `notice` | List and follow what this daemon tells you about your epics and chats. |
 |  | `ai` | Talk to Ai-chan, who operates hmz for you. |
-|  | `flow` | List flows, show what one declares, check and set up an epic, and install flows. |
+|  | `flow` | List the flows of a catalogue, show what one declares, and check and set up an epic. |
 |  | `driver` | List, install and remove env drivers and harness drivers. |
 |  | `skill` | Install, list and remove the hmz skill for using the CLI. |
 |  | `backup` | Back epics up to git repositories, and download them again. |
@@ -129,19 +129,24 @@ hmz run -f FLOW --backup none TASK
 hmz run -f FLOW --backup lab --backup home TASK
 ```
 
-### Flow names
+### Flow references {#flow-references}
+
+`-f` takes a path or an id. Any other text, such as a short name, exits with status `2` before the daemon is asked, and says how an id is written.
 
 | Form | Meaning |
 | --- | --- |
-| `ID` | Looked up in user flows, then flows installed from `official`, then flows installed from other flowverses. `ID` is the `id` in a flow's `hmz.toml`. The flow must declare one entry point. |
-| `ID:KEY` | The entry point `KEY` of that flow, `[entries.KEY]` in its `hmz.toml`. |
-| `@VERSE/ID[:KEY]` | A flow of one flowverse. |
-| `@local/ID[:KEY]` | A flow in `.hmz/flows` of the workspace, at any depth. |
-| `@user/ID[:KEY]` | A flow in `~/.local/share/hmz/flows`, at any depth. |
-| `./PATH[:KEY]`, `/PATH[:KEY]`, `~/PATH[:KEY]` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one, loaded from disk. Relative paths must start with `./`. |
-| `git+URL[@REV][#SUBDIR][:KEY]` | A flow loaded from a git repository. |
+| `./PATH`, `../PATH`, `/PATH`, `~/PATH`, `.`, `..` | The folder of a flow, read on the machine of the flow environment. A relative path is taken from that environment's folder; quote a `~` meant on another machine. |
+| `github.com/OWNER/REPO[/DIR][@VERSION]` | A flow on GitHub: the repository `OWNER/REPO`, then the folder `DIR` in it. |
+| `HOST/REPO[//DIR][@VERSION]` | A flow on another host: everything before `//` is the repository, everything after it the folder. A host is written in small letters, with a dot or a port. |
+| `...:ENTRY` | After either form: the entry point `ENTRY`, `[entries.ENTRY]` in its `hmz.toml`. Without it, the entry point is `main`. |
 
-`hmz run` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](../user/flows.md).
+- `VERSION` is a whole commit id, a tag or a branch; without it, the repository's default branch.
+- An id is fetched with git over `https://HOST/REPO`, through your own `insteadOf` where you have one, on the machine the epic runs on. What was fetched is written to standard error.
+- The entry of a path is what follows its last `:`, where that holds no `/`: `./a:b/` names the folder `a:b`.
+- `3.20/M` is no id: the last label of a host begins with a letter.
+- Two addresses of one repository, as after a renaming, are two flows.
+
+`hmz run` installs nothing. Trust a flow as you would a Python program: its code runs as you, outside the sandbox. See [Find and name flows](../user/flows.md).
 
 ### Agent specs
 
@@ -2570,7 +2575,7 @@ An env driver opens the environments of one kind, the `docker` of `-e ROLE=docke
 ```text
 hmz driver env list
 hmz driver env show ID
-hmz driver env install SOURCE [options]
+hmz driver env install SOURCE
 hmz driver env rm ID [options]
 hmz driver harness list
 hmz driver harness show ID
@@ -2580,7 +2585,7 @@ hmz driver harness rm ID [options]
 
 ### hmz driver env
 
-An env driver opens the environments of one kind, the `docker` of `-e ROLE=docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
+An env driver opens the environments of one kind, the `docker` of `-e ROLE=docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`. Your own take precedence over Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
 
 ### hmz driver env list
 
@@ -2603,8 +2608,7 @@ Under Env drivers, one line per env driver: its id, where it was found, the vers
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].origin` | `string` | Where it was found: `user` or `builtin`. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
@@ -2642,8 +2646,7 @@ Prints the env driver's id, name and place, then its folder, object, env mixins,
 | `id` | `string` | The id of the env driver, as `-e` names it. |
 | `name` | `string` | The name it is shown as. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `verse` | `string` | The flowverse it was installed from, or empty. |
+| `origin` | `string` | Where it was found: `user` or `builtin`. |
 | `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
 | `env_mixins` | `list` | The env mixins it can grant. |
@@ -2659,21 +2662,19 @@ Prints the env driver's id, name and place, then its folder, object, env mixins,
 
 ### hmz driver env install
 
-Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.
+Copies the env driver into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.
 
 ```text
-hmz driver env install SOURCE [options]
+hmz driver env install SOURCE
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `SOURCE` | Where the env driver is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`. |
-| `--version VERSION` | For `@FLOWVERSE/ID`, the version to install; the newest `v&lt;semver>` when not given. |
+| `SOURCE` | Where the env driver is: a folder or archive, `git+URL[@REF][#DIR]` or an https:// URL of an archive. |
 
 | Example | What it does |
 | --- | --- |
 | `hmz driver env install ./e2b-driver` | Install the env driver in the folder `e2b-driver`. |
-| `hmz driver env install @team/e2b --version v1.0.0` | Install version v1.0.0 of the env driver `e2b` from the flowverse `team`. |
 
 Prints what was done, in one line.
 
@@ -2685,8 +2686,7 @@ Prints what was done, in one line.
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].origin` | `string` | Where it was found: `user` or `builtin`. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
@@ -2703,7 +2703,7 @@ Prints what was done, in one line.
 
 ### hmz driver env rm
 
-Removes the nearest installed copy of the env driver, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
+Removes your installed copy of the env driver. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
 
 ```text
 hmz driver env rm ID [options]
@@ -2711,7 +2711,7 @@ hmz driver env rm ID [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `ID` | The installed env driver: its id, or `@FLOWVERSE/ID`. |
+| `ID` | The id of the installed env driver. |
 | `-y, --yes` | Do it without asking first. |
 
 | Example | What it does |
@@ -2728,8 +2728,7 @@ Prints what was done, in one line.
 | `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
 | `env_drivers[].name` | `string` | The name it is shown as. |
 | `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].origin` | `string` | Where it was found: `user` or `builtin`. |
 | `env_drivers[].at` | `string` | Its folder or archive. |
 | `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
@@ -2750,7 +2749,7 @@ Prints what was done, in one line.
 
 ### hmz driver harness
 
-A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
+A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`. Your own take precedence over Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
 
 ### hmz driver harness list
 
@@ -2773,8 +2772,7 @@ Under Harness drivers, one line per driver: its id, the product it drives, where
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
@@ -2815,8 +2813,7 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 | `id` | `string` | The id of the harness driver, as `-a` names it. |
 | `name` | `string` | The product it drives. |
 | `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `verse` | `string` | The flowverse it was installed from, or empty. |
+| `origin` | `string` | Where it was found: `user`, or `builtin` for one of Humanize's own. |
 | `at` | `string` | Its folder or archive. |
 | `object` | `string` | The object that implements it, `module:attr`. |
 | `aliases` | `list` | The other names `-a` may call it by. |
@@ -2859,8 +2856,7 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
@@ -2905,8 +2901,7 @@ Prints what was done, in one line.
 | `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
 | `harness_drivers[].name` | `string` | The product it drives. |
 | `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, or `builtin` for one of Humanize's own. |
 | `harness_drivers[].at` | `string` | Its folder or archive. |
 | `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
 | `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
@@ -3696,85 +3691,71 @@ Prints `Closed.`.
 
 ## hmz flow
 
-A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flow source` lists. Flows cannot be installed or removed while an epic is running.
+A flow is what an epic runs, named by a path or an id. These commands list the flows a catalogue lists, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, and save a workspace's set-up of a flow. Any other text than a path or an id is refused before a daemon is asked.
 
 ```text
-hmz flow list [options]
-hmz flow show NAME [options]
+hmz flow list [CATALOG]
+hmz flow show FLOW [options]
 hmz flow backends
 hmz flow check FLOW [options]
 hmz flow setup FLOW [options]
-hmz flow fork FLOW [options]
-hmz flow install FLOW [options]
-hmz flow rm FLOW [options]
-hmz flow source list
-hmz flow source show NAME
-hmz flow source add URL [options]
-hmz flow source sync NAME
-hmz flow source rm NAME [options]
 ```
 
 ### hmz flow list
 
-List the flows on offer in a workspace.
+Lists the flows the public catalogue lists, or the catalogue whose id is given: each one's whole id, description and versions. Nothing it lists is fetched or run; a catalogue is for looking alone, and being listed in one is no review.
 
 ```text
-hmz flow list [options]
+hmz flow list [CATALOG]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
+| `CATALOG` | The id of a catalogue; the public one when not given. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz flow list` | List the flows on offer in the current directory. |
-| `hmz flow list -w ~/code/app --json \| jq -r '.flows[].name'` | Print the names of the flows on offer in the folder ~/code/app, with jq. |
+| `hmz flow list` | List the flows of the public catalogue. |
+| `hmz flow list --json \| jq -r '.flows[].id'` | Print the ids of the flows of the public catalogue, with jq. |
 
-One line per flow: its name, where it came from, and what it does.
+One line per flow: its id, and what it does.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `flows` | `list` | The flows on offer. |
-| `flows[].name` | `string` | The name the flow is started by. |
-| `flows[].whose` | `string` | Where the flow came from: `local` for the workspace's own, `user` for yours, or the name of a flowverse. |
-| `flows[].about` | `string` | What the flow does, in one line. |
-| `flow` | `string` | The flow last set up in the workspace, or empty. |
-| `running` | `list` | The flows running in the workspace now. |
-| `running[].ref` | `string` | The ref of the running flow. |
-| `running[].name` | `string` | The name of the running flow. |
-| `running[].depth` | `integer` | How many flows deep it is; 1 for the flow the epic started with. |
-| `running[].since` | `number` | When it began, in the daemon's monotonic seconds. |
-| `running[].id` | `integer` | Its id in the epic's journal, or 0 for none. |
-| `running[].parent` | `integer` | Where the call that made it is in `running`, or null for none. |
-| `running[].task` | `string` | The task it was given. |
-| `running[].resumable` | `boolean` | Whether its flow can be picked up again. |
+| `catalog` | `string` | The id of the catalogue read. |
+| `flows` | `list` | The flows the catalogue lists. |
+| `flows[].id` | `string` | The id the flow is run by. |
+| `flows[].description` | `string` | What the flow does, in one line. |
+| `flows[].versions` | `list` | The tags of the flow's repository, newest first. |
+| `skipped` | `list` | Each entry of the catalogue that cannot be read: `at`, `why`. |
 
 ### hmz flow show
 
-Prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses and models.
+Prints what is needed to start an epic of the flow. Its code is read where an epic of it would run: an id is fetched on that machine, and its code runs there as you, outside the sandbox. What was fetched is written to standard error. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses and models.
 
 ```text
-hmz flow show NAME [options]
+hmz flow show FLOW [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name of the flow, as `hmz flow list` prints it. |
+| `FLOW` | The flow: a path or an id, as `hmz run -f` takes one. |
+| `--flow-env SPEC` | Where the flow itself runs, as `hmz run --flow-env` takes it. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz flow show ralph_loop` | Show what the flow `ralph_loop` declares. |
-| `hmz flow show ralph_loop --json \| jq -r '.agents[] \| select(.required and (.auto \| not)) \| .name'` | Print the names of the agent roles of `ralph_loop` that need an agent, with jq. |
+| `hmz flow show github.com/humanfia/basic-flows/ralph_loop` | Show what the flow `ralph_loop` of the public catalogue declares. |
+| `hmz flow show ./flows/review --json \| jq -r '.agents[] \| select(.required and (.auto \| not)) \| .name'` | Print the names of the agent roles of the flow in ./flows/review that need an agent, with jq. |
 
 The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name of the flow. |
-| `ref` | `string` | Where the flow is loaded from. |
+| `ref` | `string` | The flow's place, `:` and its entry. |
 | `description` | `string` | What the flow says it does. |
+| `entries` | `list` | Every entry of the flow's package: `key`, `name`, `description`. |
 | `resumable` | `boolean` | Whether an epic of the flow can be resumed. |
 | `resumes` | `boolean` | Whether the workspace has an epic of the flow to resume now. |
 | `resumed` | `string` | The epic `--resume` resumes, by name, or an empty string for none. |
@@ -3805,6 +3786,8 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs[].max_gpu_memory` | `number\|null` | For a pool, the most memory per GPU one acquire may ask for, or null. |
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
+| `fetched` | `list` | The repositories a flow named by an id was used from: `machine`, `repository`, `version`, `commit`, `before`, `first`. |
+| `unknown` | `boolean` | True where what the flow declares is told only once an epic of it has started. |
 
 ### hmz flow backends
 
@@ -3844,7 +3827,8 @@ hmz flow check FLOW [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The flow: a name `hmz flow list` prints, or a path or ref as `hmz run -f` takes one. |
+| `FLOW` | The flow: a path or an id, as `hmz run -f` takes one. |
+| `--flow-env SPEC` | Where the flow itself runs, as `hmz run --flow-env` takes it. |
 | `-a, --agents ROLE=AGENT` | The agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous. May be given more than once. |
 | `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
 | `-p, --params KEY=VALUE` | One param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`. May be given more than once. |
@@ -3856,15 +3840,15 @@ hmz flow check FLOW [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz flow check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Check an epic of `ralph_loop` with one agent and a cost limit of five dollars. |
-| `hmz flow check stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON. |
+| `hmz flow check ./flows/review -a coder=claude/claude-opus-5:high -p budget.cost=5` | Check an epic of the flow in ./flows/review with one agent and a cost limit of five dollars. |
+| `hmz flow check github.com/humanfia/basic-flows/stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON. |
 
 A line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `flow` | `string` | The flow, as it was named. |
-| `ref` | `string` | Where the flow is loaded from. |
+| `ref` | `string` | The flow's place, `:` and its entry. |
 | `declared` | `object` | What the flow declares, with the fields `hmz flow show --json` prints. |
 | `names` | `object` | The name of the agent filling each agent role, by role. |
 | `budget` | `object\|null` | The budget the epic would run under: `duration`, `cost`, `output_tokens` and `graceful`. |
@@ -3886,7 +3870,7 @@ hmz flow setup FLOW [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The name of the flow, as `hmz flow list` prints it. |
+| `FLOW` | The flow: a path or an id, as `hmz run -f` takes one. |
 | `-a, --agents ROLE=AGENT` | The agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous. May be given more than once. |
 | `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
 | `-p, --params KEY=VALUE` | One param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`. May be given more than once. |
@@ -3897,16 +3881,17 @@ hmz flow setup FLOW [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz flow setup ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Save that `ralph_loop` runs in this folder with one agent and a cost limit of five dollars. |
-| `hmz flow setup ralph_loop -w ~/code/app -a coder=codex/gpt-5 -p budget.duration=2h --backup none` | Save the set-up of `ralph_loop` for the folder ~/code/app, with a time limit and no backup. |
+| `hmz flow setup ./flows/review -a coder=claude/claude-opus-5:high -p budget.cost=5` | Save that the flow in ./flows/review runs in this folder with one agent and a cost limit of five dollars. |
+| `hmz flow setup github.com/humanfia/basic-flows/ralph_loop -w ~/code/app -a coder=codex/gpt-5 -p budget.duration=2h --backup none` | Save the set-up of `ralph_loop` for the folder ~/code/app, with a time limit and no backup. |
 
 One line saying the set-up was saved.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `name` | `string` | The name of the flow. |
-| `ref` | `string` | Where the flow is loaded from. |
+| `ref` | `string` | The flow's place, `:` and its entry. |
 | `description` | `string` | What the flow says it does. |
+| `entries` | `list` | Every entry of the flow's package: `key`, `name`, `description`. |
 | `resumable` | `boolean` | Whether an epic of the flow can be resumed. |
 | `resumes` | `boolean` | Whether the workspace has an epic of the flow to resume now. |
 | `resumed` | `string` | The epic `--resume` resumes, by name, or an empty string for none. |
@@ -3937,368 +3922,8 @@ One line saying the set-up was saved.
 | `envs[].max_gpu_memory` | `number\|null` | For a pool, the most memory per GPU one acquire may ask for, or null. |
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
-
-### hmz flow fork
-
-Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy.
-
-```text
-hmz flow fork FLOW [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `FLOW` | The name of the flow to copy, as `hmz flow list` prints it. |
-| `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow fork ralph_loop` | Copy the flow `ralph_loop` into the current directory. |
-| `hmz flow fork ralph_loop -w ~/code/app --json \| jq -r .at` | Copy `ralph_loop` into the folder ~/code/app and print where the copy is, with jq. |
-
-What was copied and where to.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `at` | `string` | The path of the copy. |
-
-### hmz flow install
-
-Installs the newest `v&lt;semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.
-
-```text
-hmz flow install FLOW [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `FLOW` | The flow, as `hmz flow source show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another. |
-| `--version VERSION` | The version to install; the newest `v&lt;semver>` when not given. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow install ralph_loop` | Install the newest version of `ralph_loop`, or update it to that version. |
-| `hmz flow install @team/review --version v1.2.0` | Install version v1.2.0 of the flow `review` from the flowverse `team`. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `touched` | `list` | The flow installed, as `installed` lists it. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flow rm
-
-Uninstalls a flow installed from a flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
-
-```text
-hmz flow rm FLOW [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `FLOW` | The installed flow, as `hmz flow source list` prints it. |
-| `-y, --yes` | Do it without asking first. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow rm ralph_loop` | Uninstall the flow `ralph_loop` after confirming. |
-| `hmz flow rm @team/review -y` | Uninstall the flow `review` of the flowverse `team` without asking. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | The controller refused it, or you did not answer yes. |
-
-### hmz flow source
-
-A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, and add, fetch and remove a flowverse; `hmz flow install` installs a flow out of one. A flowverse cannot be removed while an epic is running.
-
-### hmz flow source list
-
-List the flowverses, the installed flows and their newer versions.
-
-```text
-hmz flow source list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow source list` | List the flowverses and the installed flows. |
-| `hmz flow source list --json \| jq -r '.updates[] \| "\(.flow) \(.to)"'` | Print each installed flow that has a newer version and that version, with jq. |
-
-Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the refs to flowverses passed over and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flow source show
-
-Show the flows one flowverse lists and every version of each.
-
-```text
-hmz flow source show NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the flowverse, as `hmz flow source list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow source show official` | Show the flows and versions the flowverse `official` lists. |
-| `hmz flow source show official --json \| jq -r '.flows[] \| select(.installed == "") \| .flow'` | Print the flows of `official` that are not installed, with jq. |
-
-Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v&lt;semver>` ones newest first and the rest marked `*`: the flow as `hmz flow install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `name` | `string` | The name of the flowverse. |
-| `url` | `string` | Where it is fetched from, without credentials; empty for a local one. |
-| `source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `fetched` | `boolean` | Whether it has been fetched. |
-| `fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `flows` | `list` | The flows it lists. |
-| `flows[].id` | `string` | The id of the flow. |
-| `flows[].flow` | `string` | The name `hmz flow install` takes for it. |
-| `flows[].kind` | `string` | `flow` for one the flowverse holds, `ref` for one it points at. |
-| `flows[].name` | `string` | The name it is shown as. |
-| `flows[].description` | `string` | One line about it. |
-| `flows[].url` | `string` | Where it is, without credentials: the ref's URL, or the flowverse's. |
-| `flows[].path` | `string` | The folder of the flowverse it is in; empty for a ref to a flow. |
-| `flows[].installed` | `string` | The version installed, or empty. |
-| `flows[].default` | `string` | The version installed when none is named, or empty where one must be. |
-| `flows[].versions` | `list` | Every version, the `v&lt;semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit`. |
-| `flows[].entries` | `list` | Its entry points, each `key`, `name` and `description`; empty for a ref to a flow whose default version is not fetched yet. |
-| `skipped` | `list` | What it could not list, each `at` and `why`. |
-
-### hmz flow source add
-
-Add a flowverse by where it is.
-
-```text
-hmz flow source add URL [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `URL` | Where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine. |
-| `--name NAME` | The name to keep the flowverse under; the name its URL ends in when not given. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow source add git+https://github.com/acme/flows` | Add the flowverse kept in the GitHub repository `acme/flows`. |
-| `hmz flow source add ./team-flows.tar.gz --name team` | Add a flowverse from an archive on this machine and keep it under the name `team`. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flow source sync
-
-Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flow source list` shows the newer versions. Fetching resets anything written into a clone.
-
-```text
-hmz flow source sync NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the flowverse, as `hmz flow source list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow source sync official` | Fetch the flowverse `official` again. |
-| `hmz flow source sync official --json \| jq -r '.updates[].flow'` | Fetch `official` and print the flows that now have a newer version, with jq. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flow source rm
-
-Removes the ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
-
-```text
-hmz flow source rm NAME [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the flowverse, as `hmz flow source list` prints it. |
-| `-y, --yes` | Do it without asking first. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flow source rm team` | Remove the flowverse `team` after confirming. |
-| `hmz flow source rm team -y` | Remove the flowverse `team` without asking. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | The controller refused it, or you did not answer yes. |
+| `fetched` | `list` | The repositories a flow named by an id was used from: `machine`, `repository`, `version`, `commit`, `before`, `first`. |
+| `unknown` | `boolean` | True where what the flow declares is told only once an epic of it has started. |
 
 ## hmz help
 
@@ -4425,7 +4050,7 @@ One line per driver: id, source, description, and discovers.
 | --- | --- | --- |
 | `env_drivers` | `list` | Available env drivers. |
 | `env_drivers[].id` | `string` | Driver id. |
-| `env_drivers[].source` | `string` | Builtin, user, or flowverse. |
+| `env_drivers[].source` | `string` | Builtin or user. |
 | `env_drivers[].schema` | `object\|null` | Driver config JSON Schema. |
 | `env_drivers[].discovers` | `boolean` | Whether discover is supported. |
 
@@ -4922,7 +4547,7 @@ hmz run start FLOW [TASK] [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The flow to run: an installed flow's name, a path or a ref. |
+| `FLOW` | The flow to run: a path or an id, as `hmz run -f` takes one. |
 | `TASK` | What the epic is to do. |
 | `-a, --agents ROLE=SPEC` | What an agent role runs, as `&lt;harness>[@&lt;account>]/&lt;model>[:&lt;effort>]` or a nous name. May be given more than once. |
 | `-e, --envs ROLE=SPEC` | Environment role binding (including LocalEnv override): DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR. May be given more than once. |
@@ -4943,9 +4568,9 @@ hmz run start FLOW [TASK] [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz run start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2` | Start the flow `goal` in the current directory and return. |
-| `hmz run start goal 'fix it' -p budget.cost=2 --slot exec: --away --follow --json` | Start it on a new slot beside other epics, with nobody to ask, and write its messages as JSON lines until it ends. |
-| `hmz run start stateful_ralph --resume -p budget.duration=1h` | Resume `stateful_ralph` here as `hmz run --resume` would, with an hour more. |
+| `hmz run start github.com/humanfia/basic-flows/goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2` | Start the flow `goal` of the public catalogue in the current directory and return. |
+| `hmz run start ./flows/goal 'fix it' -p budget.cost=2 --slot exec: --away --follow --json` | Start it on a new slot beside other epics, with nobody to ask, and write its messages as JSON lines until it ends. |
+| `hmz run start github.com/humanfia/basic-flows/stateful_ralph --resume -p budget.duration=1h` | Resume `stateful_ralph` of the public catalogue here as `hmz run --resume` would, with an hour more. |
 
 One line naming the epic's number, workspace and slot. With `--follow`, that line and then what `hmz run attach` prints.
 

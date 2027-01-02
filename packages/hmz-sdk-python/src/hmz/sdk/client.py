@@ -24,13 +24,13 @@ if TYPE_CHECKING:
     from .families.aichan import AiChan
     from .families.backups import Backups
     from .families.btw import SideQuestions
+    from .families.catalog import Catalog
     from .families.chats import Chats
     from .families.envdrivers import EnvDrivers
     from .families.envs import Envs
     from .families.epics import Epics
     from .families.files import Files
     from .families.flows import Flows
-    from .families.flowverses import Flowverses
     from .families.harnessdrivers import HarnessDrivers
     from .families.harnesses import Harnesses
     from .families.hosts import Hosts
@@ -244,11 +244,11 @@ class Client(Session):
         return Flows(self)
 
     @functools.cached_property
-    def flowverses(self) -> Flowverses:
-        """Flowverses (`flowverses.*`)."""
-        from .families.flowverses import Flowverses
+    def catalog(self) -> Catalog:
+        """The flows a catalogue lists (`catalog.*`)."""
+        from .families.catalog import Catalog
 
-        return Flowverses(self)
+        return Catalog(self)
 
     @functools.cached_property
     def envdrivers(self) -> EnvDrivers:

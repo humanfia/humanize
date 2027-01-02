@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Address, FlowId, escaped, is_commit, is_version};
 use crate::catalog::git::{told_for_an_id, untold_for_an_id};
+use crate::catalog::manifest::{self, Manifest};
 use crate::catalog::names::signed_out;
 use crate::catalog::offloaded;
 use crate::catalog::program::run_whole;
@@ -23,6 +24,8 @@ use crate::seam::env::{Command as Run, EnvDriver};
 const SCRIPT: &str = include_str!("fetch.sh");
 /// How long fetching one repository may take.
 const FETCHING: Duration = Duration::from_secs(300);
+/// How long reading an `hmz.toml` on another machine, or the tags of a repository, may take.
+const READING: Duration = Duration::from_secs(60);
 /// How long a flow's `[exec].setup` may take.
 const SETTING_UP: Duration = Duration::from_secs(900);
 /// What the script exits with where it refuses.
@@ -119,6 +122,181 @@ pub async fn fetch(
     let args: Vec<String> = args.iter().map(|one| (*one).to_owned()).collect();
     let said = runs(machine, args, FETCHING, id.is_githubs()).await;
     answered(machine, id, said, None)
+}
+
+/// Finds the directory a path names on a machine, a relative one taken from `from` and one that
+/// begins with `~` from the home directory there: absolute, its links resolved, or `FlowNotFound`
+/// naming the machine looked on. Nothing is asked of any host.
+pub async fn located(machine: &Machine, from: &str, path: &str) -> Result<String, Failure> {
+    let missing = || {
+        let why = format!(
+            "there is no directory {} on {}",
+            escaped(path),
+            machine.shown()
+        );
+        Failure::new("FlowNotFound", why)
+    };
+    match machine {
+        Machine::Here => {
+            let home = crate::places::home().unwrap_or_default();
+            let at = match path.strip_prefix('~') {
+                Some(rest) => home.join(rest.trim_start_matches('/')),
+                None => std::path::Path::new(from).join(path),
+            };
+            let found = tokio::task::spawn_blocking(move || std::fs::canonicalize(at)).await;
+            let found = found.map_err(|why| Failure::new("FlowRuntimeError", why.to_string()))?;
+            match found {
+                Ok(at) if at.is_dir() => Ok(at.to_string_lossy().into_owned()),
+                _ => Err(missing()),
+            }
+        }
+        Machine::There(env) => {
+            // The directory of the env may be written from its home, or not at all: it is then
+            // the one its commands start in.
+            let script = r#"from=$1
+case $from in
+  "") from=$PWD ;;
+  "~") from=$HOME ;;
+  "~/"*) from=$HOME/${from#"~/"} ;;
+esac
+case $2 in
+  "~") at=$HOME ;;
+  "~/"*) at=$HOME/${2#"~/"} ;;
+  /*) at=$2 ;;
+  *) at=$from/$2 ;;
+esac
+cd -P -- "$at" 2>/dev/null && pwd -P"#;
+            let argv = ["/bin/sh", "-c", script, "sh", from, path];
+            let argv = argv.iter().map(|one| (*one).to_owned()).collect();
+            let ran = env.exec(Run::Argv(argv), Some(READING), &[]).await?;
+            let at = ran.stdout.lines().last().unwrap_or("").to_owned();
+            if ran.status != 0 || !at.starts_with('/') {
+                return Err(missing());
+            }
+            Ok(at)
+        }
+    }
+}
+
+/// The checkout a machine has of an id at its version, as it was fetched last, asking no host:
+/// None where it has none.
+pub async fn kept(machine: &Machine, id: &FlowId) -> Result<Option<Fetched>, Failure> {
+    if id.unfetched().is_some() {
+        return Ok(None);
+    }
+    let args = [
+        "look",
+        &id.host,
+        &id.repository,
+        id.within(),
+        id.version.as_deref().unwrap_or(""),
+        "",
+    ];
+    let args: Vec<String> = args.iter().map(|one| (*one).to_owned()).collect();
+    let said = runs(machine, args, FETCHING, false).await?;
+    if said.status == REFUSES && said.err.lines().any(|one| one == "hmz-refused unkept") {
+        return Ok(None);
+    }
+    answered(machine, id, Ok(said), None).map(Some)
+}
+
+/// What the `hmz.toml` of a directory on a machine says: `FlowNotFound` where it holds none.
+pub async fn declared(machine: &Machine, at: &str) -> Result<Manifest, Failure> {
+    let missing = || {
+        let why = format!(
+            "there is no flow at {} on {}: it holds no hmz.toml",
+            escaped(at),
+            machine.shown()
+        );
+        Failure::new("FlowNotFound", why)
+    };
+    let text = match machine {
+        Machine::Here => {
+            let held = std::path::Path::new(at).join(manifest::FILE);
+            let read = tokio::task::spawn_blocking(move || std::fs::read(held)).await;
+            let read = read.map_err(|why| Failure::new("FlowRuntimeError", why.to_string()))?;
+            match read {
+                Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+                Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Err(missing()),
+                Err(why) => {
+                    let why = format!("{}: {}", escaped(at), manifest::reason(&why));
+                    return Err(Failure::new("FlowNotFound", why));
+                }
+            }
+        }
+        Machine::There(env) => {
+            let file = format!("{}/{}", at.trim_end_matches('/'), manifest::FILE);
+            let argv = vec!["cat".to_owned(), "--".to_owned(), file];
+            let ran = env.exec(Run::Argv(argv), Some(READING), &[]).await?;
+            if ran.status != 0 {
+                return Err(missing());
+            }
+            ran.stdout
+        }
+    };
+    manifest::loads(&text).map_err(|why| {
+        let why = format!("{}: {why}", escaped(at));
+        Failure::new("FlowDefinitionError", why)
+    })
+}
+
+/// The tags of the repository of an id, as its host lists them, newest first: nothing is fetched.
+pub async fn tags(machine: &Machine, id: &FlowId) -> Result<Vec<String>, Failure> {
+    if let Some(why) = id.unfetched() {
+        return Err(Failure::new("FlowRefError", why));
+    }
+    let args = ["tags", &id.host, &id.repository, "", "", ""];
+    let args: Vec<String> = args.iter().map(|one| (*one).to_owned()).collect();
+    // A list of names alone, asked for what is only shown: a host that is slow to give it is
+    // given up on long before a fetch would be.
+    let said = runs(machine, args, READING, id.is_githubs()).await?;
+    if said.status == 0
+        && let Some(at) = said.out.lines().position(|one| one == "hmz-tags")
+    {
+        let lines = said.out.lines().skip(at + 1);
+        let mut tags: Vec<String> = lines
+            .filter(|one| is_version(one))
+            .map(str::to_owned)
+            .collect();
+        tags.sort_by(|one, other| newer(other, one));
+        return Ok(tags);
+    }
+    Err(answered(machine, id, Ok(said), None)
+        .err()
+        .unwrap_or_else(|| {
+            let why = format!("the tags of {} could not be read", id.repository_shown());
+            Failure::new("FlowRuntimeError", why)
+        }))
+}
+
+/// Orders names of versions as their numbers go, `v1.10` after `v1.9`: each run of digits is
+/// compared as a number, and the rest as text.
+pub fn newer(one: &str, other: &str) -> std::cmp::Ordering {
+    let parts = |said: &str| {
+        let mut all: Vec<(bool, String)> = Vec::new();
+        for one in said.chars() {
+            let is_digit = one.is_ascii_digit();
+            match all.last_mut() {
+                Some((was, part)) if *was == is_digit => part.push(one),
+                _ => all.push((is_digit, one.to_string())),
+            }
+        }
+        all
+    };
+    let (one, other) = (parts(one), parts(other));
+    for (a, b) in one.iter().zip(&other) {
+        let order = match (a.0, b.0) {
+            (true, true) => {
+                let (x, y) = (a.1.trim_start_matches('0'), b.1.trim_start_matches('0'));
+                x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+            }
+            _ => a.1.cmp(&b.1),
+        };
+        if order.is_ne() {
+            return order;
+        }
+    }
+    one.len().cmp(&other.len())
 }
 
 /// Runs the `[exec].setup` of a flow fetched, once for that flow at that commit on that machine, in

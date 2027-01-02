@@ -17,7 +17,7 @@ use super::doubles::{Book, Own};
 use crate::flow::{Printed, Ready};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::flow::{Both, Declares, Flows, Found, NamedBy};
+use crate::seam::flow::{Both, Declares, Flows, Found, Machine};
 use crate::seam::money;
 use crate::seam::reach::{Accounts, Nous, Prices, Quote};
 use crate::session::lock;
@@ -65,6 +65,7 @@ impl Bench {
             places: places.clone(),
             flows: self.clone(),
             declares: self.clone(),
+            loads: None,
             drivers: Arc::new(Own),
             accounts: self.clone(),
             books: self.clone(),
@@ -76,8 +77,15 @@ impl Bench {
 
 #[async_trait]
 impl Flows for Bench {
-    async fn find(&self, _: &Path, named: &str, _: NamedBy<'_>) -> Result<Found, Failure> {
-        let read = ["git+file:///", SIGNED].map(|at| named.strip_prefix(at));
+    async fn find(
+        &self,
+        _: &Path,
+        named: &str,
+        _: &Machine,
+        _: Option<&str>,
+    ) -> Result<Found, Failure> {
+        // A path of the workspace names the flow of its name there.
+        let read = ["git+file:///", SIGNED, "./"].map(|at| named.strip_prefix(at));
         let named = read.into_iter().flatten().next().unwrap_or(named);
         let broken = self.broken.contains(&named);
         if !broken && !self.flows.iter().any(|one| one.name == named) {
@@ -92,14 +100,9 @@ impl Flows for Bench {
             ..Found::default()
         })
     }
-    async fn offered(&self, _: &Path) -> Vec<(String, String)> {
-        let all = self.flows.iter().filter(|one| !one.hidden);
-        let all = all.map(|one| (one.name.clone(), one.description.clone()));
-        let broken = self
-            .broken
-            .iter()
-            .map(|one| ((*one).to_owned(), String::new()));
-        all.chain(broken).collect()
+
+    async fn look(&self, from: &Path, named: &str, on: &Machine) -> Result<Found, Failure> {
+        Flows::find(self, from, named, on, None).await
     }
 }
 

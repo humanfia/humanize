@@ -13,6 +13,7 @@ from tests.support.doubles_tui import (
     MODEL,
     RUNS,
     SIZE,
+    TALKS,
     gives_a_budget,
     leaves,
     on,
@@ -24,6 +25,7 @@ from tests.support.doubles_tui import (
     typed,
     until,
     worked,
+    wrapped,
 )
 from tests.support.kept import Settings
 
@@ -50,9 +52,10 @@ async def test_a_model_found_by_checking_again_takes_the_efforts_it_was_found_wi
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "◉ No agent")  # set up on no model: the stand-in said none
-        await typed(pilot, "/flow")
+        await typed(pilot, f"/flow {TALKS}")
         await on(pilot, Flows)
-        await opens(pilot, "goal")
+        await wrapped(pilot, "outside the sandbox")
+        await pilot.press("enter")  # Load
         await gives_a_budget(pilot)
         await opens(pilot, "0")
         await on(pilot, Agent)
@@ -71,12 +74,12 @@ async def test_a_model_found_by_checking_again_takes_the_efforts_it_was_found_wi
         await on(pilot, Agent)
         await picks(pilot, "effort", "low")
         await leaves(pilot)
-        await shows(pilot, "Flow set up; `/flow goal <task>` starts it.")
+        await shows(pilot, f"Flow set up; `/flow {TALKS} <task>` starts it.")
         # Said as soon as it is held here; written down on the daemon a moment after.
         await worked(pilot, "sets-up")
-    worker = Settings().agents("goal")["worker"]
-    assert worker is not None
-    assert worker.spec == f"claude/{MODEL}:low"
+    assistant = Settings().agents(TALKS)["assistant"]
+    assert assistant is not None
+    assert assistant.spec == f"claude/{MODEL}:low"
 
 
 async def test_checking_again_is_said_over_the_models_already_listed(
@@ -86,9 +89,10 @@ async def test_checking_again_is_said_over_the_models_already_listed(
     try:
         async with Humanize().run_test(size=SIZE) as pilot:
             await shows(pilot, f"◉ {RUNS}")
-            await typed(pilot, "/flow")
+            await typed(pilot, f"/flow {TALKS}")
             await on(pilot, Flows)
-            await opens(pilot, "goal")
+            await wrapped(pilot, "outside the sandbox")
+            await pilot.press("enter")  # Load
             await opens(pilot, "0")
             await on(pilot, Agent)
             await opens(pilot, "cli")

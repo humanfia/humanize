@@ -20,7 +20,7 @@ A flow treats you as a role with the `Outworlder` type. Each `run` call on it as
 
 ## 1. Write the flow
 
-Create `.hmz/flows/sign_off/__init__.py` in your project:
+Create `flows/sign_off/__init__.py` in your project:
 
 ```python
 """Sign-off: an agent does the task, and you approve what it did."""
@@ -93,15 +93,14 @@ async def signed_off(
         said = await coder.run(review.notes, session=working)
 ```
 
-Then describe it in `.hmz/flows/sign_off/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/sign_off`.
+Then describe it in `flows/sign_off/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `./flows/sign_off`.
 
 ```toml
 format = "0"
 type = "flow"
-id = "sign_off"
 name = "Sign off"
 
-[entries.sign_off]
+[entries.main]
 function = "__init__:sign_off"
 ```
 
@@ -116,7 +115,7 @@ The flow hands its roles to `signed_off`, a function of its own, which step 5 te
 Open your project in Humanize Desktop.
 
 1. Click **New epic**.
-2. Under the message box, confirm **Folder** shows your project. Click **Flow** beside it and pick `@local/sign_off`.
+2. Under the message box, confirm **Folder** shows your project. Click **Flow** beside it and pick `./flows/sign_off`.
 3. In the **Flow setup** panel, under **Budget**, type `10` in **Time, min**.
 4. In **Task**, type `Add a discount code to checkout`.
 5. Click **Send**.
@@ -135,10 +134,10 @@ The agent receives your note, updates the code, and the flow asks again. Click *
 
 ## 3. Answer in the terminal
 
-Run `hmz tui` in your project. On the first run, set a budget: type `/flow @local/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](first-task-terminal.md)). Start the flow:
+Run `hmz tui` in your project. On the first run, set a budget: type `/flow ./flows/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](first-task-terminal.md)). Start the flow:
 
 ```text
-/flow @local/sign_off Add a discount code to checkout
+/flow ./flows/sign_off Add a discount code to checkout
 ```
 
 The question and its context appear in the transcript, ending with `Form of 2 fields · Enter opens it`.
@@ -274,7 +273,7 @@ Have pytest find your flows by name, in `pyproject.toml`:
 
 ```toml
 [tool.pytest.ini_options]
-pythonpath = [".hmz/flows"]
+pythonpath = ["flows"]
 ```
 
 Run the test from the project root:
@@ -292,7 +291,7 @@ When you run `hmz run`, nobody is present to answer. `run` returns immediately u
 Run the flow unattended:
 
 ```sh
-hmz run -f @local/sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz run -f ./flows/sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
 ![hmz run running the agent, then ending with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)

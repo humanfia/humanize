@@ -416,61 +416,6 @@ fn a_chat_keeps_its_harness_and_its_account() {
     assert_eq!(home.get(&chat)["agent"], json!("talker/m:high"));
 }
 
-/// What a `$` name that is a flow and a skill is read as is what the chat prefers,
-/// as it was started with, set to or carried on with, and else what the person does.
-#[test]
-fn a_name_that_is_both_goes_by_what_is_preferred() {
-    let said = "prefer = \"native\"";
-    let home = Home::set(&format!("[chat]\ntitles = false\n{said}\n"));
-    let at = home.env.workspace.join(".hmz/flows/own");
-    std::fs::create_dir_all(&at).unwrap();
-    let flow = "format = \"0\"\ntype = \"flow\"\nid = \"own\"\nname = \"own\"\n\
-                [entries.main]\nfunction = \"__init__:main\"\n";
-    std::fs::write(at.join("hmz.toml"), flow).unwrap();
-    std::fs::write(home.told("named"), "@local/own").unwrap();
-    let line = json!({"text": "$@local/own it"});
-    let flows = (
-        400,
-        "$@local/own names a flow, which the frontend starts".to_owned(),
-    );
-    let native = |chat: &mut Chat| {
-        assert_eq!(chat.answered("$@local/own it"), "$@local/own it");
-        assert_eq!(home.last("turn.start")["native"], json!(true));
-    };
-
-    let mut chat = Chat::start(&home, "echo one");
-    chat.between();
-    native(&mut chat);
-    // The person's, read anew for each line.
-    let settings = std::fs::read_to_string(home.env.settings_toml()).unwrap();
-    let changed = settings.replace(said, "prefer = \"flow\"");
-    std::fs::write(home.env.settings_toml(), changed).unwrap();
-    assert_eq!(refused(&chat.calls("chat.say", line.clone())), flows);
-    assert_eq!(
-        chat.calls("chat.set", json!({"prefer": "native"}))["result"],
-        json!({})
-    );
-    native(&mut chat);
-    chat.ends();
-    chat.leaves(&home);
-    let mut again = Chat::resume(&home, &chat.chat, "echo two");
-    again.between();
-    native(&mut again);
-
-    std::fs::write(home.env.settings_toml(), settings).unwrap();
-    let given = json!({"agent": "talker/m:high", "task": "echo one", "prefer": "flow"});
-    let mut chat = Chat::with(&home, given);
-    chat.between();
-    assert_eq!(refused(&chat.calls("chat.say", line)), flows);
-    // As it is started, a line that names a flow is words: no frontend took it for one.
-    for (prefer, native) in [("native", true), ("flow", false)] {
-        let mut given = json!({"agent": "talker/m:high", "task": "$@local/own it"});
-        given["prefer"] = json!(prefer);
-        Chat::with(&home, given).between();
-        assert_eq!(home.last("turn.start")["native"], json!(native));
-    }
-}
-
 /// Those that have a conversation of Ai-chan's, who runs on Linux alone, under bubblewrap.
 #[cfg(target_os = "linux")]
 mod with_hers {

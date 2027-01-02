@@ -9,9 +9,8 @@ use serde_json::{Value, json};
 
 use super::common::RpcClient;
 use super::common::flows::leaves;
-use super::others::{PYTHON, builds, is_told_nothing, signs_in};
-use super::refs::WITHHELD;
-use super::{Home, Host, NOWHERE, VERSE, double, put, script};
+use super::others::{PYTHON, WITHHELD, builds, is_told_nothing, signs_in};
+use super::{Home, Host, NOWHERE, double, put, script};
 
 /// Has what installs find the packages at an index of the test's own alone, and the daemon one of
 /// `python` where the user names none. Whoever runs the test may have set any of this.
@@ -223,10 +222,10 @@ fn a_flow_is_asked_where_it_runs() {
         "import os, pathlib, sys, tiny\npathlib.Path({mark:?}).write_text(\
          '\\n'.join([sys.prefix, os.environ['HMZ_FLOW_CALLBACK']]))"
     );
-    let flow = home.at("workspace/.hmz/flows/asked");
+    let flow = home.env.workspace.join("asked");
     uses(&flow, &["tiny>=1"], &above, "pass");
     let (_daemon, mut client) = home.starts();
-    let asked = json!({ "name": "@local/asked", "workspace": home.env.workspace });
+    let asked = json!({ "flow": "./asked", "load": true, "workspace": home.env.workspace });
     client.does("flows.get", asked);
     let all = made(&home);
     let [first] = &all[..] else {
@@ -318,8 +317,9 @@ fn a_dependency_that_cannot_be_installed_is_named() {
     assert_eq!(made(&home), [""; 0].map(PathBuf::from));
 }
 
-/// A flow is loaded where the one its worker was started for lists all that it
-/// depends on, as it is written, and none of its modules is imported where it does not.
+/// A flow is loaded where what it depends on is installed in its worker's Python, as the flow
+/// the worker was started for has it installed, however that writes it; where it is not, the
+/// load is refused naming it, and none of its modules is imported.
 #[test]
 fn a_loaded_flow_depends_on_what_its_caller_lists() {
     let mut home = Home::new();
@@ -334,35 +334,33 @@ fn a_loaded_flow_depends_on_what_its_caller_lists() {
         &above,
         "return tiny.SAID",
     );
-    let does = "print(await load('@local/sub')(task, agents=agents, envs=envs, params=params))";
+    let does =
+        "print(await load('../.hmz/flows/sub')(task, agents=agents, envs=envs, params=params))";
     let [same, none, other] = ["same", "none", "other"].map(|one| home.at("workspace").join(one));
     uses(&same, &["tiny>=1"], "", does);
     uses(&none, &[], "", does);
     uses(&other, &["tiny >= 1"], "", does);
     let (_daemon, client) = home.starts();
     let mut watching = Watching::of(&home, client);
-    for flow in [&none, &other] {
-        let told = watching.runs(flow);
-        let ended = told.last().unwrap();
-        assert_eq!(ended["how"], "failed", "{told:?}");
-        let told = json!(told).to_string();
-        assert!(told.contains("FlowDefinitionError"), "{told}");
-        assert!(told.contains("tiny>=1"), "{told}");
-        let named = flow.file_name().unwrap().display();
-        assert!(
-            told.contains(&format!("/workspace/{named}/hmz.toml")),
-            "{told}"
-        );
-        assert!(!mark.exists(), "{}", flow.display());
-    }
+    let told = watching.runs(&none);
+    let ended = told.last().unwrap();
+    assert_eq!(ended["how"], "failed", "{told:?}");
+    let told = json!(told).to_string();
+    assert!(told.contains("FlowDefinitionError"), "{told}");
+    assert!(told.contains("tiny>=1"), "{told}");
+    assert!(!mark.exists(), "{}", none.display());
+    let told = watching.runs(&other);
+    assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
+    assert!(json!(told).to_string().contains("tiny is here"), "{told:?}");
+    std::fs::remove_file(&mark).unwrap();
     let told = watching.runs(&same);
     assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
     assert!(json!(told).to_string().contains("tiny is here"), "{told:?}");
     assert!(mark.exists());
 }
 
-/// REQ-FLOW-012: a flow with one is neither
-/// installed nor started, which names it, and nothing is asked of any host nor any worker started.
+/// REQ-FLOW-012: a flow with one is not started, which names it, and nothing is asked of any host
+/// nor any worker started.
 #[test]
 fn a_dependency_no_flow_may_have_is_refused() {
     let mut home = Home::new();
@@ -380,10 +378,8 @@ fn a_dependency_no_flow_may_have_is_refused() {
     let path = format!("{}:{}", home.at("programs").display(), home.given["PATH"]);
     home.given.insert("PATH".into(), path);
     let theirs = home.at("theirs");
-    put(&theirs.join("hmz.toml"), VERSE);
     let (_daemon, client) = home.starts();
     let mut watching = Watching::of(&home, client);
-    watching.0.does("flowverses.add", json!({ "url": theirs }));
     let here = format!("dep @ {}/dep-1-py3-none-any.whl", host.at);
     let variable = here.replace("/dep-1", "/${HOME}/dep-1");
     let mark = home.at("mark");
@@ -406,18 +402,10 @@ fn a_dependency_no_flow_may_have_is_refused() {
         // As it is shown: without whoever signs in.
         let shown = dependency.replace("git@", "***@");
         uses(&theirs.join(&id), &on, &above, "pass");
-        let install = json!({ "flow": format!("@theirs/{id}") });
-        let said = watching.0.call("flowverses.install", install);
-        assert_eq!(said["error"]["code"], 400, "{said}");
-        let why = said["error"]["message"].as_str().unwrap();
-        assert!(why.contains(&shown), "{why}");
         let said = watching.starts(&theirs.join(&id));
         let why = said["error"]["message"].as_str().unwrap();
         assert!(why.contains(&shown), "{why}");
     }
-    let installed = home.env.data.join("hmz/flowverses/theirs/installed");
-    let installed = std::fs::read_dir(installed).into_iter().flatten();
-    assert_eq!(installed.count(), 0);
     assert_eq!(host.hears(), (vec![], vec![]));
     assert!(!asked.exists() && !mark.exists());
     assert_eq!(made(&home), [""; 0].map(PathBuf::from));

@@ -721,6 +721,13 @@ def test_every_module_but_hmz_itself_and_its_main_is_in_a_layer() -> None:
 def test_every_import_by_name_is_read() -> None:
     """None the reader refuses: a name of Humanize's it cannot read, or a renamed loader."""
     unread = {module: one for module, one in _read().unread.items() if one}
+    # The `__import__` a loaded flow's modules are given hands on what their own code imports,
+    # as their code wrote it: none of it is Humanize's to name.
+    forwarded = frozenset(
+        {"builtins.__import__(name, globals, locals, fromlist, level)"}
+    )
+    if unread.get("hmz.flows._internal.modules") == forwarded:
+        del unread["hmz.flows._internal.modules"]
     assert not unread, (
         f"write these imports by name out, or import the module: {unread}"
     )
@@ -1087,8 +1094,11 @@ def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
         "engine.py": {"importlib.import_module(DEFAULT)"},
         # Each named by what a flow's package is imported as, which is never `hmz`.
         "modules.py": {
-            "importlib.import_module(f'{held.name}.{dotted}')",
-            "importlib.import_module(f'{held.name}.{fullname}')",
+            "importlib.import_module(f'{self.name}.{dotted}')",
+            # What a loaded flow's own code imports: at the top of its package, of that package.
+            "builtins.__import__(name, globals, locals, fromlist, level)",
+            "builtins.__import__(whole, globals, locals, fromlist, 0)",
+            "builtins.__import__(whole, globals, locals, (), 0)",
         },
     }, dynamic
     assert DEFAULT == "hmz.flows._internal.engine"

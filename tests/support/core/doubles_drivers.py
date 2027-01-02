@@ -25,23 +25,23 @@ ENVS: dict[str, tuple[tuple[str, ...], str]] = {
 
 
 class Stated:
-    """A daemon that answers `driver.get` and `flow.resolve` alone.
+    """A daemon that answers `driver.get` and `flow.fetch` alone.
 
     Attributes:
       envs: What each env driver installed states.
-      flows: Where each ref a flow may ask for is found, and the entry it names.
-      asked: Each ref asked for, with the directory of the flow asking.
+      flows: The package each id is fetched as: its directory, and its checkout.
+      asked: Each id asked for, as `flow.fetch` was given it.
     """
 
     def __init__(self) -> None:
         self.envs = dict(ENVS)
-        self.flows: dict[str, tuple[Path, str]] = {}
-        self.asked: list[tuple[str, str | None]] = []
+        self.flows: dict[str, tuple[Path, Path]] = {}
+        self.asked: list[str] = []
 
     def asks(self, method: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        """What one driver states, or where one flow is."""
-        if method == "flow.resolve":
-            return self._resolved(**params)
+        """What one driver states, or where the package of one id is."""
+        if method == "flow.fetch":
+            return self._fetched(**params)
         assert method == "driver.get"
         id_ = params["id"]
         if params["type"] == "harness":
@@ -61,13 +61,14 @@ class Stated:
         """The same, asked for by a coroutine."""
         return self.asks(method, params)
 
-    def _resolved(self, **params: Any) -> dict[str, Any]:
-        ref = params["ref"]
-        self.asked.append((ref, params["from"]))
-        if ref not in self.flows:
-            raise Fault(404, "FlowNotFound", f"no flow is called {ref!r}")
-        at, entry = self.flows[ref]
-        return {"at": str(at), "entry": entry}
+    def _fetched(self, **params: Any) -> dict[str, Any]:
+        assert set(params) == {"id"}, params
+        id_ = params["id"]
+        self.asked.append(id_)
+        if id_ not in self.flows:
+            raise Fault(404, "FlowNotFound", f"{id_}: there is no repository of it")
+        at, root = self.flows[id_]
+        return {"at": str(at), "root": str(root), "commit": "c" * 40}
 
 
 def stated() -> Iterator[Stated]:

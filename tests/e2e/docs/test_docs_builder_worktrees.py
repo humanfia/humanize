@@ -141,8 +141,8 @@ _BROKEN = (
 
 
 def _own(world: World, name: str, source: str) -> None:
-    """Commits one of the page's flows among the project's own, as `@local/<name>`."""
-    world.committed(f"Add the {name} flow", flow_files(f".hmz/flows/{name}", source))
+    """Commits one of the page's flows among the project's own, as `./flows/<name>`."""
+    world.committed(f"Add the {name} flow", flow_files(f"flows/{name}", source))
 
 
 # -- snapshots and rewinding ----------------------------------------------------------
@@ -183,7 +183,7 @@ def test_a_failed_check_is_rewound(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/guarded",
+            "./flows/guarded",
             "-a",
             f"coder={AGENT}",
             "-p",
@@ -229,7 +229,7 @@ def _running(world: World) -> str:
     """
     try:
         return world.epic(
-            "@local/places", _TASK, budget={"output_tokens": 200_000}, until=None
+            "./flows/places", _TASK, budget={"output_tokens": 200_000}, until=None
         )
     except StopIteration:
         pass

@@ -326,7 +326,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` alone on PATH, and the project's own `talk` flow."""
     project = install(tmp_path, monkeypatch)
     (tmp_path / "home").mkdir(exist_ok=True)
-    write_flow(project / ".hmz" / "flows", "talk", _TALK)
+    write_flow(project / "flows", "talk", _TALK)
     return project
 
 
@@ -336,7 +336,7 @@ def _start_talk(page: Page, task: str) -> str:
         """async (task) => {
           const { started } = await import('/api.js')
           const { ask } = await import('/held.js')
-          return ask(await started(), 'start', {flow: '@local/talk', task,
+          return ask(await started(), 'start', {flow: './flows/talk', task,
             budget: {cost: 5, duration: 600, output_tokens: 100000},
             agents: {assistant: 'claude/claude-haiku-4-5'}})
         }""",

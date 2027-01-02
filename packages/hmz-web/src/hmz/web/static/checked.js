@@ -8,14 +8,17 @@ export const SETTLES = 400
 
 /**
  * What an answer of `flows.check`, or what it threw, says beside Start: the refusal's one
- * sentence, the limits of the budget nothing can enforce, or nothing.
+ * sentence, the limits of the budget nothing can enforce, and what the flow was fetched as
+ * (`fetched`, where it is named by an id), or nothing.
  *
  * @param {{answer?: object, error?: {status?: number, message?: string}}} told
- * @returns {{refused: boolean, text: string} | null}
+ * @returns {{refused: boolean, text: string, fetched?: object[]} | null}
  */
 export function saidOf({ answer, error } = {}) {
   if (error) return error.status === 400 && error.message ? { refused: true, text: error.message } : null
   const unreadable = answer && typeof answer.unreadable === 'string' ? answer.unreadable.trim() : ''
+  const fetched = answer && Array.isArray(answer.fetched) && answer.fetched.length ? answer.fetched : null
+  if (fetched) return { refused: false, text: unreadable, fetched }
   return unreadable ? { refused: false, text: unreadable } : null
 }
 

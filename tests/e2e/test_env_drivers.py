@@ -109,7 +109,6 @@ async def pooled(task: str, cells: Cells) -> str:
 MANIFEST = """\
 format = "0"
 type = "flow"
-id = "probe"
 name = "Probe"
 
 [entries.probe]
@@ -121,7 +120,7 @@ function = "__init__:pooled"
 
 
 @pytest.fixture(autouse=True)
-def _loops_installed() -> None:
+def _reaches_github() -> None:
     """Overrides the suite's: no loop is run here, so none is fetched."""
 
 
@@ -129,7 +128,7 @@ def _loops_installed() -> None:
 def here(tmp_path: Path) -> Hmz:
     """Humanize, with both examples installed for this user, as `hmz driver env install` does."""
     hmz = Hmz(tmp_path / "ws")
-    flow = tmp_path / "ws" / ".hmz" / "flows" / "probe"
+    flow = tmp_path / "ws" / "flows" / "probe"
     flow.mkdir(parents=True)
     (flow / "__init__.py").write_text(FLOW)
     (flow / "hmz.toml").write_text(MANIFEST)
@@ -143,7 +142,7 @@ def _exec(hmz: Hmz, entry: str, env: str) -> str:
         hmz.exec(
             [
                 "-f",
-                f"@local/probe:{entry}",
+                f"./flows/probe:{entry}",
                 "-e",
                 env,
                 "-p",

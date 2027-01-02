@@ -26,6 +26,7 @@ def _mock_attached() -> mock.MagicMock:
 def _mock_streaming_runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     running = mock.Mock()
     running.epic = None
+    running.declaration = {}
     held = mock.Mock()
 
     def _read(argv: list[str]) -> object:
@@ -40,10 +41,10 @@ def _mock_streaming_runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
 def test_flow_env_saved_machine_streaming(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`hmz run -f demo --flow-env ssh@gpu-box/srv/work` forwards flow_env."""
+    """`hmz run -f ./demo --flow-env ssh@gpu-box/srv/work` forwards flow_env."""
     held = _mock_streaming_runtime(monkeypatch)
     assert (
-        main(["run", "-f", "demo", "--flow-env", "ssh@gpu-box/srv/work", "run task"])
+        main(["run", "-f", "./demo", "--flow-env", "ssh@gpu-box/srv/work", "run task"])
         == 0
     )
     assert capsys.readouterr().err == ""
@@ -54,10 +55,10 @@ def test_flow_env_saved_machine_streaming(
 def test_flow_env_adhoc_address_streaming(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`hmz run -f demo --flow-env ssh@[user@host:2222]/srv/work` forwards flow_env."""
+    """`hmz run -f ./demo --flow-env ssh@[user@host:2222]/srv/work` forwards flow_env."""
     held = _mock_streaming_runtime(monkeypatch)
     spec = "ssh@[user@host:2222]/srv/work"
-    assert main(["run", "-f", "demo", "--flow-env", spec, "run task"]) == 0
+    assert main(["run", "-f", "./demo", "--flow-env", spec, "run task"]) == 0
     assert capsys.readouterr().err == ""
     _, kwargs = held.run.call_args
     assert kwargs["flow_env"] == spec
@@ -69,7 +70,7 @@ def test_flow_env_malformed_rejected_with_exit_2(
     """Malformed `--flow-env` exits 2 with stderr diagnostic and no start RPC."""
     held = _mock_streaming_runtime(monkeypatch)
     with pytest.raises(SystemExit) as raised:
-        main(["run", "-f", "demo", "--flow-env", "://bad-spec", "run task"])
+        main(["run", "-f", "./demo", "--flow-env", "://bad-spec", "run task"])
     assert raised.value.code == 2
     assert capsys.readouterr().err
     held.run.assert_not_called()
@@ -89,7 +90,7 @@ def test_flow_env_start_subcommand(
             [
                 "run",
                 "start",
-                "demo",
+                "./demo",
                 "run task",
                 "--flow-env",
                 "ssh@gpu-box/srv/work",
@@ -101,7 +102,9 @@ def test_flow_env_start_subcommand(
     assert kwargs["flow_env"] == "ssh@gpu-box/srv/work"
 
     attached.start.reset_mock()
-    assert main(["run", "start", "demo", "run task", "--flow-env", "://bad-spec"]) == 2
+    assert (
+        main(["run", "start", "./demo", "run task", "--flow-env", "://bad-spec"]) == 2
+    )
     assert capsys.readouterr().err
     attached.start.assert_not_called()
 
@@ -120,7 +123,7 @@ def test_override_local_env_role_via_e(
             [
                 "run",
                 "start",
-                "demo",
+                "./demo",
                 "run task",
                 "-e",
                 "local=ssh@gpu-box/srv/work",
@@ -143,7 +146,7 @@ def test_reject_duplicate_local_env_bindings(
             [
                 "run",
                 "-f",
-                "demo",
+                "./demo",
                 "-e",
                 "local=ssh@box1/a",
                 "-e",
@@ -164,7 +167,7 @@ def test_reject_duplicate_local_env_bindings(
             [
                 "run",
                 "start",
-                "demo",
+                "./demo",
                 "run task",
                 "-e",
                 "local=ssh@box1/a",
@@ -180,7 +183,7 @@ def test_reject_duplicate_local_env_bindings(
 
 def _accepts_flow_env(spec: str) -> bool:
     try:
-        line = read_run_line(["-f", "demo", "--flow-env", spec, "task"], None)
+        line = read_run_line(["-f", "./demo", "--flow-env", spec, "task"], None)
     except SystemExit:
         return False
     return line.flow_env == spec
@@ -198,7 +201,7 @@ def _accepts_env_role(spec: str, monkeypatch: pytest.MonkeyPatch) -> bool:
         raising=False,
     )
     try:
-        read_run_line(["-f", "demo", "-e", f"work={spec}", "task"], None)
+        read_run_line(["-f", "./demo", "-e", f"work={spec}", "task"], None)
     except SystemExit:
         return False
     return True

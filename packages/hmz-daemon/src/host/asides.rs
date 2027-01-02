@@ -205,7 +205,13 @@ impl Record for Unrecorded {
     fn held(&self, _line: &SessionLine) -> std::io::Result<()> {
         Ok(())
     }
-    fn called(&self, _: &str, _: &str, _: bool) -> std::io::Result<Arc<dyn Record>> {
+    fn called(
+        &self,
+        _: &str,
+        _: &str,
+        _: bool,
+        _: Option<&str>,
+    ) -> std::io::Result<Arc<dyn Record>> {
         Err(std::io::ErrorKind::Unsupported.into())
     }
     fn end(&self, _how: Ending) -> std::io::Result<()> {

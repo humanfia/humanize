@@ -1,7 +1,7 @@
 //! A flow or a chat a host drives, and whoever is outside it.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::wire::harness::NativeCommand;
@@ -73,6 +73,8 @@ pub struct LiveCall {
     pub canonical: String,
     pub name: String,
     pub depth: u32,
+    /// Whether its flow can be picked up again.
+    pub resumable: bool,
     /// When it began, as [`mono`] says.
     pub since: f64,
     pub done: Option<f64>,
@@ -331,11 +333,6 @@ pub trait Runs: Send + Sync {
         None
     }
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure>;
-    /// The flows a workspace offers by a bare name, each with what it is about. One that
-    /// cannot be read is none to name.
-    async fn flows(&self, _workspace: &Path) -> Vec<(String, String)> {
-        Vec::new()
-    }
     /// Loads a flow and checks all it is given, before anything of it runs.
     async fn epic(
         &self,

@@ -41,7 +41,7 @@ from hmz.tui.model.figures import short
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import Held, opens_on, settled
 from hmz.tui.pick.calls import _READING, LOCAL_DAEMON, agents_here, apart, kept_here
-from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params_of
+from hmz.tui.pick.flowsetup import budget_from, told
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Shell
@@ -78,7 +78,6 @@ __all__ = [
     "_Remembered",
     "_RunSeen",
     "_State",
-    "_by_path",
     "_escaped",
     "_remembered_of",
 ]
@@ -181,11 +180,6 @@ _OLD_CHAT = "chat"
 def _old_chat(flow: str) -> bool:
     """Whether a flow, as a record that gives no kind names it, is the flow a chat was."""
     return bool(flow) and re.split(r"[/#]", flow.rstrip("/#"))[-1] == _OLD_CHAT
-
-
-def _by_path(flow: str) -> bool:
-    """Whether a flow is named by its path, which no daemon offers to set up (`flows.setup`)."""
-    return "/" in flow and os.path.exists(Path(flow).expanduser())  # noqa: PTH110 -- `Path` raises on 3.13
 
 
 def _remembered_of(said: Declaration | str) -> dict[str, Any]:
@@ -681,10 +675,6 @@ class _State(Stage[None]):
         #: for a moment: a clipboard is written to silently, and a gesture that says nothing
         #: is one nobody knows worked.
         self._copied = 0.0
-        #: How many installed flows have a newer release, kept on the status line until none
-        #: has, as the web keeps its badge: said once in the transcript is said to whoever
-        #: was looking then.
-        self._updates = 0
         #: Whether the working of each turn is shown, as this machine keeps it.
         self._details = self._opened_on.get("details") is True
         #: Which notices are told, and whether the system is told of them too: as this machine
@@ -710,10 +700,10 @@ class _State(Stage[None]):
         self._flow_named = flow or str(self._opened_on.get("flow") or "")
         #: What the flow declares, kept rather than read off the flow each time the line
         #: above the prompt is drawn: that means importing the flow, and this is drawn twice
-        #: a second. None for a flow that will not load.
-        self._declared: Declared | None = (
-            declared_of(self._flow_named) if self._flow_named else None
-        )
+        #: a second. None for a flow that will not load, and for one not loaded yet: nothing
+        #: of a flow is fetched or run until the person presses to load or to start it, so
+        #: the one this workspace kept is not loaded as the interface opens.
+        self._declared: Declared | None = None
         # What this workspace last set it up with, as the daemon keeps it (`flows.get`). A
         # role nothing was remembered for falls back on what is installed here, which the
         # daemon is asked for as this is mounted (`_reads_here`).
@@ -729,11 +719,12 @@ class _State(Stage[None]):
         #: Where each environment role is, as `-e` says it.
         self._envs: dict[str, str] = set_up.envs
         #: What the flow itself is set up with, for a flow that takes params at all: an
-        #: instance of its model, or None. Read back from what this workspace last ran, so a
-        #: flow of many params opens the way it was left.
-        self._params: BaseModel | None = params or params_of(
-            self._flow_named, set_up.params
-        )
+        #: instance of its model, or None. Read back through that model only once the flow is
+        #: loaded, which it is not as this opens.
+        self._params: BaseModel | None = params
+        #: What this workspace last set the flow's params to, as it kept them: what a start
+        #: sends where the flow has not been loaded here to read them back through its model.
+        self._params_kept: dict[str, Any] = {} if params else dict(set_up.params)
         #: What a run of it here may spend, or None for none yet. Beside the params and not
         #: inside them: it is a setting of the run rather than one of the flow's own.
         self._budget: Budget | None = budget_from(set_up.budget)
@@ -1428,17 +1419,12 @@ class _State(Stage[None]):
     def _remembered(self, flow: str) -> _Remembered:
         """What this workspace last set one flow up with.
 
-        Asked of the daemon (`flows.get` for a flow on offer, `settings.get` for one named by
-        its path).
+        Asked of the daemon, `flows.get` without `load`: nothing of the flow is fetched or run.
 
         Args:
-          flow: The flow, by its name or its path.
+          flow: The flow, by its path or its id.
         """
-        if not _by_path(flow):
-            return _Remembered.of(_remembered_of(declaration(flow)))
-        return _Remembered.of(
-            dict(kept_here(str(Path.cwd()), flow).get("remembered") or {})
-        )
+        return _Remembered.of(_remembered_of(told(flow)))
 
     def showing(self) -> str:
         """The chat or the epic on the log, by its id or its name; "" for neither."""

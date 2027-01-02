@@ -15,7 +15,7 @@ In this flow, the coder can edit the project except `vendor/` and stays offline,
 
 ::: code-group
 
-```python [.hmz/flows/guarded/__init__.py]
+```python [flows/guarded/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -69,13 +69,12 @@ async def guarded(
     )
 ```
 
-```toml [.hmz/flows/guarded/hmz.toml]
+```toml [flows/guarded/hmz.toml]
 format = "0"
 type = "flow"
-id = "guarded"
 name = "Guarded"
 
-[entries.guarded]
+[entries.main]
 function = "__init__:guarded"
 ```
 
@@ -84,7 +83,7 @@ function = "__init__:guarded"
 Place the skill directory beside the flow's code:
 
 ```text
-.hmz/flows/guarded/
+flows/guarded/
 ├── hmz.toml
 ├── __init__.py
 └── skills/
@@ -104,7 +103,7 @@ Check that every public function has a docstring and a test, and that no price i
 Run the flow:
 
 ```sh
-hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/guarded -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```
@@ -115,7 +114,7 @@ hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 \
 
 The person who runs the flow picks the agent for each role, but cannot change the role's permissions or skills. Point at a role's name on the **New epic** page to see its grants.
 
-![The New epic page for @local/guarded: pointing at the reviewer role shows read-only, goes online, skills: house-style](/shots/builder-skills-role.svg)
+![The New epic page for ./flows/guarded: pointing at the reviewer role shows read-only, goes online, skills: house-style](/shots/builder-skills-role.svg)
 
 ## Bundle skills with a flow
 
@@ -124,16 +123,16 @@ Write each skill as a directory containing `SKILL.md`. Set `skills` on the role 
 | Entry | What the role gets |
 | --- | --- |
 | `"house-style"` | The skill in the flow's own `skills/house-style/` |
-| `"https://github.com/humanfia/flowverse#deep-research"` | The single skill `skills/deep-research` in that git repository |
-| `"https://github.com/humanfia/flowverse"` | Every skill under that repository's `skills/` |
+| `"https://github.com/alex/skills#deep-research"` | The single skill `skills/deep-research` in that git repository |
+| `"https://github.com/alex/skills"` | Every skill under that repository's `skills/` |
 
-An entry with `#` or `://` is read as a git URL. Its scheme is `https`, `ssh` or `file`; `git@<host>:<path>` is `ssh`, and a path is a repository on this machine. A flow that names a skill by any other scheme, such as `http`, is not installed and does not start, but one installed before keeps its skills. A role without `skills` gets none of the flow's skills. One that sets `_skills` or `_permission`, their names before, is refused with `FlowDefinitionError`: write `skills` and `permission`.
+An entry with `#` or `://` is read as a git URL. Its scheme is `https`, `ssh` or `file`; `git@<host>:<path>` is `ssh`, and a path is a repository on this machine. A flow that names a skill by any other scheme, such as `http`, is refused before it starts. A role without `skills` gets none of the flow's skills. One that sets `_skills` or `_permission`, their names before, is refused with `FlowDefinitionError`: write `skills` and `permission`.
 
 hmz resolves a role's skills once per epic, before the role's first turn. If a skill is missing from the flow's `skills/`, a repository cannot be fetched, or a `#<skill>` is not in the repository, hmz raises `FlowDefinitionError` and nothing runs.
 
 ![hmz run refuses to start: reviewer names the skill house-style, and the flow's skills folder has none of it](/shots/builder-skills-missing.svg)
 
-For installed flows, installing fetches every skill a role names by a URL written as a string literal into the flow's `skills/`, so runs need no network for skills. For uninstalled flows (in `.hmz/flows/` or from a git ref), hmz fetches URLs into a local cache when a run needs them. A private repository needs a sign-in kept for its host on each user's machine; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names). If the flow's `skills/` and a repository have a skill with the same name, the role gets the flow's copy.
+hmz fetches the skills a role names by a URL into a local cache when a run needs them, whether the flow is named by a path or an id, and gives them only to the session, never to a harness's own configuration. A private repository needs a sign-in kept for its host on each user's machine; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names). If the flow's `skills/` and a repository have a skill with the same name, the role gets the flow's copy.
 
 Each session receives its skills in a temporary home directory alongside the user's own skills; `opencode` and `mimo` are pointed at the flow's skills through their configuration instead. Nothing is written to the workspace or the user's skills folders. Where names clash, a flow skill replaces the user's skill of that name, and a skill in the workspace replaces both. See [Skills](../user/skills.md).
 

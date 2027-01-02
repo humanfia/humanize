@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -75,14 +75,14 @@
      "kind": "cli",
      "name": "midway"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -209,7 +209,7 @@
     "kind": "host",
     "pending": [],
     "pid": "<int>",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "run": 1,
     "slot": "chat:<hex 2>",
     "started": "<time>",
@@ -246,7 +246,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 2>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -777,7 +777,7 @@
      "kind": "cli",
      "name": "midway",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 2>",
      "type": "welcome",
      "workspace": "<root>/project"

@@ -14,10 +14,10 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Root | Path | Holds |
 | --- | --- | --- |
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
-| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env drivers, your own flows, env drivers and harness drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan, the daemon's programs. |
+| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, your env drivers and harness drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan, the daemon's programs. |
 | State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records, LiteLLM sessions, sessions a flow stored for an epic with no resume journal, and the sessions of side questions. |
-| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, archives and traces on their way to or from a client, copies of files open in your editor, and the faces the terminal interface opened in your browser. See [The cache directory](#the-cache-directory). |
-| Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
+| Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows fetched by their ids, env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, archives and traces on their way to or from a client, copies of files open in your editor, and the faces the terminal interface opened in your browser. See [The cache directory](#the-cache-directory). |
+| Workspace directory | `<workspace>/.hmz/` | The manifests of a workspace's env drivers and harness drivers. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
 The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there; the daemon as it starts, and `hmz` as it fetches [the daemon's programs](../user/install.md#programs), create a missing data directory with mode `0700`. It never removes these directories.
@@ -51,16 +51,8 @@ Releases up to 0.3 kept everything in `~/.hmz`, or in the directory `HUMANIZE_HO
 └── .settings.toml.lock
 <data>/
 ├── providers/<cli>/<name>/
-├── flowverses/<verse>/
-│   ├── clones/<digest>/
-│   ├── tags.json
-│   ├── downloads/
-│   ├── installed/<id>/
-│   └── envdrivers/<id>/
 ├── envdrivers/<id>/
 ├── harnessdrivers/<id>/
-├── flows/
-│   └── <verse>/hmz.toml
 ├── secrets.json
 ├── drivers/<version>/
 ├── python/<digest>/
@@ -93,15 +85,8 @@ Releases up to 0.3 kept everything in `~/.hmz`, or in the directory `HUMANIZE_HO
 | `<state>/notices.last` | The number of the last [notification](../user/notifications.md) the daemon made, as 20 digits. Made with the first. | `0600` | Made again with the next notification. |
 | `<state>/machine-id` | A UUID made at random, by which two nodes of `coganchor` tell whether they are on one machine. | `0600` | Made again. |
 | `<data>/providers/<cli>/<name>/` | One account. See [The account directory](#account-directory). | `0700` | The account no longer exists. |
-| `<data>/flowverses/<verse>/clones/<digest>/` | A shallow Git clone keyed by the complete source, including any ref and subdirectory, excluding login details. Local flowverses are read in place. | `0700` | The flowverse is fetched again on its next fetch; until then it lists nothing. |
-| `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | `0600` | The tags are asked again. |
-| `<data>/flowverses/<verse>/downloads/` | Flowverse and flow archives from HTTPS, grouped by a hash of the URL without login details. | umask | Downloaded again on the next fetch or install. |
-| `<data>/flowverses/<verse>/installed/<id>/` | One installed flow: the version's files, the skills it names by URL under `skills/<skill>/`, and `.installed.json`. | `0700` | The flow is no longer installed. |
-| `<data>/flowverses/<verse>/envdrivers/<id>/` | One env driver installed out of the flowverse with `hmz driver env install @<verse>/<id>`: its files and `.installed.json`. | `0700` | The driver is no longer installed. |
 | `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz driver env install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](hmz-toml.md#env-driver). | umask; `0700` for each `<id>/` installed | Your env drivers are gone. |
 | `<data>/harnessdrivers/` | Your own harness drivers, found in any folder under it. `hmz driver harness install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [harness-driver](hmz-toml.md#harness-driver). | umask; `0700` for each `<id>/` installed | Your harness drivers are gone; a harness one of them answered is driven by Humanize's own driver again, if Humanize has one. |
-| `<data>/flows/` | Your own flows, of the flowverse `user`, found in any folder under it. Humanize writes here when you copy a flow in by name, and when you add a flowverse. | umask | Your flows and the flowverses you added are gone. |
-| `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flow source add` writes it and `hmz flow source rm` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask, in a directory of mode `0700` | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
 | `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
@@ -117,7 +102,9 @@ Releases up to 0.3 kept everything in `~/.hmz`, or in the directory `HUMANIZE_HO
 
 Stop every `hmz` process and the daemon before deleting entries in the home. You can delete `history.jsonl` and `web-port` at any time.
 
-`.installed.json` is a JSON object with keys `verse`, `id`, `version` (a tag, the ref a ref to a flow names, or `current`), `commit` (empty for what is no repository), `url` (the ref's, or the flowverse's), `path` (the folder it was copied out of) and `skills`. A directory is not an installed flow if `.installed.json` is missing or its `verse` or `id` does not match the path.
+`.installed.json` of a driver is a JSON object with keys `id`, `version`, `commit` (empty for what is no repository), `url`, `path` (the folder it was copied out of) and `skills`.
+
+Earlier releases kept flows and flowverses under `<data>/flows/` and `<data>/flowverses/`. This release neither reads nor changes them; delete them once you need nothing in them. A flow there still runs by its path.
 
 You can delete `~/.hmz/local/` and `~/.hmz/server.json` if present; Humanize ignores them.
 
@@ -302,8 +289,8 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | `prices.json` | The price list, fetched from the source the setting [`prices`](settings.md) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
 | `models/<cli>/<account>.json`, `models/<cli>/_local.json` | The model catalogue of one account, and of the CLI's own sign-in. | An account's, with the account |
-| `pinned/<url-digest>/<commit>/` | A `git` checkout for a flow reference pinned to a commit, or for a version being installed. | Never |
-| `skills/<owner>-<repo>-<digest>/` | A clone of a skill repository that a flow not installed names by URL. | Never |
+| `pinned/<url-digest>/<commit>/` | A `git` checkout of a driver's repository pinned to a commit, or for a version being installed. | Never |
+| `skills/<owner>-<repo>-<digest>/` | A clone of a skill repository that a flow names by URL. | Never |
 | `backup/<target>/`, `backup/<target>.lock` | The `git` clone of one backup target, and its lock. | Never |
 | `compiled/pi/`, `compiled/qwen/` | Node compile caches of those CLIs. | Never |
 | `docker-ssh/<digest>/ssh` | A script that runs `ssh` with the options of a Docker runtime reached over ssh. Mode `0700`. | Never |
@@ -345,7 +332,6 @@ Aside from files created by agents and flows, Humanize writes only these entries
 
 | Path | Holds |
 | --- | --- |
-| `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and refs to flowverses. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. When this project directory is also an earlier Humanize home, copies go to the user flows instead. |
 | `refs/hmz/snapshots/<epic>/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. `<epic>` is the first epic of the line that took it. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>*` beside the repository's index | A temporary index and lists of names while a snapshot is taken. |
 | `<index>.hmz-rewind.<6 characters>*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. A rewind that was killed leaves them, and the next one removes them. The one ending in `.kept` names the files that a rewind which ended half way was to leave alone, and the git tree it was writing. Later rewinds leave those files alone too, and write or remove what it wrote as if git did not ignore it, but not a file somebody has put there since. Where nobody saw that rewind end, as when the machine went down, a file it may have written can also be somebody's: the next rewind then changes nothing and names the file, until you remove it or `touch` it (for a symbolic link `touch -h` it, or make it anew). A name in double quotes is written as `git status` writes it. A list that was itself cut short, as where the power went before all of it was on the disk, stops every rewind until you remove it: first copy elsewhere what is yours there and in no commit. The first to finish removes the list. The one ending in `.moving` names the git locks a rewind has while it moves the branch, for the next to remove where a rewind was killed at that. |
@@ -372,8 +358,10 @@ Releases up to 0.3 kept these under `~/.cache/humanize/`, which is no longer rea
 
 | Path | Holds | Removed |
 | --- | --- | --- |
-| `<cache>/archives/<sha256>/` | A flow that came as a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive, unpacked, named by the SHA-256 of the archive. Unpacked once per content and loaded from here. | Never; you can delete it, and it is unpacked again when next needed |
+| `<cache>/archives/<sha256>/` | A driver that came as a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive, unpacked, named by the SHA-256 of the archive. Unpacked once per content and loaded from here. | Never; you can delete it, and it is unpacked again when next needed |
 | `<cache>/archives/.<hex32>/` | An archive being unpacked, renamed to its `<sha256>/` when done. | When the unpacking ends |
+| `<cache>/flows/<host>/<repository>/-/<commit>/` | The files of a repository a flow was named from by its id, at one commit, as git checked it out, on the machine the flow ran on. Read only: nothing a run does may write it, and one whose files were changed is fetched again. | Never; you can delete it, and it is fetched again when next needed |
+| `<cache>/flows/<host>/<repository>/-/` other entries | What tag a version came to, the commit each version came to last, and copies of a checkout a flow's `setup` ran in. | Never |
 | `<cache>/envdrivers/<id>/<digest>/site/` | The Python packages an env driver's `dependencies` name, installed by `uv pip install --target` for the Python Humanize runs on; `<digest>` is of the requirements and that Python. | Never; you can delete it, and it is installed again when next needed |
 | `<cache>/envdrivers/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
 | `<cache>/envdrivers/.downloads/<hash>/` | An env driver archive `hmz driver env install` downloaded from an `https://` URL. | When the next one of that URL is downloaded |

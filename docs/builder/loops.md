@@ -15,7 +15,7 @@ Run an agent in a loop until your check passes. In this flow, each round spawns 
 
 ::: code-group
 
-```python [.hmz/flows/until_green/__init__.py]
+```python [flows/until_green/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -68,13 +68,12 @@ async def until_green(
     return False
 ```
 
-```toml [.hmz/flows/until_green/hmz.toml]
+```toml [flows/until_green/hmz.toml]
 format = "0"
 type = "flow"
-id = "until_green"
 name = "Until green"
 
-[entries.until_green]
+[entries.main]
 function = "__init__:until_green"
 ```
 
@@ -83,7 +82,7 @@ function = "__init__:until_green"
 Pass a budget when you run it. `hmz run` requires one.
 
 ```sh
-hmz run -f @local/until_green -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/until_green -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -112,7 +111,7 @@ for _ in range(params.rounds):
 | Each round starts from | the prompt and the repository | everything said and done so far |
 | Use it when | earlier attempts would mislead the next one | each round builds on what the last one learned |
 | Cost | every round reads the project again | the conversation grows with every round |
-| In the official flowverse | `ralph_loop` | `stateful_ralph`, `continue_loop` |
+| Published in `github.com/humanfia/basic-flows` | `ralph_loop` | `stateful_ralph`, `continue_loop` |
 
 Neither reads what a CLI remembers across sessions: Humanize keeps each harness's own memory out of a flow's turns. See [Memory across sessions](../user/security.md#memory-across-sessions).
 

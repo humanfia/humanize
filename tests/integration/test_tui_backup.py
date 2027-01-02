@@ -160,13 +160,14 @@ async def test_a_flow_turned_to_opens_on_what_it_was_remembered_with(
         {"name": "spare", "url": signed},
         defaults=("lab",),
     )
-    Settings().remember("goal", {}, backup=["spare"], profile_environment=True)
+    Settings().remember(OWN, {}, backup=["spare"], profile_environment=True)
     own_flow(workspace)
     async with Humanize().run_test(size=SIZE) as pilot:
-        await set_up_own_flow(pilot)
-        await typed(pilot, "/flow")
+        await opened(pilot)
+        await typed(pilot, f"/flow {OWN}")
         await on(pilot, Flows)
-        await opens(pilot, "goal")
+        await wrapped(pilot, "outside the sandbox")
+        await pilot.press("enter")  # Load
         await shows(pilot, "where each epic is backed up", "spare")
 
         await opens(pilot, "\x1ebackup")
@@ -178,11 +179,13 @@ async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(
     workspace: Path, tmp_path: Path
 ) -> None:
     _targets({"name": "lab", "url": str(_bare(tmp_path, "lab"))}, defaults=("lab",))
+    own_flow(workspace)
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
-        await typed(pilot, "/flow")
+        await typed(pilot, f"/flow {OWN}")
         await on(pilot, Flows)
-        await opens(pilot, "goal")
+        await wrapped(pilot, "outside the sandbox")
+        await pilot.press("enter")  # Load
         await picks(pilot, "\x1eprofile-environment", "on")
         await gives_a_budget(pilot)
         await leaves(pilot)
@@ -190,8 +193,8 @@ async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(
         # Shown as soon as it is held here; written down on the daemon a moment after.
         await worked(pilot, "sets-up")
 
-    assert Settings().profile_environment("goal")
-    assert Settings().backup("goal") is None
+    assert Settings().profile_environment(OWN)
+    assert Settings().backup(OWN) is None
 
 
 async def test_an_epic_uploaded_from_epics_lands_in_its_target(

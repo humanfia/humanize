@@ -265,6 +265,7 @@
          }
         }
        },
+       "files": "text",
        "flow_env": {
         "members": {
          "amounts": {
@@ -691,7 +692,9 @@
    "params": {
     "members": {
      "at": "text",
-     "entry": "text"
+     "entry": "text",
+     "place": "text",
+     "root": "text"
     }
    },
    "result": {
@@ -751,6 +754,7 @@
        }
       }
      },
+     "files": "text",
      "flow_env": {
       "members": {
        "amounts": {
@@ -797,29 +801,31 @@
     }
    }
   },
+  "flow.fetch": {
+   "params": {
+    "members": {
+     "id": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "at": "text",
+     "commit": "text",
+     "root": "text"
+    }
+   }
+  },
   "flow.params": {
    "params": {
     "members": {
      "at": "text",
-     "entry": "text"
+     "entry": "text",
+     "place": "text",
+     "root": "text"
     }
    },
    "result": {
     "members": {}
-   }
-  },
-  "flow.resolve": {
-   "params": {
-    "members": {
-     "from": "text",
-     "ref": "text"
-    }
-   },
-   "result": {
-    "members": {
-     "at": "text",
-     "entry": "text"
-    }
    }
   },
   "flow.run": {
@@ -840,9 +846,11 @@
       "rest": "text"
      },
      "flow_env": "text",
+     "place": "text",
      "pools": {
       "rest": "text"
      },
+     "root": "text",
      "task": "text"
     }
    },

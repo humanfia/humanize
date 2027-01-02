@@ -46,7 +46,6 @@ __all__ = [
     "FlowDefinitionError",
     "FlowDepthExceeded",
     "FlowException",
-    "FlowLoadConflict",
     "FlowNotFound",
     "FlowRefError",
     "FlowRuntimeError",
@@ -106,14 +105,6 @@ class FlowDefinitionError(FlowRuntimeError):
     `params` and `ctx`; collections that are not `AgentCollection`/`EnvCollection` subclasses
     or whose values are not agents and environments; params that are not a `FlowParams`
     subclass; two flows under one name in one module.
-    """
-
-
-class FlowLoadConflict(FlowRuntimeError):
-    """Raised by `load` when a flow cannot be imported without replacing another.
-
-    Two flows of one run whose modules would sit in `sys.modules` under the same package name,
-    from different directories.
     """
 
 

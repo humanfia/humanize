@@ -15,7 +15,7 @@ Open a session per turn with `spawn()` and pass the coroutines to `asyncio.gathe
 
 ::: code-group
 
-```python [.hmz/flows/review_parts/__init__.py]
+```python [flows/review_parts/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -59,13 +59,12 @@ async def review_parts(
     )
 ```
 
-```toml [.hmz/flows/review_parts/hmz.toml]
+```toml [flows/review_parts/hmz.toml]
 format = "0"
 type = "flow"
-id = "review_parts"
 name = "Review parts"
 
-[entries.review_parts]
+[entries.main]
 function = "__init__:review_parts"
 ```
 
@@ -155,7 +154,7 @@ Start the flow from **New epic**. The agent's node in the graph draws one bar pe
 
 ### In the terminal
 
-In `hmz`, type `/flow @local/review_parts` once to set the flow up, then `/flow @local/review_parts <task>` to start it. The transcript announces each turn as it starts, up to `conversation 3 of 3`. Press <kbd>left</kbd> to open the monitor, then <kbd>space</kbd> on the agent's node to list its sessions.
+In `hmz`, type `/flow ./flows/review_parts` once to set the flow up, then `/flow ./flows/review_parts <task>` to start it. The transcript announces each turn as it starts, up to `conversation 3 of 3`. Press <kbd>left</kbd> to open the monitor, then <kbd>space</kbd> on the agent's node to list its sessions.
 
 ![The terminal interface: three turns start, the monitor shows one agent working, and space lists its three sessions](/shots/builder-async-monitor.svg)
 
@@ -164,7 +163,7 @@ In `hmz`, type `/flow @local/review_parts` once to set the flow up, then `/flow 
 Run the flow with `hmz run`. Output lines from concurrent turns interleave as they arrive, and the status line shows `3 turns working`.
 
 ```sh
-hmz run -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
+hmz run -f ./flows/review_parts -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Review the shop for bugs"
 ```
 

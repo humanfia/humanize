@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from hmz.sdk.epics import Backups, Epics
     from hmz.sdk.families.epics import Frontend
     from hmz.sdk.families.flows import Backends, Model
+    from hmz.sdk.flows import Catalog as SdkCatalog
     from hmz.sdk.flows import Flows as SdkFlows
-    from hmz.sdk.flows import Flowverses as SdkFlowverses
     from hmz.sdk.harnessdrivers import HarnessDrivers
     from hmz.sdk.lines import Line
     from hmz.sdk.machines import Machines
@@ -305,10 +305,10 @@ def _params(params: Mapping[str, Any] | Any | None) -> Any:
 
 
 def located(flow: object) -> str:
-    """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
+    """The reference a flow is sent to a daemon as: a text as it is, a `Flow` or module where it is.
 
     A path that is no string is sent as a path is written, a relative one with `./` before it:
-    `x` alone is the name of a flow on offer.
+    `x` alone is no flow reference.
 
     A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
     the key of the entry point its `hmz.toml` declares it as, or, where a script loaded it by a
@@ -322,7 +322,8 @@ def located(flow: object) -> str:
         return flow
     if isinstance(flow, os.PathLike):
         at = os.fspath(cast("os.PathLike[str]", flow))
-        return at if at.startswith((".", "/", "~")) else f"./{at}"
+        is_written = at in {".", ".."} or at.startswith(("./", "../", "/", "~/"))
+        return at if is_written else f"./{at}"
     if isinstance(flow, ModuleType):
         from hmz.sdk._internal.places import imported_from
 
@@ -527,15 +528,11 @@ def checked(
         # kept.
         with runner.client() as client:
             started["resume"] = str(client.runs.get(resume)["at"])
-    # A `git+` flow is loaded only once fetched, which a check does not do:
-    # `epic.start` checks it there.
-    checks = not started["flow"].startswith("git+")
     with runner.client() as client:
         runner.daemon = client.daemon
-        if checks:
-            runner.checked = client.call(
-                "flows.check", {"workspace": runner.workspace, **started}
-            )
+        runner.checked = client.call(
+            "flows.check", {"workspace": runner.workspace, **started}
+        )
     return runner
 
 
@@ -560,6 +557,7 @@ class Hmz:
         self._env_drivers: EnvDrivers | None = None
         self._harness_drivers: HarnessDrivers | None = None
         self._flows: SdkFlows | None = None
+        self._catalog: SdkCatalog | None = None
         self._settings: Settings | None = None
         self._nous: NousBook | None = None
         self._accounts: Accounts | None = None
@@ -609,7 +607,7 @@ class Hmz:
 
     @property
     def flows(self) -> SdkFlows:
-        """The flows on offer here, and the flowverses they come from, as the daemon keeps them."""
+        """What the flows this workspace names declare, as the daemon reads them."""
         if self._flows is None:
             from hmz.sdk.flows import Flows
 
@@ -617,9 +615,13 @@ class Hmz:
         return self._flows
 
     @property
-    def verses(self) -> SdkFlowverses:
-        """Where flows come from: :attr:`flows`' own."""
-        return self.flows.verses
+    def catalog(self) -> SdkCatalog:
+        """The flows a catalogue lists, to look at."""
+        if self._catalog is None:
+            from hmz.sdk.flows import Catalog
+
+            self._catalog = Catalog()
+        return self._catalog
 
     @property
     def settings(self) -> Settings:
@@ -945,7 +947,8 @@ class Run:
         # Whether the host let go of this for falling behind, to attach again.
         self._behind = False
         self._claimed: set[str] = set()
-        # The `started` record of a flow no check answered: a `git+` one, checked as fetched.
+        # The `started` record of a flow whose check could not say what it declares: one on a
+        # flow_env made as it opens, read there as it starts.
         self._began: dict[str, Any] = {}
         # Clear while the `Outworlder` roles that record names are being claimed.
         self._claims = threading.Event()
@@ -1074,8 +1077,8 @@ class Run:
     def strict_cost_caps(self) -> StrictCostCaps | None:
         """Whether strict cost caps hold the epic, as the daemon's check read them.
 
-        None where no check answered: a flow fetched from another machine, checked only as it
-        starts, or a daemon too old to say.
+        None where the check could not say: a flow on a flow_env made as it opens, read only
+        as it starts, or a daemon too old to say.
         """
         said = self._runner.checked.get("strict_cost_caps")
         if not isinstance(said, dict):
@@ -1241,7 +1244,9 @@ class Run:
     def _said(self, key: str) -> Any:
         """One field of the daemon's check, or of the `started` record where none answered."""
         with self._lock:
-            return (self._runner.checked or self._began).get(key)
+            checked = self._runner.checked
+            told = checked if checked and not checked.get("unknown") else self._began
+            return (told or checked).get(key)
 
     def _claims_late(self, roles: list[str]) -> None:
         """Claims the `Outworlder` roles of a flow no check answered, as `started` names them."""
@@ -1421,7 +1426,8 @@ class Run:
         with self._lock:
             if kind == "started":
                 self._names = dict(message.get("names") or self._names)
-                if not self._runner.checked:
+                checked = self._runner.checked
+                if not checked or checked.get("unknown"):
                     self._began = message
             elif kind == "run" and message.get("epic"):
                 self._epic = str(message["epic"])
@@ -1433,7 +1439,8 @@ class Run:
                 self._accounted = message.get("cost_accounted") is not False
                 self._equivalent = message.get("api_equivalent", 0.0)
                 self._held_to = message.get("budget") or self._held_to
-        if kind == "started" and not self._runner.checked:
+        checked = self._runner.checked
+        if kind == "started" and (not checked or checked.get("unknown")):
             self._claims_late([str(one) for one in message.get("outworlders") or ()])
 
     def _answers(self, message: dict[str, Any]) -> None:

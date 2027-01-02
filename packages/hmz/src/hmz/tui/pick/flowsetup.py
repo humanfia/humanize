@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import datetime
 import json
-import threading
 from collections.abc import Mapping
 from enum import Enum
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast, get_args, get_origin
@@ -47,6 +46,7 @@ __all__ = [
     "Configures",
     "Declared",
     "budget_from",
+    "call_named",
     "called_as",
     "declaration",
     "declared_of",
@@ -57,12 +57,15 @@ __all__ = [
     "params_of",
     "setting",
     "spent",
+    "told",
 ]
 
 
 #: The codes of a :class:`hmz.sdk.Refused` that are the flow's own: a value it does not take,
 #: and a flow that is not there or will not load.
 _NO_VALUE, _NOT_FOUND = 400, 404
+#: The answers to `flows.get` that are the flow's own: no flow reference, and none there.
+_REFUSED = frozenset({_NO_VALUE, _NOT_FOUND})
 
 
 class Chosen(NamedTuple):
@@ -137,6 +140,9 @@ class Declared(NamedTuple):
 #: page opens or lands something that may change it (:func:`forget_declared`).
 _DECLARED: dict[tuple[str, str, str], Declaration | str] = {}
 
+#: What a flow's key is marked with among them where what is kept was read without `load`.
+_TOLD = "\0told:"
+
 
 def forget_declared(flow: str | None = None) -> None:
     """Lets go of what was answered of a flow, for it to be asked of the daemon again.
@@ -148,7 +154,7 @@ def forget_declared(flow: str | None = None) -> None:
       flow: The flow, by the name it is offered under, or None for every flow.
     """
     for key in list(_DECLARED):
-        if flow is None or key[2] == flow:
+        if flow is None or key[2] in {flow, f"{_TOLD}{flow}"}:
             _DECLARED.pop(key, None)
 
 
@@ -178,9 +184,9 @@ def declaration(flow: str, daemon: str | None = None) -> Declaration | str:
     from hmz.tui.model.flows import Declaration
 
     try:
-        said = _rpc(daemon, "flows.get", {**within, "name": flow})
+        said = _rpc(daemon, "flows.get", {**within, "flow": flow, "load": True})
     except _UNREACHED as why:
-        if not isinstance(why, Refused) or why.code != _NOT_FOUND:
+        if not isinstance(why, Refused) or why.code not in _REFUSED:
             # Not a refusal of the flow, but of this call: asked again next time.
             return str(why)
         held = str(why).removeprefix(f"{flow} cannot be set up: ")
@@ -190,41 +196,54 @@ def declaration(flow: str, daemon: str | None = None) -> Declaration | str:
     return held
 
 
-#: The flows being asked of this machine's daemon off the event loop by :func:`declared_soon`.
-_ASKING_DECLARED: set[str] = set()
-_ASKING_LOCK = threading.Lock()
+def told(flow: str, daemon: str | None = None) -> Declaration | str:
+    """What a flow's hmz.toml says of it, or why the daemon will not say: nothing is loaded.
+
+    `flows.get` without `load`: its name, description, ref, entries and what this workspace
+    last set it up with, and no agents, envs or params -- no code of it is fetched or run until
+    the person presses to load or start it.
+
+    Args:
+      flow: The flow, by its path or its id.
+      daemon: The daemon, as :func:`declaration` takes it.
+
+    Returns:
+      What it says, or the daemon's refusal in its words, or why it could not be asked.
+    """
+    daemon = daemon or LOCAL_DAEMON
+    within = _machine_wide(daemon)
+    key = (daemon, within.get("workspace", ""), f"{_TOLD}{flow}")
+    held = _DECLARED.get(key)
+    if held is not None:
+        return held
+    from hmz.tui.model.flows import Declaration
+
+    try:
+        said = _rpc(daemon, "flows.get", {**within, "flow": flow})
+    except _UNREACHED as why:
+        if not isinstance(why, Refused) or why.code not in _REFUSED:
+            return str(why)
+        held = str(why)
+    else:
+        held = Declaration.read(cast("Mapping[str, Any]", said or {}))
+    _DECLARED[key] = held
+    return held
 
 
 def declared_soon(flow: str) -> Declaration | str | None:
-    """What this machine's daemon has said a flow declares, without waiting for it to say.
+    """What this machine's daemon has said a flow declares, without asking it anything.
 
-    For what is drawn: a flow not yet asked about is asked off the event loop, once at a time,
-    and is answered at the next drawing.
+    For what is drawn: only what a load the person pressed for already answered. Drawing
+    never loads a flow, as that fetches it and runs its code.
 
     Args:
       flow: The flow, by the name it is offered under.
 
     Returns:
-      What :func:`declaration` answered, or None while it has not yet.
+      What :func:`declaration` answered, or None where it has not been asked.
     """
     within = _machine_wide(LOCAL_DAEMON)
-    held = _DECLARED.get((LOCAL_DAEMON, within.get("workspace", ""), flow))
-    if held is not None:
-        return held
-    with _ASKING_LOCK:
-        if flow in _ASKING_DECLARED:
-            return None
-        _ASKING_DECLARED.add(flow)
-
-    def asks() -> None:
-        try:
-            declaration(flow)
-        finally:
-            with _ASKING_LOCK:
-                _ASKING_DECLARED.discard(flow)
-
-    threading.Thread(target=asks, name="flow-declared", daemon=True).start()
-    return None
+    return _DECLARED.get((LOCAL_DAEMON, within.get("workspace", ""), flow))
 
 
 def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
@@ -237,7 +256,7 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
       daemon: The daemon to ask, as :func:`declaration` takes it.
 
     Returns:
-      Its roles, params and marks, and None where the daemon would not say -- which is a flow
+      Its roles, params and marks, and None where the daemon would not say -- which is a repository
       to report rather than a reason for a menu not to draw.
     """
     from hmz.tui.model.flows import params_model as modelled
@@ -262,7 +281,7 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
 def why_not(flow: str, daemon: str | None = None) -> str:
     """Why a flow will not load, in the words of whatever refused it.
 
-    "will not load" on its own is a dead end: the reasons are nothing alike -- a flowverse
+    "will not load" on its own is a dead end: the reasons are nothing alike -- a repository
     that has not been fetched, a module the flow imports that is not installed, a syntax
     error somebody just wrote, a module holding several flows and none of them named -- and
     each is fixed somewhere else. So the reason is what the daemon refused the flow with,
@@ -290,7 +309,7 @@ def params_model(flow: str) -> type[BaseModel] | None:
       flow: The flow, by the name it is offered under.
 
     Returns:
-      Its params model, read back out of the schema the daemon answers, or None for a flow
+      Its params model, read back out of the schema the daemon answers, or None for a repository
       whose params have no fields -- a sheet with nothing on it is not a question -- and for
       one that will not load, which is a flow to report where it is run rather than here.
     """
@@ -616,6 +635,21 @@ def named_as(ref: str) -> str:
     return where if name == where else ref
 
 
+def call_named(call: Mapping[str, Any]) -> str:
+    """One flow call as a line about it says it: by the name its flow declares.
+
+    A flow is started by a path or an id, which is its call's ref, and which a line has no room
+    for: the name is what the person reads the flow by.
+
+    Args:
+      call: The call, as the running tree says it: its `ref`, and its `name` where it says one.
+
+    Returns:
+      Its name, or its ref as :func:`named_as` says it for a call that says no name.
+    """
+    return str(call.get("name") or "") or named_as(str(call["ref"]))
+
+
 def called_as(calls: Sequence[Mapping[str, Any]], of: str = "") -> str:
     """The flows that are running, flow inside flow, as a line about them says them.
 
@@ -631,7 +665,7 @@ def called_as(calls: Sequence[Mapping[str, Any]], of: str = "") -> str:
         calls = calls[own[-1] :] if own else ()
         if not calls or calls[0]["ref"] != of:
             return named_as(of)
-    return " ▸ ".join(named_as(one["ref"]) for one in calls)
+    return " ▸ ".join(call_named(one) for one in calls)
 
 
 def setting(config: BaseModel | None) -> list[str]:

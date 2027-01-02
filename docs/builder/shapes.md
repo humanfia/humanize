@@ -15,7 +15,7 @@ Define the model and pass it to `run`. The agent receives the fields, types, and
 
 ::: code-group
 
-```python [.hmz/flows/checked/__init__.py]
+```python [flows/checked/__init__.py]
 import pydantic
 
 from hmz.flows import (
@@ -69,13 +69,12 @@ async def checked(
     return False
 ```
 
-```toml [.hmz/flows/checked/hmz.toml]
+```toml [flows/checked/hmz.toml]
 format = "0"
 type = "flow"
-id = "checked"
 name = "Checked"
 
-[entries.checked]
+[entries.main]
 function = "__init__:checked"
 ```
 
@@ -86,7 +85,7 @@ function = "__init__:checked"
 Run the flow. You see the checker answer with a JSON object matching the model:
 
 ```sh
-hmz run -f @local/checked -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/checked -a coder=claude/claude-haiku-4-5 \
     -a checker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a coupon code to checkout"
 ```

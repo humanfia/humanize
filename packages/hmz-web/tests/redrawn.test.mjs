@@ -29,10 +29,10 @@ globalThis.history = {
   },
 }
 
+/** A flow the catalogue lists. */
+const TIDY = 'github.com/humanfia/basic-flows/tidy'
 /** How many times something else is to be read: each reading says another thing. */
 let round = 0
-/** The newer versions there are of what is installed. */
-let newer = []
 const chat = () => ({ id: 'c1', title: `Chat ${round}`, task: `Chat ${round}`, workspace: '/w', workdir: '/w', state: 'asking', slot: '', asking: ['1:1'], archived: false, began: '2026-01-01T00:00:00Z', agents: [], sessions: [] })
 const served = daemon({
   methods: {
@@ -40,9 +40,7 @@ const served = daemon({
     'runs.list': () => ({ total: 0, offset: 0, runs: [], flows: [], counts: {} }),
     'hosts.running': () => ({ running: [] }),
     'workspaces.list': () => ({ here: '', workspaces: [{ path: '/w', exists: true }] }),
-    'flows.list': () => ({ flows: [{ name: 'tidy', whose: '', about: `Tidies ${round}` }], skipped: [] }),
-    'flowverses.list': () => ({ verses: [{ name: 'official', fixed: true, error: `of ${round}` }], installed: [], updates: newer }),
-    'flowverses.get': () => ({ name: 'official', fixed: true, flows: [], skipped: [] }),
+    'catalog.list': () => ({ catalog: 'github.com/humanfia/flowverse', flows: [{ id: TIDY, description: `Tidies ${round}`, versions: ['v1'] }], skipped: [] }),
     'runs.usage': () => ({ days_back: 30, whole: { money: `$${round}`, runs: 1, tokens: '1', worked: '1s', cost: 1 }, ended: {}, days: [{ day: '2026-01-01', cost: 1, money: '$1', runs: 1, tokens: '1' }], flows: [{ flow: 'tidy', runs: 1, money: `$${round}`, cost: 1, tokens: '1', worked: '1s' }] }),
   },
 })
@@ -116,45 +114,11 @@ test('a view read again leaves what is pressed on', async (t) => {
     await until(find)
     await stands(() => main.querySelector('[data-hmz=next-steps]'), find, 'chat.list', (row) => row.textContent.includes(`Chat ${round}`))
   })
-  await t.test('a flow installed', async () => {
+  await t.test('a flow the catalogue lists', async () => {
     goes('#/flows')
-    const find = () => main.querySelector('[data-flow=tidy]')
+    const find = () => main.querySelector(`[data-flow=${TIDY}]`)
     await until(find)
-    await stands(() => main.querySelector('[data-hmz=flows]'), find, 'flows.list', (card) => card.textContent.includes(`Tidies ${round}`))
-  })
-  await t.test('a flow installed, as what is newer is read after it', async () => {
-    const card = () => main.querySelector('[data-flow=tidy]')
-    const was = card()
-    press(main.querySelector('[data-hmz=flows]'))
-    round += 1
-    await reread('flows.list')
-    newer = [{ flow: 'tidy', from: '1', to: '2' }]
-    await reread('flowverses.list')
-    assert.ok(card() === was)
-    release()
-    await until(() => card() !== was)
-    assert.ok(card().textContent.includes(`Tidies ${round}`), card().textContent)
-    assert.ok(card().textContent.includes('2 out'), card().textContent)
-  })
-  await t.test('where a flow stands, as a newer version is told of over it', async () => {
-    const banner = () => main.querySelector('[data-hmz=update-banner]')
-    newer = []
-    await reread('flowverses.list')
-    await until(() => !banner())
-    press(main.querySelector('.view-pad'))
-    newer = [{ flow: 'tidy', from: '1', to: '3' }]
-    await reread('flowverses.list')
-    assert.ok(!banner(), 'nothing pushes it down under the press')
-    release()
-    assert.ok(!banner(), 'until its click is made')
-    await until(banner)
-    assert.ok(banner().textContent.includes('3'))
-  })
-  await t.test('the tab of a flowverse', async () => {
-    goes('#/flows?tab=verses')
-    const find = () => main.querySelectorAll('[role=tab]').find((one) => one.dataset.verse === 'official')
-    await until(find)
-    await stands(() => main.querySelector('[data-hmz=flows]'), find, 'flowverses.list', (tab) => tab.title.endsWith(`of ${round}`))
+    await stands(() => main.querySelector('[data-hmz=flows]'), find, 'catalog.list', (card) => card.textContent.includes(`Tidies ${round}`))
   })
   await t.test('what Search found', async () => {
     goes('#/search')

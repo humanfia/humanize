@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -260,6 +260,22 @@
      "target: odd": "400 No backup target is named no such/\n.",
      "unexpected": "-32602 backups.pull takes no unexpected."
     },
+    "catalog.list": {
+     "catalog: another type": "-32602 catalog.list takes catalog as string.",
+     "catalog: empty": "404 github.com/humanfia/flowverse cannot be fetched on this machine: there is no repository github.com/humanfia/flowverse: fatal: Could not read from remote repository. Please make sure you have the correct access rights and the repository exists.",
+     "catalog: null": "-32602 catalog.list takes catalog as string.",
+     "catalog: odd": "400 no such/ is no id of a catalogue",
+     "nobody": "404 github.com/humanfia/flowverse cannot be fetched on this machine: there is no repository github.com/humanfia/flowverse: fatal: Could not read from remote repository. Please make sure you have the correct access rights and the repository exists.",
+     "nobody, and changed": [
+      "<root>/cache/hmz",
+      "<root>/cache/hmz/flows",
+      "<root>/cache/hmz/flows/github.com",
+      "<root>/cache/hmz/flows/github.com/humanfia",
+      "<root>/cache/hmz/flows/github.com/humanfia/flowverse",
+      "<root>/cache/hmz/flows/github.com/humanfia/flowverse/-"
+     ],
+     "unexpected": "-32602 catalog.list takes no unexpected."
+    },
     "files.close": {
      "handle: another type": "-32602 files.close takes handle as string.",
      "handle: empty": "404 There is no file .",
@@ -358,41 +374,41 @@
     },
     "flows.check": {
      "agents: another type": "-32602 flows.check takes agents as object.",
-     "agents: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "agents: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "agents: null": "-32602 flows.check takes agents as object.",
      "agents: of others": "400 agents is each role's spec, as text.",
      "backup: another type": "-32602 flows.check takes backup as array or null.",
-     "backup: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "backup: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "backup: of others": "400 backup is a list of backup target names.",
      "budget: another type": "-32602 flows.check takes budget as object or null.",
-     "budget: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "budget: of others": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "budget: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "budget: of others": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "envs: another type": "-32602 flows.check takes envs as object.",
-     "envs: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "envs: null": "-32602 flows.check takes envs as object.",
      "envs: of others": "400 envs is each role's spec, as text.",
      "flow: another type": "-32602 flows.check takes flow as string.",
-     "flow: empty": "400 '' is not a flow ref",
+     "flow: empty": "400 \"\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
      "flow: null": "-32602 flows.check takes flow as string.",
-     "flow: odd": "400 'no such/' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~",
+     "flow: odd": "400 \"no such/\" is no flow reference: \"no such\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
      "flow_env: another type": "-32602 flows.check takes flow_env as string or null.",
-     "flow_env: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "flow_env: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "flow_env: odd": "400 -e 'flow_env=no such/': 'no such' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm",
      "no flow": "-32602 flows.check needs flow.",
      "no workspace": "-32602 flows.check needs workspace.",
-     "nobody": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "nobody": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "nothing": "-32602 flows.check needs workspace.",
      "params: another type": "-32602 flows.check takes params as object or null.",
-     "params: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "params: of others": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "params: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "params: of others": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "profile_environment: another type": "-32602 flows.check takes profile_environment as boolean.",
      "profile_environment: null": "-32602 flows.check takes profile_environment as boolean.",
      "profile_flow: another type": "-32602 flows.check takes profile_flow as boolean.",
      "profile_flow: null": "-32602 flows.check takes profile_flow as boolean.",
      "resume: another type": "-32602 flows.check takes resume as boolean or string.",
-     "resume: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "resume: empty": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "resume: null": "-32602 flows.check takes resume as boolean or string.",
-     "resume: odd": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "resume: odd": "400 \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "unexpected": "-32602 flows.check takes no unexpected.",
      "workspace: another type": "-32602 flows.check takes workspace as string.",
      "workspace: empty": "400 Say the workspace as a whole path, not .",
@@ -401,82 +417,43 @@
      "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
-    "flows.fork": {
-     "flow: another type": "-32602 flows.fork takes flow as string.",
-     "flow: empty": "400 there is no flow called  to copy",
-     "flow: null": "-32602 flows.fork takes flow as string.",
-     "flow: odd": "400 there is no flow called no such/\n to copy",
-     "idem: another method's": "409 That idem key was used for another method.",
-     "idem: another type": "-32602 flows.fork takes idem as string.",
-     "idem: empty": "-32602 flows.fork takes idem as 1 to 64 characters.",
-     "idem: long": "-32602 flows.fork takes idem as 1 to 64 characters.",
-     "idem: null": "-32602 flows.fork takes idem as string.",
-     "idem: odd": "400 there is no flow called nope to copy",
-     "no flow": "-32602 flows.fork needs flow.",
-     "no workspace": "-32602 flows.fork needs workspace.",
-     "nobody": "400 there is no flow called nope to copy",
-     "nothing": "-32602 flows.fork needs workspace.",
-     "unexpected": "-32602 flows.fork takes no unexpected.",
-     "workspace: another type": "-32602 flows.fork takes workspace as string.",
-     "workspace: empty": "400 Say the workspace as a whole path, not .",
-     "workspace: gone": "404 There is no directory /nowhere/at/all.",
-     "workspace: null": "-32602 flows.fork takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
     "flows.get": {
-     "name: another type": "-32602 flows.get takes name as string.",
-     "name: empty": "404  is not a flow on offer here.",
-     "name: null": "-32602 flows.get takes name as string.",
-     "name: odd": "404 no such/\n is not a flow on offer here.",
-     "nobody": "404 nobody is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "nothing": "-32602 flows.get needs name.",
+     "flow: another type": "-32602 flows.get takes flow as string.",
+     "flow: empty": "400 : \"\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
+     "flow: null": "-32602 flows.get takes flow as string.",
+     "flow: odd": "400 no such/\n: \"no such/\" is no flow reference: \"no such\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
+     "flow_env: another type": "-32602 flows.get takes flow_env as string or null.",
+     "flow_env: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "flow_env: odd": "400 -e 'flow_env=no such/': 'no such' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm",
+     "load: another type": "-32602 flows.get takes load as boolean.",
+     "load: null": "-32602 flows.get takes load as boolean.",
+     "nobody": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "nothing": "-32602 flows.get needs flow.",
      "unexpected": "-32602 flows.get takes no unexpected.",
      "workspace: another type": "-32602 flows.get takes workspace as string.",
      "workspace: empty": "400 Say the workspace as a whole path, not .",
-     "workspace: gone": "404 nobody is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "workspace: gone": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "workspace: null": "-32602 flows.get takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flows.list": {
-     "nobody": {
-      "answered": [
-       "flow",
-       "flows",
-       "running",
-       "skipped"
-      ]
-     },
-     "unexpected": "-32602 flows.list takes no unexpected.",
-     "workspace: another type": "-32602 flows.list takes workspace as string.",
-     "workspace: empty": "400 Say the workspace as a whole path, not .",
-     "workspace: gone": {
-      "answered": [
-       "flow",
-       "flows",
-       "running",
-       "skipped"
-      ]
-     },
-     "workspace: null": "-32602 flows.list takes workspace as string.",
      "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "flows.params": {
      "flow: another type": "-32602 flows.params takes flow as string.",
-     "flow: empty": "404  is not a flow on offer here.",
+     "flow: empty": "400 : \"\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
      "flow: null": "-32602 flows.params takes flow as string.",
-     "flow: odd": "404 no such/\n is not a flow on offer here.",
-     "nobody": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "flow: odd": "400 no such/\n: \"no such/\" is no flow reference: \"no such\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
+     "flow_env: another type": "-32602 flows.params takes flow_env as string or null.",
+     "flow_env: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "flow_env: odd": "400 -e 'flow_env=no such/': 'no such' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm",
+     "nobody": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "nothing": "-32602 flows.params needs flow.",
      "params: another type": "-32602 flows.params takes params as object or null.",
-     "params: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "params: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "params: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "params: of others": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "unexpected": "-32602 flows.params takes no unexpected.",
      "workspace: another type": "-32602 flows.params takes workspace as string.",
      "workspace: empty": "400 Say the workspace as a whole path, not .",
-     "workspace: gone": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "workspace: gone": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "workspace: null": "-32602 flows.params takes workspace as string.",
      "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
@@ -521,288 +498,49 @@
     },
     "flows.setup": {
      "agents: another type": "-32602 flows.setup takes agents as object.",
-     "agents: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "agents: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "agents: null": "-32602 flows.setup takes agents as object.",
-     "agents: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "agents: of others": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "backup: another type": "-32602 flows.setup takes backup as array or null.",
-     "backup: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "backup: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "backup: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "backup: of others": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "budget: another type": "-32602 flows.setup takes budget as object or null.",
-     "budget: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "budget: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "budget: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "budget: of others": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "envs: another type": "-32602 flows.setup takes envs as object.",
-     "envs: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "envs: null": "-32602 flows.setup takes envs as object.",
-     "envs: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: of others": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "flow: another type": "-32602 flows.setup takes flow as string.",
-     "flow: empty": "404  is not a flow on offer here.",
+     "flow: empty": "400 : \"\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
      "flow: null": "-32602 flows.setup takes flow as string.",
-     "flow: odd": "404 no such/\n is not a flow on offer here.",
+     "flow: odd": "400 no such/\n: \"no such/\" is no flow reference: \"no such\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
      "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flows.setup takes idem as string.",
      "idem: empty": "-32602 flows.setup takes idem as 1 to 64 characters.",
      "idem: long": "-32602 flows.setup takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flows.setup takes idem as string.",
-     "idem: odd": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "idem: odd": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "no flow": "-32602 flows.setup needs flow.",
      "no workspace": "-32602 flows.setup needs workspace.",
-     "nobody": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "nobody": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "nothing": "-32602 flows.setup needs workspace.",
      "params: another type": "-32602 flows.setup takes params as object or null.",
-     "params: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "params: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "params: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
+     "params: of others": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "profile_environment: another type": "-32602 flows.setup takes profile_environment as boolean.",
      "profile_environment: null": "-32602 flows.setup takes profile_environment as boolean.",
      "profile_flow: another type": "-32602 flows.setup takes profile_flow as boolean.",
      "profile_flow: null": "-32602 flows.setup takes profile_flow as boolean.",
      "resume: another type": "-32602 flows.setup takes resume as boolean or string.",
-     "resume: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "resume: empty": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "resume: null": "-32602 flows.setup takes resume as boolean or string.",
-     "resume: odd": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "resume: odd": "400 nope: \"nope\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue",
      "unexpected": "-32602 flows.setup takes no unexpected.",
      "workspace: another type": "-32602 flows.setup takes workspace as string.",
      "workspace: empty": "400 Say the workspace as a whole path, not .",
      "workspace: gone": "404 There is no directory /nowhere/at/all.",
      "workspace: null": "-32602 flows.setup takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.add": {
-     "idem: another method's": "409 That idem key was used for another method.",
-     "idem: another type": "-32602 flowverses.add takes idem as string.",
-     "idem: empty": "-32602 flowverses.add takes idem as 1 to 64 characters.",
-     "idem: long": "-32602 flowverses.add takes idem as 1 to 64 characters.",
-     "idem: null": "-32602 flowverses.add takes idem as string.",
-     "idem: odd": "400 './nope' is a relative path; name it whole",
-     "name: another type": "-32602 flowverses.add takes name as string.",
-     "name: empty": "400 './nope' is a relative path; name it whole",
-     "name: null": "-32602 flowverses.add takes name as string.",
-     "name: odd": "400 './nope' is a relative path; name it whole",
-     "nobody": "400 './nope' is a relative path; name it whole",
-     "nothing": "-32602 flowverses.add needs url.",
-     "unexpected": "-32602 flowverses.add takes no unexpected.",
-     "url: another type": "-32602 flowverses.add takes url as string.",
-     "url: empty": "400 no flowverse to add",
-     "url: null": "-32602 flowverses.add takes url as string.",
-     "url: odd": "400 'no such/' is a relative path; name it whole",
-     "workspace: another type": "-32602 flowverses.add takes workspace as string.",
-     "workspace: empty": "400 './nope' is a relative path; name it whole",
-     "workspace: gone": "400 './nope' is a relative path; name it whole",
-     "workspace: null": "-32602 flowverses.add takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.fetch": {
-     "idem: another method's": "409 That idem key was used for another method.",
-     "idem: another type": "-32602 flowverses.fetch takes idem as string.",
-     "idem: empty": "-32602 flowverses.fetch takes idem as 1 to 64 characters.",
-     "idem: long": "-32602 flowverses.fetch takes idem as 1 to 64 characters.",
-     "idem: null": "-32602 flowverses.fetch takes idem as string.",
-     "idem: odd": "400 no flowverse called 'nobody'",
-     "name: another type": "-32602 flowverses.fetch takes name as string.",
-     "name: empty": "400 no flowverse called ''",
-     "name: null": "-32602 flowverses.fetch takes name as string.",
-     "name: odd": "400 no flowverse called 'no such/\\n'",
-     "nobody": "400 no flowverse called 'nobody'",
-     "nothing": "-32602 flowverses.fetch needs name.",
-     "unexpected": "-32602 flowverses.fetch takes no unexpected.",
-     "workspace: another type": "-32602 flowverses.fetch takes workspace as string.",
-     "workspace: empty": "400 no flowverse called 'nobody'",
-     "workspace: gone": "400 no flowverse called 'nobody'",
-     "workspace: null": "-32602 flowverses.fetch takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.get": {
-     "name: another type": "-32602 flowverses.get takes name as string.",
-     "name: empty": "404 There is no flowverse .",
-     "name: null": "-32602 flowverses.get takes name as string.",
-     "name: odd": "404 There is no flowverse no such/\n.",
-     "nobody": "404 There is no flowverse nobody.",
-     "nothing": "-32602 flowverses.get needs name.",
-     "unexpected": "-32602 flowverses.get takes no unexpected.",
-     "workspace: another type": "-32602 flowverses.get takes workspace as string.",
-     "workspace: empty": "404 There is no flowverse nobody.",
-     "workspace: gone": "404 There is no flowverse nobody.",
-     "workspace: null": "-32602 flowverses.get takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.install": {
-     "flow: another type": "-32602 flowverses.install takes flow as string.",
-     "flow: empty": "400 '' is not a flow's name, [@<flowverse>/]<flow>",
-     "flow: null": "-32602 flowverses.install takes flow as string.",
-     "flow: odd": "400 'no such/\\n' is not a flow's name, [@<flowverse>/]<flow>",
-     "idem: another method's": "409 That idem key was used for another method.",
-     "idem: another type": "-32602 flowverses.install takes idem as string.",
-     "idem: empty": "-32602 flowverses.install takes idem as 1 to 64 characters.",
-     "idem: long": "-32602 flowverses.install takes idem as 1 to 64 characters.",
-     "idem: null": "-32602 flowverses.install takes idem as string.",
-     "idem: odd": "400 official has not been fetched yet; fetch it first",
-     "nobody": "400 official has not been fetched yet; fetch it first",
-     "nothing": "-32602 flowverses.install needs flow.",
-     "unexpected": "-32602 flowverses.install takes no unexpected.",
-     "version: another type": "-32602 flowverses.install takes version as string.",
-     "version: empty": "400 official has not been fetched yet; fetch it first",
-     "version: null": "-32602 flowverses.install takes version as string.",
-     "version: odd": "400 official has not been fetched yet; fetch it first",
-     "workspace: another type": "-32602 flowverses.install takes workspace as string.",
-     "workspace: empty": "400 official has not been fetched yet; fetch it first",
-     "workspace: gone": "400 official has not been fetched yet; fetch it first",
-     "workspace: null": "-32602 flowverses.install takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.list": {
-     "nobody": {
-      "answered": [
-       "installed",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "unexpected": "-32602 flowverses.list takes no unexpected.",
-     "workspace: another type": "-32602 flowverses.list takes workspace as string.",
-     "workspace: empty": {
-      "answered": [
-       "installed",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "workspace: gone": {
-      "answered": [
-       "installed",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "workspace: null": "-32602 flowverses.list takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.remove": {
-     "idem: another method's": "409 That idem key was used for another method.",
-     "idem: another type": "-32602 flowverses.remove takes idem as string.",
-     "idem: empty": "-32602 flowverses.remove takes idem as 1 to 64 characters.",
-     "idem: long": "-32602 flowverses.remove takes idem as 1 to 64 characters.",
-     "idem: null": "-32602 flowverses.remove takes idem as string.",
-     "idem: odd": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "name: another type": "-32602 flowverses.remove takes name as string.",
-     "name: empty": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "name: null": "-32602 flowverses.remove takes name as string.",
-     "name: odd": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "nobody": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "nothing": "-32602 flowverses.remove needs name.",
-     "unexpected": "-32602 flowverses.remove takes no unexpected.",
-     "workspace: another type": "-32602 flowverses.remove takes workspace as string.",
-     "workspace: empty": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "workspace: gone": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "workspace: null": "-32602 flowverses.remove takes workspace as string.",
-     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
-     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
-    },
-    "flowverses.uninstall": {
-     "flow: another type": "-32602 flowverses.uninstall takes flow as string.",
-     "flow: empty": "400 '' is not a flow's name, [@<flowverse>/]<flow>",
-     "flow: null": "-32602 flowverses.uninstall takes flow as string.",
-     "flow: odd": "400 'no such/\\n' is not a flow's name, [@<flowverse>/]<flow>",
-     "idem: another method's": "409 That idem key was used for another method.",
-     "idem: another type": "-32602 flowverses.uninstall takes idem as string.",
-     "idem: empty": "-32602 flowverses.uninstall takes idem as 1 to 64 characters.",
-     "idem: long": "-32602 flowverses.uninstall takes idem as 1 to 64 characters.",
-     "idem: null": "-32602 flowverses.uninstall takes idem as string.",
-     "idem: odd": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "nobody": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "nothing": "-32602 flowverses.uninstall needs flow.",
-     "unexpected": "-32602 flowverses.uninstall takes no unexpected.",
-     "workspace: another type": "-32602 flowverses.uninstall takes workspace as string.",
-     "workspace: empty": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "workspace: gone": {
-      "answered": [
-       "installed",
-       "said",
-       "skipped",
-       "updates",
-       "verses"
-      ]
-     },
-     "workspace: null": "-32602 flowverses.uninstall takes workspace as string.",
      "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },

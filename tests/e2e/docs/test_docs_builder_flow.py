@@ -89,11 +89,11 @@ _SAYS = {
 
 
 def _written(world: World, source: str = _TIDY) -> None:
-    """Writes the flow where the page says to: `.hmz/flows/tidy/`, the project's only.
+    """Writes the flow where the page says to: `flows/tidy/`, the project's only.
 
     Its `hmz.toml` declares the two entry points the page does, `main` and `once`.
     """
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     shutil.rmtree(flows)
     (flows / "tidy").mkdir(parents=True)
     write_flow(
@@ -124,12 +124,12 @@ def _exec(flow: str) -> list[str]:
 def test_the_flow_runs_by_its_name(world: World) -> None:
     _written(world)
     world.says(_SAYS)
-    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-exec")
+    shots.cli(_exec("./flows/tidy:main"), f"{_PAGE}-exec")
 
 
 def test_a_flow_written_wrong_is_refused_saying_why(world: World) -> None:
     _written(world, _WRONG)
-    said = shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong", status=2)
+    said = shots.cli(_exec("./flows/tidy:main"), f"{_PAGE}-wrong", status=2)
     assert "a flow takes the task as its first argument" in " ".join(said.split())
 
 
@@ -144,12 +144,12 @@ def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> N
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=1.1, pointer=picker, click=True)
         picker.click()
-        flow = page.get_by_text("@local/tidy:main", exact=True)
+        flow = page.get_by_text("./flows/tidy:main", exact=True)
         expect(flow).to_be_visible()
-        expect(page.get_by_text("@local/tidy:once", exact=True)).to_be_visible()
+        expect(page.get_by_text("./flows/tidy:once", exact=True)).to_be_visible()
         reel.web(page, hold=2.6, pointer=flow, click=True)
         flow.click()
-        expect(picker.locator("b")).to_have_text("@local/tidy:main")
+        expect(picker.locator("b")).to_have_text("./flows/tidy:main")
         expect(view.get_by_role("spinbutton", name="rounds")).to_have_value("1")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=4, poster=True)
@@ -162,7 +162,7 @@ async def test_the_terminal_sets_the_flow_up_by_its_name(world: World) -> None:
     _written(world)
     async with world.tui() as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow @local/tidy:main", "enter")
+        await pilot.press(*"/flow ./flows/tidy:main", "enter")
         await on(pilot, Flows)
         await shows(pilot, "coder")
         await pilot.pause(0.5)

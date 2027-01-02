@@ -19,6 +19,7 @@ const SPENDING: Duration = Duration::from_secs(1);
 fn call(one: &LiveCall, parent: Option<usize>, now: Option<f64>) -> Value {
     let mut said = members(json!({
         "ref": one.canonical, "name": one.name, "depth": one.depth, "id": one.id,
+        "resumable": one.resumable,
         "parent": parent, "done": one.done.map(Num), "total": one.total.map(Num),
     }));
     match now {

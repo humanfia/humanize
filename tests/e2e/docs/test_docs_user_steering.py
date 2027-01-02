@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 #: What every picture of the page is named after.
 _PAGE = "user-steering"
 
-_FLOW = "rlar"
+_FLOW = "github.com/humanfia/basic-flows/rlar"
 _TASK = "Add a discount code to checkout"
 
 #: What is said to the flow while it runs.

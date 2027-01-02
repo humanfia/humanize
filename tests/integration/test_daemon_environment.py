@@ -75,9 +75,9 @@ unset XDG_DATA_HOME XDG_STATE_HOME
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     at = project(tmp_path, monkeypatch)
-    # Offered as `@local/environ`, which a start may write down as the workspace's set-up.
-    (at / ".hmz" / "flows").mkdir(parents=True)
-    written(at / ".hmz" / "flows", "environ", ENVIRON)
+    # Named by its path, `./flows/environ`, which a start may write down the set-up of.
+    (at / "flows").mkdir(parents=True)
+    written(at / "flows", "environ", ENVIRON)
     with hosting():
         yield at
 
@@ -152,7 +152,7 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
             )
         )
         with local.attach("sdk", workspace=workspace) as link:
-            link.start("@local/environ", "", budget={"cost": 1})
+            link.start("./flows/environ", "", budget={"cost": 1})
             assert until((workspace / "environ.json").exists)
     finally:
         served.terminate()
@@ -183,7 +183,7 @@ def test_a_start_flows_check_refuses_is_refused_before_the_host_starts_anything(
 ) -> None:
     with local.attach("sdk", workspace=workspace) as link:
         with pytest.raises(Refused) as refused:
-            link.start("@local/environ", "", agents={"nobody": "nothing/at-all"})
+            link.start("./flows/environ", "", agents={"nobody": "nothing/at-all"})
         assert link.asked({"do": "status"})["run"] == 0
     assert "nobody" in str(refused.value)
     assert not (workspace / "environ.json").exists()
@@ -194,21 +194,21 @@ def test_a_start_remembering_writes_the_set_up_down_first(workspace: Path) -> No
         link.asked(
             {
                 "do": "start",
-                "flow": "@local/environ",
+                "flow": "./flows/environ",
                 "task": "",
                 "budget": {"cost": 2},
                 "remember": True,
             }
         )
         assert until((workspace / "environ.json").exists)
-    assert Settings(workspace).budget("@local/environ")["cost"] == 2
+    assert Settings(workspace).budget("./flows/environ")["cost"] == 2
 
 
 def test_a_start_refused_leaves_the_set_up_there_was(workspace: Path) -> None:
     def start(cost: int) -> dict[str, object]:
         return {
             "do": "start",
-            "flow": "@local/environ",
+            "flow": "./flows/environ",
             "task": "",
             "budget": {"cost": cost},
             "remember": True,
@@ -222,4 +222,4 @@ def test_a_start_refused_leaves_the_set_up_there_was(workspace: Path) -> None:
             Refused, match=r"an exec host runs one epic|a flow is already running"
         ):
             link.asked(start(3))
-    assert Settings(workspace).budget("@local/environ")["cost"] == 2
+    assert Settings(workspace).budget("./flows/environ")["cost"] == 2

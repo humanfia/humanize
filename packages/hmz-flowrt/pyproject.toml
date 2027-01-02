@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
+    "packaging>=26.2",
     "pydantic>=2.13.5",
     "typing-extensions>=4.13",
 ]

@@ -63,7 +63,7 @@ def _staged(world: World) -> str:
         }
     )
     world.chat(_OTHER)
-    world.epic("goal", _EPIC)
+    world.epic("github.com/humanfia/basic-flows/goal", _EPIC)
     return world.chat(_TASK, _NEXT)
 
 

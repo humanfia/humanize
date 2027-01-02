@@ -161,7 +161,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 `flows.parse` reads `agents` and `envs` as lists of `-a` and `-e` values. It accepts an optional `workspace` for driver diagnostics. Project drivers require installation. The method loads no flow and rejects a `flow` or `name` parameter with `-32602`.
 
-`flows.get`, `flows.check` and `flows.params` can run the flow's own code, in a process of its own. A bare name searches [user and installed flows](../user/flows.md#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+`flows.get`, `flows.check` and `flows.params` take `flow` as a path or an id, as [`hmz run -f`](cli.md#flow-references) does; a short name is refused. `flows.get` without `load` reads only the flow's `hmz.toml`, or for an id what the catalogue or a checkout already there says, and fetches and runs nothing. With `load`, and in `flows.check` and `flows.params`, the flow's code is fetched and run, in a process of its own on the machine of its flow env, as a start would. `catalog.list` lists a catalogue: see [Find and name flows](../user/flows.md#the-catalogue).
 
 ## Flows and drivers {#flows-and-drivers}
 
@@ -199,7 +199,7 @@ The worker of a flow on the daemon's machine, in any language, whether it runs t
 
 ## Versions
 
-A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `5.1.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
+A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `5.2.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
 
 | Client version | Message |
 | --- | --- |

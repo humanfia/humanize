@@ -1289,6 +1289,161 @@
    "wants": "Entry points (keep the backticks)",
    "where": "heading line in `hmz flowverse show`, no full stop",
    "text": "Entry points"
+  },
+  {
+   "wants": "the refusal of a text given as a flow that is neither a path nor an id; keep the forms and backticks as written",
+   "where": "a refusal, lower case start after the name, no full stop",
+   "text": "{flow} is no path and no id: a flow is named by its id, as github.com/OWNER/REPO[/DIR][@VERSION] or HOST/REPO[//DIR][@VERSION] (`hmz flow list` lists those of the catalogue), or by a path, as ./DIR"
+  },
+  {
+   "wants": "added to that refusal where a folder of that name holds a flow: ./NAME is that folder's code, not the published flow",
+   "where": "the end of a refusal, starts with a semicolon, no full stop",
+   "text": "; ./{flow} is the code of this directory, not the published flow"
+  },
+  {
+   "wants": "what was fetched to read a flow: a repository at a version is a commit on a machine",
+   "where": "a line a command writes to standard error, lower case start, no full stop",
+   "text": "{repository} at {version} is commit {commit} on {machine}"
+  },
+  {
+   "wants": "the version of a repository when none was named",
+   "where": "a phrase in a line, lower case, no full stop",
+   "text": "its default branch"
+  },
+  {
+   "wants": "added where the repository was fetched before at another commit",
+   "where": "continues a line, starts with a comma, no full stop",
+   "text": ", where it was {before} the time before"
+  },
+  {
+   "wants": "added where a repository was fetched on a machine for the first time: its code runs there as you, outside the sandbox",
+   "where": "continues a line, starts with a semicolon, no full stop",
+   "text": "; its author's code runs there as you, outside the sandbox, as it is the first of that repository there"
+  },
+  {
+   "wants": "said where a flow env does not tell what the flow declares until an epic has started on it",
+   "where": "a sentence a command prints, with full stop",
+   "text": "What the flow declares is told once an epic of it has started on that flow env."
+  },
+  {
+   "wants": "paragraph of `hmz flow --help`",
+   "where": "paragraph of --help, two sentences at most",
+   "text": "A flow is what an epic runs, named by a path or an id. These commands list the flows a catalogue lists, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, and save a workspace's set-up of a flow. Any other text than a path or an id is refused before a daemon is asked."
+  },
+  {
+   "wants": "paragraph of `hmz flow list --help`",
+   "where": "paragraph of --help, two sentences at most",
+   "text": "Lists the flows the public catalogue lists, or the catalogue whose id is given: each one's whole id, description and versions. Nothing it lists is fetched or run; a catalogue is for looking alone, and being listed in one is no review."
+  },
+  {
+   "wants": "field `entries`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "every entry of the flow's package: `key`, `name`, `description`"
+  },
+  {
+   "wants": "field `ref`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the flow's place, `:` and its entry"
+  },
+  {
+   "wants": "field `versions`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the tags of the flow's repository, newest first"
+  },
+  {
+   "wants": "the Output section of `hmz flow list --help`",
+   "where": "sentence in the Output section of --help",
+   "text": "One line per flow: its id, and what it does."
+  },
+  {
+   "wants": "paragraph of `hmz flow show --help`",
+   "where": "paragraph of --help, two sentences at most",
+   "text": "Prints what is needed to start an epic of the flow. Its code is read where an epic of it would run: an id is fetched on that machine, and its code runs there as you, outside the sandbox. What was fetched is written to standard error. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses and models."
+  },
+  {
+   "wants": "example of `hmz flow check`",
+   "where": "what an example command does, lower case start, no full stop",
+   "text": "check an epic of the flow in ./flows/review with one agent and a cost limit of five dollars"
+  },
+  {
+   "wants": "field `skipped`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "each entry of the catalogue that cannot be read: `at`, `why`"
+  },
+  {
+   "wants": "summary of `hmz flow list`",
+   "where": "command summary in a --help listing",
+   "text": "list the flows of a catalogue"
+  },
+  {
+   "wants": "summary of `hmz flow`",
+   "where": "command summary in a --help listing",
+   "text": "list the flows of a catalogue, show what one declares, and check and set up an epic"
+  },
+  {
+   "wants": "example of `hmz flow list`",
+   "where": "what an example command does, lower case start, no full stop",
+   "text": "list the flows of the public catalogue"
+  },
+  {
+   "wants": "example of `hmz flow list --json`",
+   "where": "what an example command does, lower case start, no full stop",
+   "text": "print the ids of the flows of the public catalogue, with jq"
+  },
+  {
+   "wants": "example of `hmz flow show --json`",
+   "where": "what an example command does, lower case start, no full stop",
+   "text": "print the names of the agent roles of the flow in ./flows/review that need an agent, with jq"
+  },
+  {
+   "wants": "example of `hmz flow setup`",
+   "where": "what an example command does, lower case start, no full stop",
+   "text": "save that the flow in ./flows/review runs in this folder with one agent and a cost limit of five dollars"
+  },
+  {
+   "wants": "example of `hmz flow show`",
+   "where": "what an example command does, lower case start, no full stop",
+   "text": "show what the flow `ralph_loop` of the public catalogue declares"
+  },
+  {
+   "wants": "argument FLOW",
+   "where": "option description, lower case start, no full stop",
+   "text": "the flow: a path or an id, as `hmz run -f` takes one"
+  },
+  {
+   "wants": "field `flows`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the flows the catalogue lists"
+  },
+  {
+   "wants": "argument CATALOG",
+   "where": "option description, lower case start, no full stop",
+   "text": "the id of a catalogue; the public one when not given"
+  },
+  {
+   "wants": "field `catalog`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the id of the catalogue read"
+  },
+  {
+   "wants": "field `id`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the id the flow is run by"
+  },
+  {
+   "wants": "field `fetched`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the repositories a flow named by an id was used from: `machine`, `repository`, `version`, `commit`, `before`, `first`"
+  },
+  {
+   "wants": "field `unknown`",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "true where what the flow declares is told only once an epic of it has started"
+  },
+  {
+   "wants": "option --flow-env",
+   "where": "option description, lower case start, no full stop",
+   "text": "where the flow itself runs, as `hmz run --flow-env` takes it"
   }
  ]
 }

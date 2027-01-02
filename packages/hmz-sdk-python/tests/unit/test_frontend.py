@@ -78,7 +78,6 @@ def test_a_name_that_says_more_here_is_what_its_layer_calls_otherwise() -> None:
     assert frontend.nous_spec("claude", "opus", "work", "high") == (
         "claude@work/opus:high"
     )
-    assert frontend.flow_split(frontend.flow_called("mine", "x")) == ("mine", "x")
     asks = frontend.Asked(env="KEY", about="A key", secret=True, fixed="")
     way = frontend.Way(name="env", about="", terminal=False, asks=(asks,))
     assert frontend.unanswered(way, {}) == ["KEY"]

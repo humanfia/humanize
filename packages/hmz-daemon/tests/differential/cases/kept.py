@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from . import case
 from .chat import ended, listens
-from .flowverses import put
+from .repos import put
 
 if TYPE_CHECKING:
     from sides import Side

@@ -72,7 +72,7 @@ If the epic ended while you were away, `hmz` shows the final state. Run `/resume
 Closing the terminal, pressing <kbd>ctrl+c</kbd>, or running `kill` stops the epic. Ignore the hangup signal to keep a command-line run going after you log out:
 
 ```sh
-nohup hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout" &
+nohup hmz run -f github.com/humanfia/basic-flows/goal -a worker=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout" &
 ```
 
 Watch the running epic from the app's sidebar or `/epics`. See [The command line](command-line.md).

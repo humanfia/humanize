@@ -125,9 +125,8 @@ fn waits(what: &str, mut until: impl FnMut() -> bool) {
     }
 }
 
-/// A flow of another machine, which its host alone looks for: a start of any other is refused by
-/// the daemon, before its host is asked, where there is no such flow.
-const FETCHED: &str = "git+https://example.com/flows#a-flow";
+/// A flow named by an id, which its host alone fetches where it takes the start.
+const FETCHED: &str = "example.com/flows//a-flow";
 
 /// The next message of one subscription.
 fn message(client: &mut RpcClient, sub: &Value) -> Value {
@@ -708,7 +707,7 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
             ("idle", json!({"how": "done", "why": ""})),
         ] {
             over.store(state == "idle", Ordering::SeqCst);
-            let start = json!({"sub": sub, "flow": FETCHED});
+            let start = common::flows::tasked(&home.env, &sub, "return");
             refused(&client.call("epic.start", start), 409, &why);
             // It would start an agent there as well.
             let aside = json!({"sub": sub, "runs": "double/m:low"});
@@ -826,12 +825,16 @@ fn a_runner_of_another_major_version_keeps_its_place_until_it_has_gone() {
         refused(&client.call(method, params), 409, &of.refusal());
         assert!(began.elapsed() < Duration::from_secs(5), "{method} waited");
     }
-    // Nor is anything it may be reading changed under it.
-    let flow = json!({"flow": "@theirs/x"});
-    refused(
-        &client.call("flowverses.uninstall", flow.clone()),
-        409,
-        &old.refusal(),
+    // Nor is anything either may be reading changed under it: which of them is named is either's.
+    let driver = json!({"id": "x"});
+    let removed = client.call("envdrivers.remove", driver.clone());
+    assert_eq!(removed["error"]["code"], json!(409), "{removed}");
+    let named = removed["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        [old.refusal(), chat.refusal()]
+            .iter()
+            .any(|one| one == named),
+        "{removed}"
     );
     // It is of no host that this daemon holds, and in the way of no other place.
     assert_eq!(client.does("hosts.list", json!({}))["held"], json!([]));
@@ -846,9 +849,9 @@ fn a_runner_of_another_major_version_keeps_its_place_until_it_has_gone() {
     old.ends();
     let opened = client.does("hosts.open", at);
     assert_ne!(opened["pid"], json!(pid), "{opened}");
-    let done = client.call("flowverses.uninstall", flow);
-    assert_ne!(done["error"]["code"], json!(409), "{done}");
     chat.ends();
+    let done = client.call("envdrivers.remove", driver);
+    assert_ne!(done["error"]["code"], json!(409), "{done}");
 }
 
 /// REQ-DAEMON-025: a host that answers nothing is answered for, and is never said to have done

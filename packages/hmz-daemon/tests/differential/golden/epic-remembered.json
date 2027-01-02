@@ -7,40 +7,16 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
-   },
-   "session": "test"
-  },
-  {
-   "method": "flows.list",
-   "params": {
-    "workspace": "<root>/project"
-   },
-   "result": {
-    "flow": "",
-    "flows": [
-     {
-      "about": "Keeps what it did, and goes on from it.",
-      "name": "@local/works:carries",
-      "whose": "local"
-     },
-     {
-      "about": "Ends as it is told to.",
-      "name": "@local/works:works",
-      "whose": "local"
-     }
-    ],
-    "running": [],
-    "skipped": []
    },
    "session": "test"
   },
@@ -69,7 +45,7 @@
      "worker": "claude/claude-haiku-4-5"
     },
     "budget": {},
-    "flow": "@local/works:works",
+    "flow": "./works:works",
     "params": {
      "how": "waits"
     },
@@ -88,7 +64,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/works:works",
+    "flow": "./works:works",
     "params": {
      "how": "waits"
     },
@@ -115,7 +91,8 @@
        "id": 0,
        "name": "works",
        "parent": null,
-       "ref": "works:works",
+       "ref": "<root>/project/works:works",
+       "resumable": false,
        "since": "<float>",
        "total": null
       }
@@ -180,7 +157,7 @@
      "client": "c1",
      "envs": {},
      "epic": "<stamp 1>",
-     "flow": "@local/works:works",
+     "flow": "./works:works",
      "kind": "flow",
      "names": {
       "worker": "<agent 1>"
@@ -191,7 +168,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "works:works",
+     "ref": "<root>/project/works:works",
      "resume": "",
      "roles": [
       "worker"
@@ -226,7 +203,8 @@
       "id": 0,
       "name": "works",
       "parent": null,
-      "ref": "works:works",
+      "ref": "<root>/project/works:works",
+      "resumable": false,
       "seconds": "<float>",
       "total": null
      }
@@ -244,9 +222,9 @@
     "ended": null,
     "epic": "<stamp 1>",
     "epic_kind": "flow",
-    "flow": "@local/works:works",
+    "flow": "./works:works",
     "flows": [
-     "works:works"
+     "<root>/project/works:works"
     ],
     "pending": [],
     "run": 1,
@@ -296,7 +274,7 @@
      "epic": "<stamp 1>",
      "error": "",
      "fields": {},
-     "flow": "@local/works:works",
+     "flow": "./works:works",
      "how": "stopped",
      "kind": "flow",
      "run": 1,
@@ -305,7 +283,7 @@
     },
     "epic": "<stamp 1>",
     "epic_kind": "flow",
-    "flow": "@local/works:works",
+    "flow": "./works:works",
     "flows": [],
     "pending": [],
     "run": 1,
@@ -325,7 +303,7 @@
   },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project\"]\nflow = \"@local/works:works\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".params]\nhow = \"waits\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".budget]\ngraceful = true\nduration = \"PT10M\"\n"
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project\"]\nflow = \"./works:works\"\n\n[workspaces.\"<root>/project\".flows.\"./works:works\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"./works:works\".params]\nhow = \"waits\"\n\n[workspaces.\"<root>/project\".flows.\"./works:works\".budget]\ngraceful = true\nduration = \"PT10M\"\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/.held": {
    "mode": "0o600",
@@ -333,7 +311,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   }
  },
  "told": [
@@ -345,7 +323,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -367,7 +345,7 @@
      "by": "test",
      "client": "c1",
      "envs": {},
-     "flow": "@local/works:works",
+     "flow": "./works:works",
      "kind": "flow",
      "names": {
       "worker": "<agent 1>"
@@ -378,7 +356,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "works:works",
+     "ref": "<root>/project/works:works",
      "resume": "",
      "roles": [
       "worker"
@@ -502,7 +480,7 @@
      "client": "c1",
      "envs": {},
      "epic": "<stamp 1>",
-     "flow": "@local/works:works",
+     "flow": "./works:works",
      "kind": "flow",
      "names": {
       "worker": "<agent 1>"
@@ -513,7 +491,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "works:works",
+     "ref": "<root>/project/works:works",
      "resume": "",
      "roles": [
       "worker"

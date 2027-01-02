@@ -160,9 +160,8 @@ async fn req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing() {
 }
 
 /// What Humanize itself fetched, unpacked or installed is still read, though it
-/// keeps that, and so is a flow of the project where that is the user's home: whatever directory
-/// the session works in, and with its work mirrored. That flow alone, and not what else is kept
-/// there.
+/// keeps that: whatever directory the session works in, and with its work mirrored. That flow
+/// alone, and not what else is kept there.
 #[tokio::test]
 async fn a_skill_of_a_fetched_repository_is_read() {
     const NAME: &str = "a_skill_of_a_fetched_repository_is_read";
@@ -214,8 +213,7 @@ async fn a_skill_of_a_fetched_repository_is_read() {
         "run/hmz/skills/one/skills/note",
         "run/hmz/pinned/one/two/x/skills/note",
         "cache/hmz/archives/one/x/skills/note",
-        "data/hmz/flows/x/skills/note",
-        "~/.hmz/flows/x/skills/note",
+        "cache/hmz/flows/x/skills/note",
     ];
     for is_mirrored in [false, true] {
         for at in theirs {

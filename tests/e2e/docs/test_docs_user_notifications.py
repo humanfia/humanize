@@ -147,7 +147,7 @@ async def test_an_epic_ending_under_a_menu_is_told_by_a_card(world: World) -> No
     world.says(
         {"discount": {"text": "Added a discount code to checkout.", "after": 30}}
     )
-    world.epic("goal", _TASK, until=None)
+    world.epic("github.com/humanfia/basic-flows/goal", _TASK, until=None)
     async with _tui(_SIZE) as (app, pilot):
         await shows(pilot, "is working")
         await pilot.press(*"/settings", "enter")

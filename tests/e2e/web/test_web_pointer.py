@@ -380,7 +380,7 @@ def test_a_long_press_on_text_keeps_the_browsers_own_menu(
 ) -> None:
     """A finger held on what is read leaves the browser to select and offer its menu."""
     with served() as site, opened(site, engine=engine, touch=True) as page:
-        go(page, "/new?flow=chat")
+        go(page, "/new")
         composer = page.locator("[data-hmz=composer-text]")
         _long_press(page, composer)
         expect(page.locator(".popover.context")).to_have_count(0)
@@ -504,7 +504,7 @@ def test_a_menu_opened_by_the_keyboard_stands_by_its_thing_focused(
 def test_a_long_pressed_menu_fits_a_320_pixel_phone(project: Path, engine: str) -> None:
     """A menu opened by a held finger is drawn whole within a 320-pixel window."""
     with served() as site, opened(site, engine=engine, touch=True) as page:
-        go(page, "/new?flow=chat")
+        go(page, "/new")
         page.set_viewport_size({"width": 320, "height": 568})
         page.locator(".bar-side").click()
         expect(page.locator(".app")).to_have_class(re.compile(r"\bside-open\b"))
@@ -546,7 +546,7 @@ def test_the_page_keeps_the_browsers_menu_to_what_is_there_to_read_or_write(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        go(page, "/new?flow=chat")
+        go(page, "/new")
         expect(page.locator("[data-hmz=composer-text]")).to_be_visible()
         assert _prevented(page, "[data-hmz=sidebar] .brand")
         assert _prevented(page, "[data-hmz=bar] h1")
@@ -560,7 +560,7 @@ def test_the_page_keeps_the_browsers_menu_to_what_is_there_to_read_or_write(
 
 def test_a_folder_is_browsed_for_a_step_at_a_time(project: Path, engine: str) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        go(page, "/new?flow=chat")
+        go(page, "/new")
         page.locator("[data-hmz=start] [data-hmz=folder]").click()
         page.get_by_role("menuitem", name="Open folder…").click()
         page.get_by_role("button", name="Browse for Folder").click()
@@ -763,7 +763,7 @@ def test_every_popup_opens_whole_within_the_window(project: Path, engine: str) -
         page.keyboard.press("Escape")
 
         # A path browsed for from the folder a new epic opens, in a window too short for it.
-        go(page, "/new?flow=chat")
+        go(page, "/new")
         page.locator("[data-hmz=start] [data-hmz=folder]").click()
         _whole(page, page.get_by_role("menu", name="Folder"))
         page.get_by_role("menuitem", name="Open folder…").click()

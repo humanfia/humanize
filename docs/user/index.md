@@ -32,7 +32,7 @@ Humanize is infrastructure: it schedules the nous a flow asks for, gives each ag
 
 ## Run flows
 
-- [Find and install flows](flows.md): add a flowverse to install, update and remove flows.
+- [Find and name flows](flows.md): name a flow by its path or its id, and look through the catalogue.
 - [Start an epic](epics.md): assign a task, agents, environments and a budget to a flow.
 - [Budgets](budgets.md): cap a run by time, cost or output tokens.
 - [Watch a run](watch-a-run.md): track agents, turns and cost while a flow runs.

@@ -1,8 +1,8 @@
 """Shared fixtures and teardown hooks for integration tests (package-local and cross-package).
 
 The stand-in loops live in `tests/support/flows/` beside this file, written by this repository
-in the shape of the ones `official` lists, and `loops` puts them where an install out of it
-would, so `-f goal` names one in a test as it does on a machine that installed it.
+in the shape of the published ones, and `loops` copies them into the test's home, where a test
+names one by its path, as `-f "$XDG_DATA_HOME/loops/goal"`: :func:`loop`.
 
 Every `coganchor controller` and shared anchor an integration test leaves behind is ended with
 it, and every env driver it made let go of. An integration test that failed, as it was set up or
@@ -43,10 +43,14 @@ def _is_integration_test(path: Path) -> bool:
     )
 
 
-def official() -> Path:
-    """Where the flows installed out of the official flowverse are kept, in this home."""
-    data = Path(os.environ["XDG_DATA_HOME"]) / "hmz"
-    return data / "flowverses" / "official" / "installed"
+def loops_at() -> Path:
+    """Where `loops` copies the stand-in loops, in this test's home."""
+    return Path(os.environ["XDG_DATA_HOME"]) / "loops"
+
+
+def loop(name: str) -> str:
+    """The path that names one stand-in loop `loops` copied, as `-f` takes it."""
+    return str(loops_at() / name)
 
 
 def place_loop(name: str, at: Path) -> None:
@@ -85,9 +89,14 @@ def bubblewrap() -> None:
 
 
 @pytest.fixture
-def loops(_humanize_home: None) -> None:
-    """Puts the stand-in loops where the flows installed out of `official` are kept."""
-    place_loops(official())
+def loops(_humanize_home: None) -> Path:
+    """Copies the stand-in loops into the test's home, and answers the directory they are in.
+
+    Each is a flow named by its path there (:func:`loop`), whose one entry point is `main`.
+    """
+    at = loops_at()
+    place_loops(at)
+    return at
 
 
 #: What a daemon, a host's runner and a controller write down when they cannot go on.

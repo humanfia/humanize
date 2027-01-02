@@ -12,14 +12,14 @@ Run flows and chats from scripts, cron, and CI with two non-interactive commands
 ## Run a flow
 
 ```sh
-hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 Pass the flow, a budget, and the task. The task is a single argument; place it after `--` if it starts with a dash. Put options in any order, before or after the task. Repeat `-a`, `-e`, and `-p`, or pass comma-separated values.
 
 | Option | What it sets | More |
 | --- | --- | --- |
-| `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz run` never installs a flow. | [Find and install flows](flows.md) |
+| `-f FLOW` | The flow: a path starting with `./`, `../`, `/` or `~/` (`./flows/FLOW`), or an id (`github.com/humanfia/basic-flows/goal`, `github.com/OWNER/REPO@v1.0.0`). Add `:KEY` for an entry point other than `main`. A short name is refused. `hmz run` installs nothing. | [Find and name flows](flows.md) |
 | `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]` | What each agent role runs. `ROLE=NAME` assigns a virtual nous. | [Start an epic](epics.md) |
 | `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run, unless it is a `LocalEnv` role: that one works where the flow does, in the current directory, until `-e` names it. | [Environments](environments.md) |
 | `-p KEY=VALUE` | A flow param. | [Start an epic](epics.md) |
@@ -87,7 +87,7 @@ Redirect stdout and stderr to separate the answer from the logs in both commands
 **stdout** receives each turn's answer, any flow output, and each line a coding agent's CLI writes to its own standard error, such as a warning. Credentials in such a line read `[redacted]`. **stderr** receives progress: active agents, tool calls, notices, errors, and each turn's tokens and time.
 
 ```sh
-hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout" > answer.txt 2> run.log
+hmz run -f github.com/humanfia/basic-flows/goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout" > answer.txt 2> run.log
 ```
 
 ![A terminal: the run's stdout goes to answer.txt and its stderr to run.log; the exit status is 0 and answer.txt holds only the agent's answer](/shots/user-command-line-streams.svg)
@@ -99,7 +99,7 @@ When both streams go to the same terminal, Humanize prints the answer once, inli
 Pass `--json` to `hmz run` to stream one JSON object per event to stdout. Flow output and what a coding agent's CLI writes to its standard error go to stderr instead.
 
 ```sh
-hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 --json "Add a discount code to checkout" > events.ndjson
+hmz run -f github.com/humanfia/basic-flows/goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 --json "Add a discount code to checkout" > events.ndjson
 jq -c '{kind, cli, text}' events.ndjson
 ```
 
@@ -222,7 +222,7 @@ To try it in the current shell only, run `eval "$(hmz help completions bash)"` i
 
 ## Clean-slate CLI commands
 
-Bare `hmz` prints a short help. Top-level commands include `hmz version`, `hmz doctor`, `hmz update`, `hmz tui`, `hmz run`, `hmz chat` (including `hmz chat aside`), `hmz workspace`, `hmz env`, `hmz notice`, `hmz ai`, `hmz flow` (including `hmz flow source`), `hmz driver`, `hmz skill`, `hmz backup`, `hmz config`, `hmz machine`, `hmz account`, `hmz agent`, `hmz secret`, and `hmz remote`. Commands of 0.5 that are not among them have [other names now](install.md#from-the-command-line). Run `hmz skill add` and regenerate shell completions after `hmz update` so your agents and shell learn the current command tree.
+Bare `hmz` prints a short help. Top-level commands include `hmz version`, `hmz doctor`, `hmz update`, `hmz tui`, `hmz run`, `hmz chat` (including `hmz chat aside`), `hmz workspace`, `hmz env`, `hmz notice`, `hmz ai`, `hmz flow`, `hmz driver`, `hmz skill`, `hmz backup`, `hmz config`, `hmz machine`, `hmz account`, `hmz agent`, `hmz secret`, and `hmz remote`. Commands of 0.5 that are not among them have [other names now](install.md#from-the-command-line). Run `hmz skill add` and regenerate shell completions after `hmz update` so your agents and shell learn the current command tree.
 
 ## Good to know
 

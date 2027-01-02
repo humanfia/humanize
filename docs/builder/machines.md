@@ -15,7 +15,7 @@ Add resource mixins to an environment role and set their class attributes. The p
 
 ::: code-group
 
-```python [.hmz/flows/train/__init__.py]
+```python [flows/train/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -61,13 +61,12 @@ async def train(
         return await coder.run(task, session=session)
 ```
 
-```toml [.hmz/flows/train/hmz.toml]
+```toml [flows/train/hmz.toml]
 format = "0"
 type = "flow"
-id = "train"
 name = "Train"
 
-[entries.train]
+[entries.main]
 function = "__init__:train"
 ```
 
@@ -117,7 +116,7 @@ Take the next turn of the same session inside `with` another environment. A sess
 
 ::: code-group
 
-```python [.hmz/flows/plan_then_build/__init__.py]
+```python [flows/plan_then_build/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -159,13 +158,12 @@ async def plan_then_build(
         return await coder.run("Now build it here.", session=session)
 ```
 
-```toml [.hmz/flows/plan_then_build/hmz.toml]
+```toml [flows/plan_then_build/hmz.toml]
 format = "0"
 type = "flow"
-id = "plan_then_build"
 name = "Plan then build"
 
-[entries.plan_then_build]
+[entries.main]
 function = "__init__:plan_then_build"
 ```
 
@@ -184,7 +182,7 @@ Run the flow and open its epic. You see two sessions under the single agent, and
 Run the flow with `hmz run` to see the move printed as a second conversation:
 
 ```sh
-hmz run -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f ./flows/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
 ![The command's output: the agent reads a file and gives its plan, then the line "conversation 2 of 2", an edit, a test run and the final answer](/shots/builder-machines-exec.svg)

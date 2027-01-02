@@ -18,7 +18,7 @@ Write a flow that sends one task to three agent sessions at once. Each session w
 
 ## 1. Declare what the flow needs
 
-Create `.hmz/flows/best_of/__init__.py` in your project and declare its roles and settings:
+Create `flows/best_of/__init__.py` in your project and declare its roles and settings:
 
 ```python
 import asyncio
@@ -231,7 +231,7 @@ def test_the_smallest_passing_attempt_is_kept() -> None:
 
 ```toml
 [tool.pytest.ini_options]
-pythonpath = [".hmz/flows"]
+pythonpath = ["flows"]
 ```
 
 Run the test from your project folder, in a Python environment with `hmz` and `pytest` installed:
@@ -247,7 +247,7 @@ python3 -m pytest -q tests/test_best_of.py
 Commit your work, then run the flow. `budget.duration` limits the whole run, while `minutes` limits each turn:
 
 ```sh
-hmz run -f @local/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f ./flows/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
 Three turns start at once. When they finish, the flow prints the result of each attempt and which one it kept.
@@ -278,10 +278,10 @@ Open Humanize Desktop while the flow runs and select the epic under your project
 
 ![The epic in Humanize Desktop: one agent with three sessions working, and a worktree listed for each](/shots/tutorials-parallel-worktrees-app.svg)
 
-To run and watch the flow in the terminal interface instead, open `hmz tui` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](first-task-terminal.md)). Then start the task:
+To run and watch the flow in the terminal interface instead, open `hmz tui` and run `/flow ./flows/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](first-task-terminal.md)). Then start the task:
 
 ```text
-/flow @local/best_of Add a discount code to checkout
+/flow ./flows/best_of Add a discount code to checkout
 ```
 
 Press <kbd>←</kbd> on the empty prompt to open the monitor, press <kbd>space</kbd> on the agent to list its sessions and worktrees, and press <kbd>enter</kbd> on a session to read its transcript.

@@ -369,7 +369,7 @@ def test_a_run_whose_controller_is_not_reached_ends_with_3(
 ) -> None:
     """For hmz-run(1)."""
     monkeypatch.setattr("hmz.sdk._internal.reach.daemon.found", lambda: None)
-    said = runs("run", "-f", "x", "-p", "budget.cost=1", "do")
+    said = runs("run", "-f", "./x", "-p", "budget.cost=1", "do")
     assert (said.status, said.out) == (3, ""), said
     assert "cannot be reached: " in said.err, said
 

@@ -176,9 +176,22 @@ def _week(world: World) -> str:
         }
     )
     then = [
-        (world.epic("ralph_loop", _TASK, budget={"output_tokens": 700}), 5),
+        (
+            world.epic(
+                "github.com/humanfia/basic-flows/ralph_loop",
+                _TASK,
+                budget={"output_tokens": 700},
+            ),
+            5,
+        ),
         (world.chat("What does an empty cart come to?"), 4),
-        (world.epic("goal", "Show prices with a currency symbol"), 3),
+        (
+            world.epic(
+                "github.com/humanfia/basic-flows/goal",
+                "Show prices with a currency symbol",
+            ),
+            3,
+        ),
         (
             world.epic(
                 "ralph_loop",
@@ -187,12 +200,25 @@ def _week(world: World) -> str:
             ),
             2,
         ),
-        (world.epic("rlar", "Refuse a discount code past its date"), 1),
-        (world.epic("goal", "Keep prices in whole cents"), 1),
+        (
+            world.epic(
+                "github.com/humanfia/basic-flows/rlar",
+                "Refuse a discount code past its date",
+            ),
+            1,
+        ),
+        (
+            world.epic(
+                "github.com/humanfia/basic-flows/goal", "Keep prices in whole cents"
+            ),
+            1,
+        ),
     ]
     for name, days in then:
         _earlier(world, name, days)
-    world.epic("rlar", "Take a discount code whatever its case")
+    world.epic(
+        "github.com/humanfia/basic-flows/rlar", "Take a discount code whatever its case"
+    )
     return world.chat("How does checkout work?", "Where would a discount code go?")
 
 
@@ -290,7 +316,11 @@ def test_the_spending_of_an_epic_going_with_a_model_nobody_prices(
             "discount": {"text": _ROUNDS[0], "after": 1.0},
         }
     )
-    name = _going(world, "rlar", {"actor": _OPUS, "reviewer": AGENT})
+    name = _going(
+        world,
+        "github.com/humanfia/basic-flows/rlar",
+        {"actor": _OPUS, "reviewer": AGENT},
+    )
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
@@ -351,7 +381,9 @@ async def test_the_tally_of_an_epic_and_the_usage_page_in_the_terminal(
             None,
             {"duration": "PT30M"},
         )
-        await pilot.press(*f"/flow rlar {_TASK}", "enter")
+        await pilot.press(
+            *f"/flow github.com/humanfia/basic-flows/rlar {_TASK}", "enter"
+        )
         await shows(pilot, "ctrl+c twice to stop")
         await until(pilot, lambda: "out/s" in screen(app), "a rate over the editor")
         await _settled(pilot, 8.0)

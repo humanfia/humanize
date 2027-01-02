@@ -39,7 +39,7 @@ result = hmz.run(
 
 _EXEC = """
 hmz.exec(
-    ["-f", "goal", "-a", "worker=claude/claude-haiku-4-5",
+    ["-f", "github.com/humanfia/basic-flows/goal", "-a", "worker=claude/claude-haiku-4-5",
      "-p", "budget.output_tokens=20000", "Add a coupon code to checkout"]
 )
 """
@@ -81,7 +81,7 @@ class Reviewer:
 
 
 run = Hmz().run(
-    "@local/sign_off",
+    "./flows/sign_off",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -97,7 +97,7 @@ from hmz.sdk import Hmz
 hmz = Hmz()
 for offer in hmz.flows.all():
     print(f"{offer.name:16} {offer.about}")
-print([role.name for role in hmz.flows.declared("goal").agents])
+print([role.name for role in hmz.flows.declared("github.com/humanfia/basic-flows/goal").agents])
 
 key = hmz.accounts.way("claude", "key")
 hmz.accounts.make("claude", "work", key, {"ANTHROPIC_API_KEY": "not-a-real-key"})
@@ -132,7 +132,7 @@ _PROJECT = """
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "@local/tidy", "Add a coupon code to checkout",
+    "./flows/tidy", "Add a coupon code to checkout",
     agents={"worker": "claude/claude-haiku-4-5"}, budget={"output_tokens": 20000},
 )
 print(run.run())
@@ -221,8 +221,8 @@ def test_a_script_runs_a_flow_follows_it_and_the_app_shows_the_epic(
 
 def test_a_script_reads_epics_back(world: World) -> None:
     world.says({"coupon": _WORK, "receipt": "Receipts are emailed after payment now."})
-    world.epic("rlar", "Email a receipt after payment")
-    world.epic("goal", _TASK)
+    world.epic("github.com/humanfia/basic-flows/rlar", "Email a receipt after payment")
+    world.epic("github.com/humanfia/basic-flows/goal", _TASK)
     (world.workspace / "read.py").write_text(_READ)
     shots.cli(["python", "read.py"], "builder-sdk-read")
 
@@ -236,6 +236,6 @@ def test_the_scripts_no_picture_is_taken_of_work(world: World) -> None:
     said = _ran(world, "setup.py", _SETUP)
     for printed in ("['worker']", "['work']", "['careful']"):
         assert printed in said, said
-    write_flow(world.workspace / ".hmz" / "flows" / "tidy", _TIDY)
+    write_flow(world.workspace / "flows" / "tidy", _TIDY)
     said = _ran(world, "project.py", _PROJECT)
     assert said.strip() == _WORK["text"], said

@@ -1,4 +1,4 @@
-"""`flows.*`: what flows a workspace has, what one declares, and what one is set up with."""
+"""`flows.*`: what a flow declares, and what one is set up with."""
 
 from __future__ import annotations
 
@@ -59,29 +59,19 @@ def package(at: Path, name: str, **entries: str) -> Path:
 
 
 def shelved(on: Side) -> Path:
-    """Flows in a workspace and the user's own, some of which cannot be offered."""
-    own, mine = on.project / ".hmz/flows", on.data / "hmz/flows"
+    """Flows in a directory of a workspace, some of which are none."""
+    own = on.project / "flows"
     package(own / "goal", "goal", main="")
     package(own / "many", "many", plan="plans", do="does")
     package(own / "many/inner", "inner", main="")
-    package(own / "_hidden", "hidden", main="")
-    package(own / "zz/again", "goal", main="")
-    package(mine / "deep/er/goal", "goal", main="the user's")
     writes(own / "bad/hmz.toml", 'format = "0"\ntype = "flow"\nid = "Bad"\n')
+    writes(
+        own / "ref/hmz.toml",
+        'format = "0"\ntype = "ref"\n\n[ref]\nof = "flow"\nid = "git.example/x/y"\n',
+    )
     writes(own / "none/notes.txt", "no flow\n")
+    writes(on.project / "packed.tar.gz", "")
     return own
-
-
-@case()
-def listed(on: Side) -> None:
-    shelved(on)
-    on.settings(f'[workspaces."{on.project}"]\nflow = "@local/many:do"\n')
-    client = on.start()
-    client.call("flows.list", workspace=str(on.project))
-    client.call("flows.list")
-    client.call("flows.list", workspace=str(on.root / "gone"))
-    client.call("flows.list", workspace="not/absolute")
-    client.call("flows.list", workspace=str(on.project), own=True)
 
 
 @case()
@@ -89,54 +79,49 @@ def refusals(on: Side) -> None:
     shelved(on)
     client = on.start()
     names = [
-        "@local/none",
-        "@local/many",
-        "@local/many:none",
+        "./flows/none",
+        "./flows/gone",
+        "./flows/many:none",
+        "./flows/bad",
+        "./flows/ref",
+        "./packed.tar.gz",
+        "/none/here",
+        ":main",
+    ]
+    # What an hmz before this one named a flow by.
+    names += [
+        "@local/goal",
+        "@user/none",
         "@nobody/x",
         "x:y:z",
-    ]
-    names += [
-        "@user/none",
-        "./none",
-        "/none/here",
         "git+ftp://h/r",
         "local/goal",
         "many",
     ]
     for name in names:
-        client.call("flows.get", workspace=str(on.project), name=name)
+        client.call("flows.get", workspace=str(on.project), flow=name)
         client.call("flows.params", workspace=str(on.project), flow=name, params={})
-    client.call("flows.setup", workspace=str(on.root / "gone"), flow="@local/goal")
+    client.call("flows.get", workspace=str(on.project))
+    client.call("flows.setup", workspace=str(on.root / "gone"), flow="./flows/goal")
     client.call("flows.setup")
     client.call("flows.check", workspace=str(on.root / "gone"), flow="x", task="t")
     client.call("flows.check", workspace="not/absolute", flow="x", task="t")
 
 
 @case()
-def forked(on: Side) -> None:
-    own = shelved(on)
-    (own / "goal/run.sh").write_text("#!/bin/sh\n")
-    (own / "goal/run.sh").chmod(0o755)
-    (own / "goal/linked").symlink_to("run.sh")
+def unloaded(on: Side) -> None:
+    """What a flow's hmz.toml says of it, with nothing of it run."""
+    shelved(on)
     client = on.start()
-    for name in ("@local/goal", "@local/many", "many", "@user/goal", "@local/none", ""):
-        client.call("flows.fork", workspace=str(on.project), flow=name)
-    client.call("flows.fork", workspace=str(on.project), flow=str(own / "many"))
-    client.call("flows.fork", workspace=str(on.root / "gone"), flow="@local/many")
-    client.call("flows.list", workspace=str(on.project))
-
-
-@case()
-def forked_link_out(on: Side) -> None:
-    """One whose links lead out of it is refused, and is copied once they stay within."""
-    writes(on.root / "beside.txt", "beside it\n")
-    mine = package(on.data / "hmz/flows/links", "links", main="")
-    (mine / "linked").symlink_to(on.root / "beside.txt")
-    client = on.start()
-    client.call("flows.fork", workspace=str(on.project), flow="links")
-    (mine / "linked").unlink()
-    (mine / "linked").symlink_to("hmz.toml")
-    client.call("flows.fork", workspace=str(on.project), flow="links")
+    there = {"workspace": str(on.project)}
+    for name in (
+        "./flows/goal",
+        "./flows/many:do",
+        "./flows/many:plan",
+        "flows/many/inner",
+    ):
+        client.call("flows.get", **there, flow=name)
+    client.call("flows.get", flow=str(on.project / "flows/goal"))
 
 
 @case(drives=True)
@@ -178,9 +163,7 @@ def parsed(on: Side) -> None:
 
 
 def loadable(on: Side) -> None:
-    writes(
-        package(on.project / ".hmz/flows/one", "one", main="") / "__init__.py", LOADED
-    )
+    writes(package(on.project / "flows/one", "one", main="") / "__init__.py", LOADED)
 
 
 @case(drives=True)
@@ -188,12 +171,12 @@ def loaded(on: Side) -> None:
     loadable(on)
     client = on.start()
     there = {"workspace": str(on.project)}
-    package(on.project / ".hmz/flows/hollow", "hollow", main="")
-    client.call("flows.get", **there, name="@local/one")
-    client.call("flows.get", **there, name="@local/hollow")
-    client.call("flows.params", **there, flow="@local/one", params={"rounds": 2})
-    client.call("flows.params", **there, flow="@local/one", params={"rounds": 0})
-    client.call("flows.setup", **there, flow="@local/one")
+    package(on.project / "flows/hollow", "hollow", main="")
+    client.call("flows.get", **there, flow="./flows/one", load=True)
+    client.call("flows.get", **there, flow="./flows/hollow", load=True)
+    client.call("flows.params", **there, flow="./flows/one", params={"rounds": 2})
+    client.call("flows.params", **there, flow="./flows/one", params={"rounds": 0})
+    client.call("flows.setup", **there, flow="./flows/one")
 
 
 @case(drives=True)
@@ -215,7 +198,7 @@ def checked(on: Side) -> None:
         {"agents": {"nobody": "dsh/deepseek-v4-pro"}, **budget},
         {"agents": {"worker": "dsh@work/deepseek-v4-pro"}, **budget},
     ):
-        client.call("flows.check", **there, flow="@local/one", **more)
+        client.call("flows.check", **there, flow="./flows/one", **more)
 
 
 @case(drives=True)
@@ -223,31 +206,6 @@ def backends(on: Side) -> None:
     client = on.start()
     client.call("flows.backends")
     client.call("flows.backends", workspace=str(on.project))
-
-
-@case()
-def not_installed(on: Side) -> None:
-    """A flow a flowverse offers and nobody installed, or that is named without its place."""
-    own = shelved(on)
-    catalog = on.root / "catalog"
-    package(catalog / "flows/sized", "sized", main="of the team")
-    writes(
-        catalog / "hmz.toml",
-        'format = "0"\ntype = "flowverse"\nname = "Team"\nflows = "flows"\n',
-    )
-    writes(
-        own / "team/hmz.toml",
-        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{catalog}"\n',
-    )
-    package(own / "sized", "sized", main="here")
-    package(on.data / "hmz/flowverses/theirs/installed/review", "review", main="")
-    client = on.start()
-    there = {"workspace": str(on.project)}
-    for name in ("sized", "many", "theirs/review", "@team/sized", "@team/no"):
-        client.call("flows.get", **there, name=name)
-        client.call("flows.setup", **there, flow=name)
-        client.call("flows.fork", **there, flow=name)
-    client.call("flows.list", **there)
 
 
 @case(drives=True)
@@ -272,7 +230,7 @@ def set_up(on: Side) -> None:
     """Everything a workspace can run a flow with, written, read back and refused."""
     loadable(on)
     client = on.start()
-    there = {"workspace": str(on.project), "flow": "@local/one"}
+    there = {"workspace": str(on.project), "flow": "./flows/one"}
     good = {"agents": {"worker": "dsh/deepseek-v4-pro:max"}, "budget": {"duration": 60}}
     for more in (
         good,
@@ -295,7 +253,9 @@ def set_up(on: Side) -> None:
         {},
     ):  # fmt: skip
         client.call("flows.setup", **there, **more)
-        client.call("flows.get", workspace=str(on.project), name="@local/one")
+        client.call(
+            "flows.get", workspace=str(on.project), flow="./flows/one", load=True
+        )
     client.call("settings.get")
     client.call("workspaces.list")
 
@@ -307,7 +267,7 @@ def checked_whole(on: Side) -> None:
     on.settings('[machines.ssh.lab]\nhost = "lab.example"\n')
     client = on.start()
     good = {
-        "workspace": str(on.project), "flow": "@local/one",
+        "workspace": str(on.project), "flow": "./flows/one",
         "agents": {"worker": "dsh/deepseek-v4-pro:max"}, "budget": {"duration": 60},
     }  # fmt: skip
     for more in (
@@ -321,8 +281,8 @@ def checked_whole(on: Side) -> None:
         {"backup": ["nowhere"]},
         {"budget": {"cost": 1}},
         {"budget": {"output_tokens": 0}},
-        {"flow": "@local/one:none"},
-        {"flow": str(on.project / ".hmz/flows/one")},
+        {"flow": "./flows/one:none"},
+        {"flow": str(on.project / "flows/one")},
         # Last, as two of these are checked to the end, and each such names an agent.
         {"envs": {"repo": "local/usr"}, "flow_env": "local/usr"},
         {"envs": {"repo": "local"}, "flow_env": None},

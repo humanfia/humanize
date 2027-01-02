@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -37,7 +37,7 @@
   {
    "error": {
     "code": 409,
-    "message": "ghost: no flow is called 'ghost' -- the official flowverse has not been fetched yet -- fetch it from /flow"
+    "message": "\"ghost\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue"
    },
    "method": "epic.start",
    "params": {
@@ -152,7 +152,7 @@
   {
    "error": {
     "code": 409,
-    "message": "works:works: 1 validation error for Params\nhow\n  Input should be a valid string"
+    "message": "<root>/project/works:works: 1 validation error for Params\nhow\n  Input should be a valid string"
    },
    "method": "epic.start",
    "params": {
@@ -311,7 +311,7 @@
   {
    "error": {
     "code": 409,
-    "message": "./works:ghost: works has no entry point 'ghost'; it has carries, works"
+    "message": "./works:ghost: it has no entry ghost; its hmz.toml has carries, works"
    },
    "method": "epic.start",
    "params": {
@@ -344,7 +344,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"

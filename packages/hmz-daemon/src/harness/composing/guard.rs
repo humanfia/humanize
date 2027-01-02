@@ -26,6 +26,8 @@ struct Kept {
     named: [PathBuf; 2],
     /// It, and each directory it is in.
     entries: Vec<Entry>,
+    /// It alone, where it was there as the guard was made.
+    itself: Option<Entry>,
 }
 
 fn entries(path: &Path) -> impl Iterator<Item = Entry> {
@@ -149,6 +151,7 @@ impl Guard {
             let to = real(one);
             Kept {
                 entries: entries(&to).collect(),
+                itself: entry(&to),
                 named: [normal(one), to],
             }
         });
@@ -205,10 +208,13 @@ impl Guard {
                 let overlaps = |one: &Path| one.starts_with(kept) || kept.starts_with(one);
                 overlaps(&leads) || overlaps(&normal(path))
             });
+            // As it was, and as it is now: one made since is no directory it was made in.
             let is_in = || {
-                let first = kept.entries.first();
-                let there = first.filter(|_| entry(&kept.named[1]).is_some());
-                there.is_some_and(|kept| entries(&leads).any(|one| one == *kept))
+                let Some(now) = entry(&kept.named[1]) else {
+                    return false;
+                };
+                let mut those = [kept.itself, Some(now)].into_iter().flatten();
+                those.any(|kept| entries(&leads).any(|one| one == kept))
             };
             is_named || itself.is_some_and(|one| kept.entries.contains(&one)) || is_in()
         };
@@ -282,6 +288,23 @@ mod tests {
         }
         assert!(!refused(&accounts.join("work/home/auth.json")));
         assert!(!refused(&root.join("free")));
+    }
+
+    /// REQ-HRNDRV-052: a directory of Humanize's that is made after the guard was keeps out what
+    /// is in it, and nothing of the directory it was made in.
+    #[test]
+    fn a_directory_made_since_keeps_out_itself_alone() {
+        let at = tempfile::tempdir().unwrap();
+        let root = at.path().canonicalize().unwrap();
+        let places = Places::under(&root);
+        let chat = places.data.join("chats/one/sessions");
+        std::fs::create_dir_all(chat.join("projects")).unwrap();
+        assert!(!places.cache.exists());
+        let guard = Guard::new(&places, vec![chat.clone()]);
+        std::fs::create_dir_all(places.cache.join("flows")).unwrap();
+        let refused = |path: &Path| guard.refuses("sessions", path, &[]).is_err();
+        assert!(!refused(&chat.join("projects")));
+        assert!(refused(&places.cache.join("flows")));
     }
 
     /// REQ-HRNDRV-052: a fence is told of each store there is by its name, and of

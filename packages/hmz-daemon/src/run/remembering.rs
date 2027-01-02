@@ -10,11 +10,10 @@ use super::drivers::Drivers;
 use super::setting::missing;
 use super::specs::is_virtual;
 use crate::api::workspace::resolved;
-use crate::catalog::names::plain;
 use crate::harness::spec::{AUTO, parted};
 use crate::places::Places;
 use crate::rpc::RpcError;
-use crate::seam::flow::NamedBy;
+use crate::seam::flow::Machine;
 use crate::seam::money::lasting;
 use crate::seam::reach::Nous;
 use crate::store::settings::{read_settings_json, restored, update_settings};
@@ -96,10 +95,8 @@ pub async fn remembers(
 ) -> Result<Setup, RpcError> {
     let bad = |why: String| Err(RpcError::bad_request(why));
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
-    let offered = grounds.flows.offered(workspace).await;
-    if !offered.iter().any(|one| one.0 == flow) {
-        let why = format!("{} is not a flow on offer here.", plain(flow));
-        return Err(RpcError::not_found(why));
+    if let Err(why) = crate::flow_names::finding::read(flow) {
+        return Err(RpcError::bad_request(why.message));
     }
     let none = Map::new();
     let given = match said.get("agents") {
@@ -110,7 +107,11 @@ pub async fn remembers(
     let unset = |why: String| RpcError::not_found(format!("{flow} cannot be set up: {why}"));
     let spec = match declared {
         Some(spec) => Ok(spec),
-        None => match grounds.flows.find(workspace, flow, NamedBy::User).await {
+        None => match grounds
+            .flows
+            .find(workspace, flow, &Machine::Here, None)
+            .await
+        {
             Ok(found) => grounds.declares.describe(&found).await,
             Err(why) => Err(why),
         },

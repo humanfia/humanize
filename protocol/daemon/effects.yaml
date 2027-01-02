@@ -14,11 +14,12 @@
 # {settings:<key>}: a key of settings.toml
 # {env:path}, {env:argv}: a file named whole to a `local` env, and a command run in one
 # {env:promisor}: the server a partial clone names, for what it left out
-# {flow:dir}, {flow:repository}: the directory of a flow, and the repository it comes from
+# {flow:dir}: the directory of a flow
+# {flow:path}: a flow named by its path, on the machine of its flow_env
 # {flow:dependency}: what an entry of a flow's `dependencies` names by a URL
 # {flow:id}: the host and repository of a flow named by an id
-# {flowverse:url}: the url of a flowverse's hmz.toml, or of a ref to a flowverse
-# {ref:url}: the url of a ref (`type = "ref"`) to a flow, an env driver or a harness driver
+# {catalog:id}: the host and repository of a catalogue named by an id
+# {ref:url}: the url of a ref (`type = "ref"`) to an env driver or a harness driver
 # {env-driver:source}, {harness-driver:source}: what `envdrivers.install`, `harnessdrivers.install` name
 # {role:skill}: the repository of a skill that a role of a flow names, by a URL or a path
 # {harness:home}, {harness:home-var}: a harness's real home, and the variable that moves it
@@ -81,8 +82,8 @@ filesystem:
     - "{workspace}/**"
     - "{flow:dir}/**"
     - "{env:path}"  # out of the workspace too, links followed: named by a flow, or by a person in its panels
-    - "{flowverse:url}/**"  # a directory or an archive, by its path
-    - "{ref:url}/**"  # the same
+    - "{flow:path}/**"  # and the skills of any flow, on the machine of its flow_env
+    - "{ref:url}/**"  # a directory or an archive, by its path
     - "{import:archive}"
     # Humanize's own programs and drivers:
     - bin/*/coganchor
@@ -128,13 +129,13 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     # Humanize's own directories:
-    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_DATA_HOME}/hmz/**  # but flows/ and flowverses/, which earlier releases wrote
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     # In a `local` env, by a flow, or by a person in its panels:
-    - "{workspace}/**"  # and <workspace>/.hmz/flows/, as a flow is written there
+    - "{workspace}/**"
     - "{env:path}"
     - "{env:path:parent}/.*.hmz-tmp"  # that file, until it is whole
     - "{env:path}.part.gone.*/**"  # a directory a person removes
@@ -188,7 +189,7 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     # Humanize's own directories:
-    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_DATA_HOME}/hmz/**  # but flows/ and flowverses/, which earlier releases wrote
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # what was half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**
     - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # on the machine of the worker
@@ -214,23 +215,17 @@ network:
     - https://{settings:prices}
     # Crash and halt reports, once the user says yes:
     - https://o4511914126344192.ingest.us.sentry.io:443
-    # The official flowverse, flows and the skills of roles, by git:
+    # The public catalogue, and the skills of roles, by git:
     - git+https://github.com:443/humanfia/flowverse
     - git+https://github.com:443/humanfia/humanize  # its own drivers, at the tag of its release, handed no token and no askpass program
     - https://codeload.github.com:443/humanfia/humanize/tar.gz/refs/tags/*  # the same, where git cannot
-    - https://github.com:443/{owner}/{repo}
     - "https://{role:skill}"
     - "ssh://{role:skill}"
-    # Flowverses, flows and drivers: a repository, by git, or an https:// archive, through no proxy;
-    # flowverses also unasked, as the daemon starts:
-    - "git+https://{flowverse:url}"
-    - "git+ssh://{flowverse:url}"
-    - "https://{flowverse:url}"
+    # Catalogues, flows and drivers: a repository, by git, or an https:// archive, through no proxy:
+    - "git+https://{catalog:id}"
     - "git+https://{ref:url}"
     - "git+ssh://{ref:url}"
     - "https://{ref:url}"
-    - "git+https://{flow:repository}"
-    - "git+ssh://{flow:repository}"
     - "git+https://{flow:id}"  # from the machine of the flow_env, or this one: whatever host an id names, given by the user, or by a flow that runs
     - "git+https://{env-driver:source}"
     - "git+ssh://{env-driver:source}"
@@ -252,7 +247,7 @@ network:
     # By git, for what a flow's own rewind or worktree writes, and for nothing else:
     - "git+https://{env:promisor}"
     - "git+ssh://{env:promisor}"
-    # By git, where the user's own configuration sends a flowverse, flow, driver, skill or backup there:
+    # By git, where the user's own configuration sends a catalogue, flow, driver, skill or backup there:
     - "http://{git:mirror}"  # never where a server sends it on to
     - "git://{git:mirror}"
     # dynamic outbound pattern: {git:helper}::{git:mirror} # by a remote helper of git's the user installed
@@ -316,9 +311,9 @@ env:
     - GITHUB_TOKEN  # the same
     - GIT_CONFIG_GLOBAL
     - GIT_CONFIG_SYSTEM
-    # The same, but never for a repository somebody else than the user named: what a role names as a
-    # skill, what a ref, a flow that runs or the `.hmz/flows` of a project names, and what a flow or a
-    # driver depends on:
+    # The same, but never for a repository somebody else than the user named, nor for one an id
+    # names, whoever wrote it: what a role names as a skill, what a ref names, a flow or a catalogue
+    # named by an id, and what a flow or a driver depends on:
     - GH_ENTERPRISE_TOKEN
     - GITHUB_ENTERPRISE_TOKEN
     - GIT_ASKPASS
@@ -449,6 +444,7 @@ subprocess:
     - shasum
     - stat
     - sysctl
+    - tar  # the skills of a flow on the machine of its flow_env, carried here
   ipc:
     # The coganchor controller, and the daemon:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock

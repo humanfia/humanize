@@ -414,22 +414,23 @@ def load(ref: str) -> Flow:
 
     A ref is one of:
 
-    - `:<subflow>`, a flow in the same module as the flow asking.
-    - `<id>[:<key>]`, a flow beside the flow asking, falling back to user and installed
-      flows in lookup order.
-    - `@<verse>/<id>[:<key>]`, a flow in that flowverse alone. Use `@local/` for a
-      project flow.
-    - A path to a flow directory or archive, optionally followed by `:<key>`.
-    - `<pip-style-vcs-url>[#<subdir>][:<subflow>]`, a flow of a repository, in the directory
-      after the `#` or at its root, such as
-      `git+https://example.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`.
+    - `:<entry>`, an entry of the package of the module asking.
+    - A path, `./<dir>`, `../<dir>`, `/<dir>` or `~/<dir>`, optionally followed by
+      `:<entry>`. A relative one is taken from the directory of the package asking, or from
+      the working directory in a script.
+    - An id, `github.com/<owner>/<repo>[/<dir>][@<version>]` or
+      `<host>/<repo>[//<dir>][@<version>]`, optionally followed by `:<entry>`, which the
+      daemon fetches.
+
+    With no entry named, it is `main`. Each load reads the package afresh, and imports it
+    under a name of its own.
 
     A resumed flow's subflows resume too, where they are called with the same task, agents,
     environments and params as before.
 
     The flow runs in the worker of the one your run started with, and so in its Python
     environment: that one's `hmz.toml` lists under `dependencies` whatever the `hmz.toml` of a
-    flow loaded lists there, written the same.
+    flow loaded lists there.
 
     Args:
       ref: The ref.
@@ -438,11 +439,10 @@ def load(ref: str) -> Flow:
       The flow.
 
     Raises:
-      FlowRefError: If `ref` is not a ref, or is relative with no flow to be relative to.
+      FlowRefError: If `ref` is not a ref, or is `:<entry>` with no package asking.
       FlowNotFound: If it names no flow.
-      FlowLoadConflict: If loading it would replace a module another flow of the run uses.
-      FlowDefinitionError: If what it names is written wrong, or lists a dependency that the
-        flow of this worker does not.
+      FlowDefinitionError: If what it names is written wrong, or lists a dependency that
+        nothing installed in the Python of this worker meets.
     """
     caller_globals, _ = _caller(1)
     return registered().load_flow(ref, caller_globals=caller_globals)

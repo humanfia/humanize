@@ -1,11 +1,10 @@
 //! The skills a flow's roles name: its own, and those of the repositories it names by a URL.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::wire::flow::{AgentRole, ErrorKind};
 use crate::wire::pyjson::quoted;
-use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::failing::failure;
@@ -19,8 +18,6 @@ use crate::seam::agent::Skill;
 const SKILLS: &str = "skills";
 /// What makes a directory one.
 const CARD: &str = "SKILL.md";
-/// What an installed flow's record is called.
-const INSTALLED: &str = ".installed.json";
 
 /// What each name a role gives came to: one skill for a name, and all it brought for a URL.
 pub type Brought = HashMap<String, Vec<Skill>>;
@@ -55,14 +52,6 @@ fn inside(at: &Path) -> Vec<Skill> {
     found
 }
 
-/// The skills installing a flow fetched into its `skills/`, by the URL each came of.
-fn installed(flow: &Path) -> BTreeMap<String, Vec<String>> {
-    let read = std::fs::read(flow.join(INSTALLED)).ok();
-    let said = read.and_then(|one| serde_json::from_slice::<Value>(&one).ok());
-    said.and_then(|one| serde_json::from_value(one["skills"].clone()).ok())
-        .unwrap_or_default()
-}
-
 /// Finds or fetches the skills one role names. `flow` is its directory on this machine, and
 /// `cache` where repositories are kept there.
 pub async fn brought(
@@ -78,14 +67,8 @@ pub async fn brought(
             format!("{canonical}: {role} names {why}"),
         )
     };
-    let installed = installed(flow);
-    let theirs: HashSet<&String> = installed.values().flatten().collect();
     let under = flow.join(SKILLS);
-    let root = flow.canonicalize().unwrap_or_else(|_| flow.to_owned());
-    let own: Vec<Skill> = inside(&under)
-        .into_iter()
-        .filter(|one| !theirs.contains(&one.name))
-        .collect();
+    let own: Vec<Skill> = inside(&under);
     let mut seen: HashSet<String> = own.iter().map(|one| one.name.clone()).collect();
     let own_of = |name: &str| own.iter().find(|one| one.name == name).cloned();
     let mut found = Brought::new();
@@ -107,17 +90,12 @@ pub async fn brought(
         let (url, wanted) = parted(said);
         let (url, wanted) = (url.trim(), wanted.unwrap_or("").trim());
         let mut brings = Vec::new();
-        if let Some(names) = installed.get(said) {
-            for name in names.iter().filter(|one| !seen.contains(*one)) {
-                brings.push(Skill {
-                    name: name.clone(),
-                    at: under.join(name),
-                    root: root.clone(),
-                });
-            }
-        } else if !url.is_empty() && !seen.contains(wanted) {
+        if !url.is_empty() && !seen.contains(wanted) {
             let unfetched = |why: String| bad(format!("a skill that cannot be fetched: {why}"));
-            let at = fetched(url, cache).await.map_err(unfetched)?;
+            let shown = plain(url);
+            let at = fetched(url, cache)
+                .await
+                .map_err(|why| unfetched(format!("{shown}: {why}")))?;
             let held = inside(&at.join(SKILLS));
             if !wanted.is_empty() && !held.iter().any(|one| one.name == wanted) {
                 let names: Vec<&str> = held.iter().map(|one| one.name.as_str()).collect();
@@ -144,6 +122,78 @@ pub async fn brought(
         found.insert(said.clone(), brings);
     }
     Ok(found)
+}
+
+/// How long another machine is given to hand over a flow's own skills.
+const CARRYING: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The `skills/` of a flow whose files are on another machine, read there and kept here, under
+/// `kept`, by what it holds: the directory answered stands for the flow's own as [`brought`] reads
+/// it. A flow with none there has none here. What is no directory or plain file is refused, as no
+/// link there is followed.
+pub async fn carried(
+    canonical: &str,
+    env: &std::sync::Arc<dyn crate::seam::env::EnvDriver>,
+    at: &str,
+    kept: &Path,
+) -> Result<PathBuf, Failure> {
+    use crate::seam::env::Command as Run;
+    // Bytes as `base64` writes them: whatever a shell there answers in, nothing is lost.
+    const SCRIPT: &str = "cd -- \"$1\" || exit 3\n\
+                          [ -d skills ] || exit 0\n\
+                          tar -cf - ./skills | base64";
+    let bad = |why: String| {
+        failure(
+            ErrorKind::FlowDefinitionError,
+            format!("{canonical}: {why}"),
+        )
+    };
+    let argv = ["/bin/sh", "-c", SCRIPT, "sh", at]
+        .map(str::to_owned)
+        .to_vec();
+    let ran = env.exec(Run::Argv(argv), Some(CARRYING), &[]).await?;
+    if ran.status != 0 {
+        let told = ran.stderr.trim();
+        return Err(bad(format!(
+            "its skills could not be read where it is: {told}"
+        )));
+    }
+    let written: String = ran.stdout.split_ascii_whitespace().collect();
+    let bytes = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.decode(written)
+    };
+    let bytes = bytes.map_err(|why| bad(format!("its skills came unreadable: {why}")))?;
+    let digest = crate::catalog::digest::blake2b(&bytes, 16);
+    let flow = kept.join(digest);
+    let (flow_at, kept) = (flow.clone(), kept.to_owned());
+    let unpacks = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if bytes.is_empty() || flow_at.join(SKILLS).is_dir() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(&kept).map_err(|why| why.to_string())?;
+        // Made beside, and put in place whole.
+        let made = kept.join(format!(".{}", hex::encode(rand::random::<[u8; 8]>())));
+        std::fs::create_dir(&made).map_err(|why| why.to_string())?;
+        let archive = made.join("skills.tar");
+        let whole = made.join("flow");
+        let put = std::fs::write(&archive, &bytes)
+            .and_then(|()| std::fs::create_dir(&whole))
+            .map_err(|why| why.to_string())
+            .and_then(|()| {
+                crate::catalog::archive::directory(&archive, SKILLS, &[], &whole.join(SKILLS))
+            })
+            .and_then(|()| match std::fs::rename(&whole, &flow_at) {
+                Ok(()) => Ok(()),
+                Err(_) if flow_at.join(SKILLS).is_dir() => Ok(()),
+                Err(why) => Err(why.to_string()),
+            });
+        let _ = std::fs::remove_dir_all(&made);
+        put
+    });
+    let unpacked = unpacks.await.map_err(|why| Failure::unanswered(&why))?;
+    unpacked.map_err(|why| bad(format!("its skills: {why}")))?;
+    Ok(flow)
 }
 
 /// The clone of a repository, brought up to date: one that cannot be reached is worked by as it is
@@ -366,20 +416,14 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-047: what installing brought is there whatever its scheme, and a path is a
+    /// REQ-DAEMON-047: a skill over a connection nothing protects is refused, and a path is a
     /// repository.
     #[tokio::test]
-    async fn req_daemon_047_what_is_held_is_not_fetched_and_a_path_is() {
+    async fn req_daemon_047_what_nothing_protects_is_not_fetched_and_a_path_is() {
         let home = tempfile::tempdir().unwrap();
         let [flow, theirs, cache] = ["flow", "theirs", "cache"].map(|name| home.path().join(name));
         holds(&flow, &["one"]);
-        let url = "http://example.com/skills#one";
-        let packed = json!({"skills": {url: ["one"]}});
-        std::fs::write(flow.join(INSTALLED), packed.to_string()).unwrap();
-        let of = async |said: &str| brought("@theirs/top", &flow, &role(&[said]), &cache).await;
-        let found = of(url).await.unwrap();
-        assert_eq!(names(&found, url), ["one"]);
-        assert!(found[url][0].at.starts_with(&flow) && !cache.exists());
+        let of = async |said: &str| brought("./top", &flow, &role(&[said]), &cache).await;
         let why = of("http://example.com/skills#two").await.unwrap_err();
         assert!(why.message.contains(": http is refused"), "{why}");
         assert!(!cache.exists());
@@ -390,28 +434,6 @@ mod tests {
         does(&theirs, &["commit", "-qm", "skills"]);
         let path = format!("{}#two", theirs.display());
         assert_eq!(names(&of(&path).await.unwrap(), &path), ["two"]);
-    }
-
-    /// What installing a flow fetched into it is brought by its URL, which need not be there any
-    /// more, and is no skill of the flow's own.
-    #[tokio::test]
-    async fn what_an_install_fetched_is_read_from_the_flow() {
-        let home = tempfile::tempdir().unwrap();
-        let [flow, cache] = ["flow", "cache"].map(|name| home.path().join(name));
-        holds(&flow, &["own", "theirs"]);
-        let url = format!("file://{}#theirs", home.path().join("gone").display());
-        let record = json!({"id": "f", "skills": {&url: ["theirs"]}});
-        std::fs::write(flow.join(INSTALLED), record.to_string()).unwrap();
-        let brings =
-            async |skills: &[&str]| brought("local/top:FLOW", &flow, &role(skills), &cache).await;
-        let found = brings(&["own", &url]).await.unwrap();
-        assert_eq!(names(&found, "own"), ["own"]);
-        assert_eq!(names(&found, &url), ["theirs"]);
-        assert!(found[&url][0].at.starts_with(&flow));
-        assert_eq!(found[&url][0].root, flow.canonicalize().unwrap());
-        let why = brings(&["theirs"]).await.unwrap_err();
-        assert!(why.message.contains("the skill 'theirs'"), "{why}");
-        assert!(!cache.exists(), "nothing is fetched");
     }
 
     #[test]

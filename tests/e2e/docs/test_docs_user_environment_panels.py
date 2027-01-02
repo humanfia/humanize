@@ -363,11 +363,11 @@ async def two_tries(
 
 def test_the_environments_of_an_epic_while_it_runs(world: World) -> None:
     _prompted(world)
-    flow = world.workspace / ".hmz" / "flows" / "two_tries"
+    flow = world.workspace / "flows" / "two_tries"
     flow.mkdir(parents=True)
     write_flow(flow, _TWO_TRIES)
     world.says({"discount": {**_WORK, "after": 60}})
-    name = world.epic("@local/two_tries", _TASK, until=None)
+    name = world.epic("./flows/two_tries", _TASK, until=None)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         _no_webgl(page)

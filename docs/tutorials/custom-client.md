@@ -91,7 +91,7 @@ Add to `client.mjs`:
 
 ```js [client.mjs]
 const hello = await call('session.hello', {
-  protocol: '5.1.0',
+  protocol: '5.2.0',
   client: { name: 'shop-client', kind: 'sdk' },
 })
 console.log(`hello: hmz ${hello.version}, protocol ${hello.protocol}, device ${hello.device}`)
@@ -115,9 +115,9 @@ workspace, which is a folder on the daemon's machine.
 
 To parse `-a` and `-e` values, call `flows.parse` with `agents` and `envs` arrays and
 an optional `workspace`. It takes no flow name and loads no flow. To check a flow,
-use `flows.check`. Bare names search user and installed flows. A workspace flow
-needs `@local/<id>` or a path. A read-only Ai-chan session cannot use `flows.get`,
-`flows.check` or `flows.params` with `@local/` flows, paths or repository refs.
+use `flows.check`. It names the flow by its path or its id, as `hmz run -f` does; a
+short name is refused. `flows.get` without `load` reads only the flow's `hmz.toml`, and
+`catalog.list` lists the flows of a catalogue without fetching any of them.
 
 Add to `client.mjs`:
 
@@ -166,7 +166,7 @@ node client.mjs
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 5.1.0, device local
+hello: hmz 0.0.0, protocol 5.2.0, device local
 discover: 159 methods
 runs: 0 epics in /Users/alex/shop
 event: welcome
@@ -218,7 +218,7 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 5.1.0, device shop-client
+hello: hmz 0.0.0, protocol 5.2.0, device shop-client
 discover: 159 methods
 runs: 0 epics in /home/alex/shop
 event: welcome

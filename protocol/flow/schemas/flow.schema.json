@@ -2,12 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://humanfia.ai/hmz/flow/flow.schema.json",
   "title": "hmz.toml of a flow",
-  "description": "The hmz.toml at the root of a flow's directory, or of the one top-level directory of its archive, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one. Format 0 names Python functions hmz's own Python worker runs; format 1 names an executable. Both speak protocol/flow/openrpc.json.",
+  "description": "The hmz.toml at the root of a flow's directory, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one. Format 0 names Python functions hmz's own Python worker runs; format 1 names an executable. Both speak protocol/flow/openrpc.json.",
   "type": "object",
   "required": [
     "format",
-    "type",
-    "id"
+    "type"
   ],
   "properties": {
     "format": {
@@ -20,11 +19,6 @@
     "type": {
       "const": "flow"
     },
-    "id": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9_-]*$",
-      "description": "The flow: what -f <id>[:<KEY>] and hmz.flows.load name."
-    },
     "name": {
       "type": "string",
       "minLength": 1,
@@ -35,10 +29,6 @@
       "default": "",
       "description": "One line about it."
     },
-    "url": {
-      "type": "string",
-      "description": "Where it is published: git+<scheme>://<repository>[@<ref>][#<directory>], or an https:// URL of an archive."
-    },
     "dependencies": {
       "type": "array",
       "items": {
@@ -47,7 +37,7 @@
         "description": "A PEP 508 requirement; a URL in it is https:// or git+https:// and holds no $."
       },
       "default": [],
-      "description": "What the flow imports beyond the standard library, hmz.flows and what hmz-flowrt itself depends on. hmz installs it beside hmz-flowrt in the Python environment it makes for hmz's own worker. Unused where another worker runs the flow, and where HMZ_PYTHON names the Python. hmz.sdk is no part of that environment: a flow that imports it lists hmz-sdk."
+      "description": "What the flow imports beyond the standard library, hmz.flows and what hmz-flowrt itself depends on. hmz installs what the flow an epic runs lists beside hmz-flowrt in the Python environment it makes for hmz's own worker, as the epic starts; what a flow it loads lists is checked against that environment and not installed. Unused where another worker runs the flow, and where HMZ_PYTHON names the Python. hmz.sdk is no part of that environment: a flow that imports it lists hmz-sdk."
     },
     "entries": {
       "type": "object",
@@ -57,7 +47,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/entry"
       },
-      "description": "Its entry points, by KEY."
+      "description": "Its entry points, by KEY. A reference that names no entry means main."
     }
   },
   "if": {
@@ -141,7 +131,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "A command run once in the flow's directory when it is installed, in the copy to be installed, which is moved into place after it: nothing it leaves may name the directory it ran in."
+              "description": "A command run once for this flow at each commit, before a worker of it is first started, be it only to ask what it declares, in a copy of its checkout made for it: nothing it leaves may name the directory it ran in. Never run for a flow named by a path."
             }
           }
         }

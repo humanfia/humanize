@@ -20,7 +20,7 @@ from playwright.sync_api import expect
 
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import MODEL
+from tests.e2e.docs.conftest import MODEL, flow_id
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, opens, shows, typed
 
@@ -185,7 +185,7 @@ def test_an_agent_is_named_on_a_command_line(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "goal",
+            flow_id("goal"),
             "-a",
             "worker=claude/claude-haiku-4-5:low",
             "-p",
@@ -203,7 +203,7 @@ def test_a_misspelled_agent_is_refused(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "goal",
+            flow_id("goal"),
             "-a",
             "worker=claud/claude-haiku-4-5:low",
             _TASK,

@@ -148,8 +148,8 @@ _CHECK = {"json": {"passed": True, "notes": "WELCOME10 applies once. Tests pass.
 
 
 def _own(world: World, name: str, source: str) -> None:
-    """Puts a flow among the project's own, as `@local/<name>`."""
-    flow = world.workspace / ".hmz" / "flows" / name
+    """Puts a flow among the project's own, as `./flows/<name>`."""
+    flow = world.workspace / "flows" / name
     flow.mkdir(parents=True)
     write_flow(flow, source)
 
@@ -162,7 +162,7 @@ def test_an_agent_answers_in_a_shape(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/checked",
+            "./flows/checked",
             "-a",
             f"coder={AGENT}",
             "-a",
@@ -178,7 +178,7 @@ def test_an_agent_answers_in_a_shape(world: World) -> None:
 def test_a_person_answers_the_same_shape_as_a_form(world: World) -> None:
     _own(world, "release", _RELEASE)
     world.says({"coupon": _WORK})
-    name = world.epic("@local/release", _TASK, until="asked")
+    name = world.epic("./flows/release", _TASK, until="asked")
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         expect(page.get_by_text("Release this change?").first).to_be_visible()
@@ -190,7 +190,7 @@ def test_a_person_answers_the_same_shape_as_a_form(world: World) -> None:
 def test_an_answer_that_does_not_fit_is_refused_beside_its_field(world: World) -> None:
     _own(world, "release", _RELEASE)
     world.says({"coupon": _WORK})
-    name = world.epic("@local/release", _TASK, until="asked")
+    name = world.epic("./flows/release", _TASK, until="asked")
     with world.page(desktop=True, height=1000) as page:
         go(page, f"/epics/{name}")
         card = page.locator('[data-hmz="question"]').first

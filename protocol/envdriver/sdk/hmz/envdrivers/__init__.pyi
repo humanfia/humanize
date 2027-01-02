@@ -1,7 +1,7 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The env driver API: the module an env driver is written against.
 
-Only user, flowverse and built-in packages are active, in that order. Sources under
+Only user and built-in packages are active, in that order. Sources under
 `.hmz/envdrivers/` are metadata only. Use `hmz driver env install PATH` to
 install an independent copy and reinstall after edits.
 

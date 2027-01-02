@@ -16,7 +16,7 @@ Here is a flow where a coder works until the tests pass (at most `rounds` times)
 
 ::: code-group
 
-```python [.hmz/flows/fix/__init__.py]
+```python [flows/fix/__init__.py]
 from pydantic import BaseModel
 
 from hmz.flows import (
@@ -81,13 +81,12 @@ async def fix(
     return "shipped" if verdict.ship else "held"
 ```
 
-```toml [.hmz/flows/fix/hmz.toml]
+```toml [flows/fix/hmz.toml]
 format = "0"
 type = "flow"
-id = "fix"
 name = "Fix"
 
-[entries.fix]
+[entries.main]
 function = "__init__:fix"
 ```
 
@@ -147,7 +146,7 @@ Have pytest find the project's flows by their directory's name:
 ```toml
 # pyproject.toml
 [tool.pytest.ini_options]
-pythonpath = [".hmz/flows"]
+pythonpath = ["flows"]
 ```
 
 ```sh
@@ -186,7 +185,7 @@ class Ships:
 
 def test_it_ships() -> None:
     run = Hmz().run(
-        "@local/fix",
+        "./flows/fix",
         "Add a discount code to checkout",
         agents=CODER,
         budget=BUDGET,
@@ -198,7 +197,7 @@ def test_it_ships() -> None:
 
 def test_nobody_there_means_held() -> None:
     run = Hmz().run(
-        "@local/fix", "Add a discount code to checkout", agents=CODER, budget=BUDGET
+        "./flows/fix", "Add a discount code to checkout", agents=CODER, budget=BUDGET
     )
 
     assert run.run() == "held"
@@ -206,7 +205,7 @@ def test_nobody_there_means_held() -> None:
 
 def test_wrong_params_are_refused_before_anything_runs() -> None:
     with pytest.raises(Refused):
-        Hmz().run("@local/fix", "x", agents=CODER, budget=BUDGET, params={"rounds": "many"})
+        Hmz().run("./flows/fix", "x", agents=CODER, budget=BUDGET, params={"rounds": "many"})
 ```
 
 ```sh
@@ -217,7 +216,7 @@ Keep them under `.hmz/tests/` and run them by their path. The flow runs `pytest 
 
 Run them from the workspace root, in a copy of the project you can throw away: the agents edit files and run commands in it. Each run is an epic like any other, kept in [the history](../user/history.md).
 
-When upgrading, change project flow names in tests to `@local/<id>` or a path. This also applies to tests under `.hmz/tests/`. A bare `fix` now searches user and installed flows, even when `.hmz/flows/fix/` exists.
+Name the flow in these tests by its path, such as `./flows/fix`, taken from the workspace root. A short name such as `fix` is refused before anything starts.
 
 `Hmz().run(...)` has the daemon check the flow, its roles, its params and the budget, and raises `Refused` without starting anything. `run.run()` returns what the flow returned, or raises what it ended with: see [how an epic ends](sdk.md#follow-and-control-a-run).
 

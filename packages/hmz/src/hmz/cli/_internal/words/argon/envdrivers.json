@@ -254,6 +254,36 @@
    "wants": "whether there was one to remove",
    "where": "text of `hmz driver env --help`",
    "text": "whether there was one to remove"
+  },
+  {
+   "wants": "field `origin` of `hmz driver env`",
+   "where": "text of `hmz driver env --help`",
+   "text": "where it was found: `user`, or `builtin` for one of Humanize's own"
+  },
+  {
+   "wants": "paragraph of `hmz driver env --help`",
+   "where": "text of `hmz driver env --help`",
+   "text": "An env driver opens the environments of one kind, the `docker` of `-e ROLE=docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = \"env-driver\"`. Your own take precedence over Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running."
+  },
+  {
+   "wants": "paragraph of `hmz driver env install --help`",
+   "where": "text of `hmz driver env --help`",
+   "text": "Copies the env driver into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust."
+  },
+  {
+   "wants": "paragraph of `hmz driver env rm --help`",
+   "where": "text of `hmz driver env --help`",
+   "text": "Removes your installed copy of the env driver. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
+  },
+  {
+   "wants": "argument ID of `hmz driver env rm`",
+   "where": "text of `hmz driver env --help`",
+   "text": "the id of the installed env driver"
+  },
+  {
+   "wants": "argument SOURCE of `hmz driver env install`",
+   "where": "text of `hmz driver env --help`",
+   "text": "where the env driver is: a folder or archive, `git+URL[@REF][#DIR]` or an https:// URL of an archive"
   }
  ]
 }

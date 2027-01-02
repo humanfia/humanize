@@ -572,15 +572,12 @@ impl Composer {
         let brought = [
             places.machine.join("skills"),
             places.machine.join("pinned"),
+            places.machine.join("carried-skills"),
             places.cache.join("archives"),
-            places.flows_dir(),
-            places.flowverses_dir(),
+            places.cache.join("flows"),
             places.programs_dir(),
         ];
-        // One of a project, which in the user's home is beside what earlier releases kept.
-        let mut above = one.root.ancestors();
-        let is_brought = above.any(|at| at.ends_with(".hmz/flows"))
-            || brought.iter().any(|at| one.root.starts_with(real(at)));
+        let is_brought = brought.iter().any(|at| one.root.starts_with(real(at)));
         let root = is_brought.then(|| one.root.clone());
         let what = format!("the skill {}", one.name);
         self.guard.refuses(&what, &one.at, root.as_slice())

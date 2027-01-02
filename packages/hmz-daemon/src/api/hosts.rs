@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 use super::{Ask, workspace};
 use crate::hosts::{CLOSED, Hosted, stand};
 use crate::rpc::{RpcError, RpcResult};
+use crate::seam::run::mono;
 
 methods! {
     "hosts.list" => list,
@@ -65,9 +66,27 @@ async fn running(ask: Ask) -> RpcResult {
         row.insert("workspace".into(), json!(hosted.workspace));
         row.insert("slot".into(), json!(hosted.slot));
         row.insert("asking".into(), json!(asking));
+        row.insert("calls".into(), json!(calls(&status)));
         running.push(Value::Object(row));
     }
     Ok(json!({ "running": running }))
+}
+
+/// The flow calls going in a host's epic, as `hosts.running` tells of them: since when by this
+/// daemon's clock, and with the epic's task. A chat makes none.
+fn calls(status: &Value) -> Vec<Value> {
+    let now = mono();
+    let task = status["task"].clone();
+    let all = status["calls"].as_array().into_iter().flatten();
+    let all = all.map(|one| {
+        let lasted = one["seconds"].as_f64().unwrap_or(0.0);
+        json!({
+            "ref": one["ref"], "name": one["name"], "depth": one["depth"],
+            "since": now - lasted, "id": one["id"], "parent": one["parent"], "task": task,
+            "resumable": one["resumable"].as_bool().unwrap_or(false),
+        })
+    });
+    all.collect()
 }
 
 async fn open(ask: Ask) -> RpcResult {

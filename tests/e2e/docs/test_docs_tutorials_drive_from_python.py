@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 _TASK = "Add a coupon code to checkout"
 
-#: Step 1 of the page: the project's own flow, `.hmz/flows/ship/`.
+#: Step 1 of the page: the project's own flow, `flows/ship/`.
 _SHIP = '''
 from typing import Literal
 
@@ -77,7 +77,7 @@ _FIRST = """
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "@local/ship",
+    "./flows/ship",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -175,7 +175,7 @@ _WORK = {
 
 def _staged(world: World, script: str) -> None:
     """Puts the flow among the project's own and the script beside it, as the page says to."""
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     flows.mkdir(parents=True, exist_ok=True)
     write_flow(flows / "ship", _SHIP)
     (world.workspace / "drive.py").write_text(script)

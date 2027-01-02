@@ -84,9 +84,9 @@ The app reads no `HUMANIZE_HMZ`: the program it runs in place of the one it find
 | `XDG_RUNTIME_DIR` | Where it is an absolute path to a directory you own, holds the machine directory, `hmz`, with the daemon's socket and lock, so two `hmz` processes with different `XDG_RUNTIME_DIR` values reach different daemons. Also the parent directory for shared `ssh` connection sockets. Falls back to the temporary directory if unset. |
 | `DOCKER_HOST` | The Docker daemon for a container target with no endpoint of its own. For a target with an endpoint, `docker` runs without `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH`. |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
-| `SSH_AUTH_SOCK`, `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO` | Handed to the `git` that fetches flowverses, flows, drivers and skills and that backs up: the SSH agent that holds your key, your proxies, in capitals or in small letters, and the certificates you trust. |
+| `SSH_AUTH_SOCK`, `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO` | Handed to the `git` that fetches flows, catalogues, drivers and skills and that backs up: the SSH agent that holds your key, your proxies, in capitals or in small letters, and the certificates you trust. |
 | `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` | Also used by `hmz` itself as it fetches [the daemon's programs](../user/install.md#programs): the proxy, the hosts reached without it, and the file of the certificate authorities to trust, `SSL_CERT_FILE` before `REQUESTS_CA_BUNDLE`. With neither set, it trusts the public ones that come with `hmz`, not those of your system. |
-| `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME`, `DBUS_SESSION_BUS_ADDRESS`, `GNUPGHOME`, `PASSWORD_STORE_DIR`, `GH_CONFIG_DIR` | Handed to the same `git`: where its settings are, and where your credential helpers find a sign-in you saved. An `insteadOf` in those settings may send a flowverse, a flow, a driver or a skill to a mirror over any scheme those settings allow, plain `http` included; a server that redirects `git` to plain `http` is refused. |
+| `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME`, `DBUS_SESSION_BUS_ADDRESS`, `GNUPGHOME`, `PASSWORD_STORE_DIR`, `GH_CONFIG_DIR` | Handed to the same `git`: where its settings are, and where your credential helpers find a sign-in you saved. An `insteadOf` in those settings may send a flow, a catalogue, a driver or a skill to a mirror over any scheme those settings allow, plain `http` included; a server that redirects `git` to plain `http` is refused. |
 | `GH_TOKEN`, `GITHUB_TOKEN` | Handed to the same `git`; for a repository [somebody else names](#repositories-somebody-else-names), only where it is at an `https` URL on `github.com` or below `ghe.com`. |
 | `GIT_ASKPASS`, `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Handed to the same `git`, but never for a repository [somebody else names](#repositories-somebody-else-names). |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Whose the commits of a backup are. |
@@ -98,14 +98,10 @@ The app reads no `HUMANIZE_HMZ`: the program it runs in place of the one it find
 A repository you name is fetched with whatever sign-in the daemon's environment gives, whichever of the variables above holds it. These are named by somebody else:
 
 - a skill that a role of a flow names;
-- what a ref of a fetched flowverse names, or of any flowverse your project's `.hmz/flows` names;
-- a flowverse that your project's `.hmz/flows` names by a `git+` URL;
-- a flow that a running flow loads by a `git+` ref;
+- every flow named by an id, and every catalogue, whoever names it: you at `hmz run -f`, a running flow at `load`, or a catalogue's list;
 - what a ref in a driver's repository names, where you installed the driver by a URL;
 - what a driver's `dependencies` name by a `git+` URL, wherever the driver is;
 - what a flow's `dependencies` name by a `git+` URL, whoever named the flow.
-
-The refs of a directory or an archive on this machine that you added as a flowverse are yours, and so is a `git+` flow you start or install.
 
 For a repository somebody else names, `git` runs with `core.askPass` empty and without `GIT_ASKPASS` and the others of its row above, and with `GH_TOKEN` and `GITHUB_TOKEN` only for an `https` URL on GitHub's own hosts, where files kept in Git LFS are then fetched from GitHub too, whatever server an `.lfsconfig` names. Where a driver's `dependencies` name a URL, the `uv` or `pip` that installs them is not given them either, and those two only where GitHub has every repository they name by a `git+` URL; they are then there for the submodules of those too. The `uv` or `pip` that installs a flow's `dependencies` is given none of them either, URL or not, on whichever machine it runs, and those two by the same rule. Where such a fetch fails, the message names the variables that were set and not given. These work for every repository:
 
@@ -118,9 +114,9 @@ To fetch a private repository somebody else names, set up a sign-in kept for its
 - **GitHub Enterprise**: with `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` unset, run `gh auth login --hostname <host>`, then `gh auth setup-git --hostname <host>`.
 - **Any other host**: set up a [git credential helper](https://git-scm.com/docs/gitcredentials) in a git configuration file.
 - Or have its author name it by an `ssh` URL, with a key the host knows.
-- Or name it yourself: start or install the flow by its own `git+` URL, or add the flowverse as your own, under another name, with `hmz flow source add`.
+- For a flow's id, which is asked for over `https`, an `insteadOf` of yours in a git configuration file may send it to `ssh` with your key.
 
-Then run `hmz flow source sync <name>` for a flowverse whose refs need it: what it found of them is kept until then. A skill fetched before stays as it is, with a warning in the log, until it can be fetched again.
+A flow's id whose host asks for a sign-in that none of these gives is refused, naming the machine and the repository; hmz asks for no password. A skill fetched before stays as it is, with a warning in the log, until it can be fetched again.
 
 ## Harness homes
 
@@ -410,7 +406,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `HOME` | containers of Docker and Apple container environments | `/tmp`, unless the environment's own variables set it |
 | `TERM` | a terminal opened in an environment | `xterm-256color` |
 | `LITELLM_LOCAL_MODEL_COST_MAP`, `LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS` | the process a `litellm` turn is called from, unless already set | `True` |
-| `GIT_TERMINAL_PROMPT` | the `git` that fetches flowverses, flows, drivers and skills, that backs up epics, and that works in an environment for its panels | `0` |
+| `GIT_TERMINAL_PROMPT` | the `git` that fetches flows, catalogues, drivers and skills, that backs up epics, and that works in an environment for its panels | `0` |
 | `SSH_ASKPASS_REQUIRE` | the `ssh` that checks a runtime | `never`: fails rather than prompts |
 
 ## What crosses to another machine

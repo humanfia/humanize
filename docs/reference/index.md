@@ -33,6 +33,6 @@ Look up any Humanize command, key, Python name, setting or file. To learn how to
 | [Events and records](events.md) | The `hmz run --json` event stream, epic record events and notices. |
 | [Trace formats](tracing.md) | Timeline document, Chrome trace output and harness trace readers. |
 | [settings.toml](settings.md) | Every `settings.toml` key, with its type, default and meaning. |
-| [hmz.toml](hmz-toml.md) | Every type and key of the file that describes a flow or a flowverse, archives, URLs and versions. |
+| [hmz.toml](hmz-toml.md) | Every type and key of the file that describes a flow or a catalogue, and refs. |
 | [Environment variables](environment.md) | Every environment variable `hmz` reads. |
 | [Files on disk](files.md) | Home directory, machine directory, epic directories, chat records and backups. |

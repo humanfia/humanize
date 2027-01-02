@@ -39,12 +39,12 @@ import pydantic
 __all__ = [
     "Accounts",
     "Ask",
+    "Catalog",
     "Channel",
     "Client",
     "EnvDrivers",
     "Epics",
     "Flows",
-    "Flowverses",
     "HarnessDrivers",
     "Hmz",
     "Machines",
@@ -68,9 +68,8 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `machines`, `env_drivers`, `harness_drivers`, `nous`, `epics`,
-    `backups` and `daemons` each return the same object on every access; `verses` is
-    `flows.verses`.
+    `flows`, `catalog`, `accounts`, `machines`, `env_drivers`, `harness_drivers`, `nous`,
+    `epics`, `backups` and `daemons` each return the same object on every access.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -85,7 +84,7 @@ class Hmz:
     @property
     def flows(self) -> Flows: ...
     @property
-    def verses(self) -> Flowverses: ...
+    def catalog(self) -> Catalog: ...
     @property
     def accounts(self) -> Accounts: ...
     @property
@@ -465,164 +464,62 @@ class Refused(ValueError):  # noqa: N818
     data: dict[str, Any]
 
 class Flows:
-    """The flows on offer in a workspace, asked of this machine's daemon (`flows.*`).
+    """The flows of a workspace, asked of this machine's daemon (`flows.*`).
 
-    `named` is a flow by the name it is offered under, as `Offer.name` says it. Every
-    member raises `OSError` where the daemon cannot be reached or started.
-
-    Bare names search user and installed flows. A workspace flow needs
-    `@local/<id>`. The daemon's separate `flows.parse` call reads only agent and
-    environment specs and loads no flow. Use `Hmz.read` to parse an `hmz run` line.
+    A `flow` argument is a flow reference: a path or an id, as `hmz run -f` takes it (see
+    hmz-run(1), GRAMMAR); a relative path is taken from the workspace. Any other text is
+    `Refused` 400. Every member raises `OSError` where the daemon cannot be reached or
+    started. The daemon's separate `flows.parse` call reads only agent and environment
+    specs and loads no flow. Use `Hmz.read` to parse an `hmz run` line.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
-    @property
-    def verses(self) -> Flowverses: ...
-    def all(self) -> list[Offer]:
-        """Every flow on offer, in offer order."""
-
-    def about(self, named: str) -> str:
-        """The flow's one-line description, or `""` for one that says none or is not on offer."""
-
-    def declared(self, named: str) -> Declared:
+    def declared(self, flow: str, flow_env: str | None = None) -> Declared:
         """What the flow declares now, and what the workspace last set it up with.
 
+        The flow's code is read where an epic of it would run, on the machine of
+        `flow_env`: an id is fetched there, and its code runs there as the user,
+        outside the sandbox.
+
         Raises:
-            Refused: 404, the flow is not on offer or cannot be loaded.
+            Refused: 400, `flow` is no flow reference, or the flow will not load; 404, no
+                package is where it says, or no entry of that name; 409, `flow_env` is one
+                whose driver makes what it opens, where nothing is read before an epic
+                starts.
         """
 
-    def resumes(self, named: str) -> bool:
-        """Whether an epic of the flow can be picked up: `declared(named).resumable`.
+    def resumes(self, flow: str, flow_env: str | None = None) -> bool:
+        """Whether an epic of the flow can be picked up: `declared(flow, flow_env).resumable`.
 
         Raises:
-            Refused: 404, the flow is not on offer or cannot be loaded.
-        """
-
-    def fork(self, named: str) -> str:
-        """Copy the flow, the files it imports from its directory and its skills; return the copy.
-
-        Return the directory on the daemon's machine, in the workspace's `.hmz/flows/`
-        or the user's flows if `.hmz` is a former Humanize home. No installation record
-        is copied.
-
-        Raises:
-            Refused: `named` is not a flow, is already a copy there, or the copy fails.
+            Refused: As `declared`.
         """
 
     def running(self) -> tuple[LiveCall, ...]:
         """Every flow call in progress in the daemon, oldest first."""
 
-class Flowverses:
-    """The flowverses and the two places for your own flows, `local` and `user`.
+class Catalog:
+    """The flows a catalogue lists, to look at (`catalog.list`): nothing it lists is fetched.
 
-    A flowverse is a directory or archive whose root `hmz.toml` says `type = "flowverse"`;
-    it lists the flows it holds and the refs to flows it points at. Asked of this machine's
-    daemon (`flowverses.*`, and `flows.list` for `holds`); every member but `plain` and
-    `whence` raises `OSError` where it cannot be reached or started. A `flow` argument is
-    the name it is offered under: `<id>` for `official`, `@<verse>/<id>` otherwise.
+    Every member raises `OSError` where the daemon cannot be reached or started.
     """
 
-    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
-    def all(self) -> list[Flowverse]:
-        """List all flowverses in offer order.
+    def __init__(self) -> None: ...
+    def flows(self, catalog: str = "") -> list[CatalogFlow]:
+        """Every flow the catalogue lists, in its order.
 
-        After `official` come flowverses named by a ref, then those without a ref.
-        Each group is sorted by flowverse name. `local` and `user` come last, in that order.
-        """
-
-    def nearest(self) -> list[Flowverse]:
-        """Bare name lookup follows `all()` with `user` moved first and `local` omitted."""
-
-    def find(self, name: str) -> Flowverse | None: ...
-    def add(self, url: str, name: str = "") -> Flowverse:
-        """Write a ref to the flowverse at `url` into the daemon's user flows, and fetch it.
-
-        `url` is `git+<url>[@<ref>][#<dir>]`, an `https://` URL of an archive, or an absolute
-        path to a directory or archive. It is named `name`, or the name `url` ends in where
-        `name` is `""`. Nothing is installed.
+        The public catalogue, or the one whose id `catalog` is.
 
         Raises:
-            Refused: Another `url`, a name taken, reserved or not a valid directory name, a
-                failed fetch, or no `hmz.toml` of type `flowverse` at its root; nothing is
-                left written.
-        """
-
-    def fetch(self, name: str) -> Flowverse:
-        """Fetch it again, discarding changes to a clone; installed flows are unchanged.
-
-        Git clones are separate per source, including the ref and subdirectory.
-        The tags of its refs' repositories are asked again when it is next listed.
-
-        Raises:
-            Refused: An unknown name, `local`, `user`, or the fetch fails.
-        """
-
-    def remove(self, name: str) -> bool:
-        """Delete its ref, what was fetched and every flow installed from it.
-
-        Returns whether it existed.
-
-        Raises:
-            Refused: `official`, `local` or `user`; 409 while an epic is going.
-        """
-
-    def holds(self, one: Flowverse) -> list[Offer]:
-        """What it offers to run, each imported: installed flows, or the files of `local`/`user`."""
-
-    def index(self, name: str) -> Index:
-        """What it lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
-
-    def skipped(self) -> list[Skipped]:
-        """Every ref to a flowverse of the user's or the workspace's passed over: its name taken."""
-
-    def install(self, flow: str, version: str = "") -> list[Installed]:
-        """Install a version of a flow; return the one flow installed.
-
-        `version=""` is the default: the newest `v<semver>` or `<id>-v<semver>` tag that is
-        not a prerelease, else the newest prerelease, else the one version there is. Another
-        installed version is switched. A change of source, including a different Git
-        ref or subdirectory, requires uninstalling first. Login details do not affect
-        source identity. Installing copies files and executes none.
-
-        Raises:
-            Refused: A change of source, an unknown or unfetched flowverse, flow or
-                version, a version with no `hmz.toml` of type `flow` and that id, or a failed
-                fetch or copy. 409 while an epic is going.
-        """
-
-    def uninstall(self, flow: str) -> bool:
-        """Remove an installed flow; return whether it was installed.
-
-        Raises:
-            Refused: It cannot be removed; 409 while an epic is going.
-        """
-
-    def installed(self) -> list[Installed]:
-        """Every installed flow, by flowverse then id."""
-
-    def updates(self) -> list[Update]:
-        """Every installed flow at a `v<semver>` tag with a newer one from the same source."""
-
-    def edited(self, one: Flowverse) -> bool:
-        """Whether its clone holds changes a fetch would discard; `False` for a non-clone."""
-
-    def plain(self, url: str) -> str:
-        """`url` with credentials removed."""
-
-    def whence(self, one: Flowverse, nowhere: str = "-") -> str:
-        """The credential-free URL, or where the flows are.
-
-        `local`: `your own flows in .hmz/flows`; `user`: `your own flows in <dir>`, the
-        user's flows in this machine's data directory, a leading home written `~`; `nowhere`
-        for a directory nothing names any more.
+            Refused: 400, `catalog` is no id; 404, it cannot be fetched or holds no catalogue.
         """
 
 class EnvDrivers:
     """The env drivers of a workspace and its daemon's machine (`envdrivers.*`).
 
     An env driver is a directory or archive whose root `hmz.toml` says
-    `type = "env-driver"`. An id resolves in order to a user driver (`user`), one installed
-    from a flowverse (`flowverse`) or one shipped in hmz (`builtin`). A project source
+    `type = "env-driver"`. An id resolves in order to a user driver (`user`) or one shipped
+    in hmz (`builtin`). A project source
     under `.hmz/envdrivers` requires `install` first. Reinstall after editing the source.
     Every member raises `OSError` where the daemon cannot be reached or started.
     """
@@ -634,24 +531,21 @@ class EnvDrivers:
     def find(self, id: str) -> EnvDriverRecord | None:  # noqa: A002
         """The driver `id` is answered by, or `None` for one no place holds."""
 
-    def install(self, source: str, version: str = "") -> EnvDriverRecord:
+    def install(self, source: str) -> EnvDriverRecord:
         """Install a driver and the Python packages its `dependencies` name; return it.
 
-        `source` is `@<verse>/<id>`, one the fetched flowverse lists, installed into that
-        flowverse's drivers, `version` being one of its versions or `""` for the default; or
-        an absolute path to a directory or archive on the daemon's machine,
+        `source` is an absolute path to a directory or archive on the daemon's machine,
         `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
-        drivers, `version` being `""`. An installed one of the same id is replaced. Installing
+        drivers. An installed one of the same id is replaced. Installing
         copies files and runs `uv pip install --target`; it executes no file of the driver.
 
         Raises:
-            Refused: No env driver there, a `version` for a source that is no flowverse's, a
-                `requires-python` excluding the daemon's Python, `uv` missing, or a failed
-                fetch or install; 409 while an epic is going.
+            Refused: No env driver there, a `requires-python` excluding the daemon's Python,
+                `uv` missing, or a failed fetch or install; 409 while an epic is going.
         """
 
     def remove(self, id: str) -> bool:  # noqa: A002
-        """Remove the nearest installed copy of `id`, or `@<verse>/<id>`'s; return whether one was.
+        """Remove the user's installed copy of `id`; return whether there was one.
 
         Raises:
             Refused: A project source or a driver without an install record.
@@ -663,8 +557,8 @@ class HarnessDrivers:
 
     A harness driver drives one coding agent CLI. A harness driver package is a directory or
     archive whose root `hmz.toml` says `type = "harness-driver"`. Names resolve in order to
-    user drivers (`user`), drivers installed from a flowverse (`flowverse`) and those shipped
-    in hmz (`builtin`). Project sources under `.hmz/harnessdrivers` require `install` first.
+    user drivers (`user`) and those shipped in hmz (`builtin`). Project sources under
+    `.hmz/harnessdrivers` require `install` first.
     Reinstall after edits. Listing can import active and shadowed drivers on the daemon.
     Every member raises `OSError` where the daemon cannot be reached or started.
     """
@@ -686,7 +580,7 @@ class HarnessDrivers:
         when building its response. Returns the installed package.
 
         Raises:
-            Refused: No harness driver there, `@<verse>/<id>`, a `requires-python` excluding
+            Refused: No harness driver there, a `requires-python` excluding
                 the daemon's Python, `uv` missing, or a failed fetch or install; 409 while an
                 epic is going.
         """
@@ -1042,12 +936,13 @@ class Epics:
     def resumed(self, flow: str) -> str | None:
         """The epic `resume=True` of `flow` would pick up, or `None`.
 
-        Asked of the flow as it is on offer, and chosen by its canonical ref as `Hmz.run`
-        chooses one: what else stands in the way of picking that one up (`barred`)
-        refuses the run, never an older epic in its place.
+        Asked of the flow as `Flows.declared` loads it, by its path or id, and chosen by
+        its ref as `Hmz.run` chooses one: what else stands in the way of picking that one
+        up (`barred`) refuses the run, never an older epic in its place.
 
         Raises:
-            Refused: 404, `flow` is not on offer or cannot be loaded.
+            Refused: 404, no package where `flow` says, or an entry it does not have; 400,
+              one that cannot be loaded.
         """
 
     def attempt(self, attempt: str) -> tuple[str, str]:
@@ -1279,6 +1174,8 @@ class Client:
     @property
     def btw(self) -> Any: ...
     @property
+    def catalog(self) -> Any: ...
+    @property
     def chats(self) -> Any: ...
     @property
     def envdrivers(self) -> Any: ...
@@ -1290,8 +1187,6 @@ class Client:
     def files(self) -> Any: ...
     @property
     def flows(self) -> Any: ...
-    @property
-    def flowverses(self) -> Any: ...
     @property
     def harnessdrivers(self) -> Any: ...
     @property
@@ -1546,18 +1441,16 @@ class EnvDriverInstall:
 class EnvDriverRecord:
     """One env driver.
 
-    `origin` is `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
-    `at` its directory or archive and `site` the directory its dependencies are installed in,
-    `""` for none, both on the daemon's machine; `object` is `<module>:<attr>`; `pool` is
-    `accelerated`, `compute` or `none`; `installed` is `None` for one no install put there;
-    `ready` is whether `site` is `""` or there.
+    `origin` is `user` or `builtin`; `at` its directory or archive and `site` the directory its
+    dependencies are installed in, `""` for none, both on the daemon's machine; `object` is
+    `<module>:<attr>`; `pool` is `accelerated`, `compute` or `none`; `installed` is `None` for one
+    no install put there; `ready` is whether `site` is `""` or there.
     """
 
     id: str
     name: str
     description: str
     origin: str
-    verse: str
     at: str
     object: str
     env_mixins: tuple[str, ...]
@@ -1583,21 +1476,19 @@ class HarnessDriverInstall:
 class HarnessDriverPackage:
     """One harness driver.
 
-    `name` is the product it drives; `origin` is `user`, `flowverse` or `builtin`;
-    `verse` is its flowverse or `""`; `at` its directory or archive and `site` the directory
-    its dependencies are installed in, `""` for none, both on the daemon's machine; `object`
-    is `<module>:<attr>`; `aliases` every other name `-a` may call it; `agent_mixins` the
-    agent mixins it serves as `agent-mixins` spells them; `reflective` the modes of a
-    reflective tool it takes; `environment` whether its turns work in an environment;
-    `installed` is `None` for one no install put there; `ready` is whether `site` is `""` or
-    there; `loads` whether its object imports and is a harness driver, `error` why not or `""`.
+    `name` is the product it drives; `origin` is `user` or `builtin`; `at` its directory or archive
+    and `site` the directory its dependencies are installed in, `""` for none, both on the daemon's
+    machine; `object` is `<module>:<attr>`; `aliases` every other name `-a` may call it;
+    `agent_mixins` the agent mixins it serves as `agent-mixins` spells them; `reflective` the modes
+    of a reflective tool it takes; `environment` whether its turns work in an environment;
+    `installed` is `None` for one no install put there; `ready` is whether `site` is `""` or there;
+    `loads` whether its object imports and is a harness driver, `error` why not or `""`.
     """
 
     id: str
     name: str
     description: str
     origin: str
-    verse: str
     at: str
     object: str
     aliases: tuple[str, ...]
@@ -1925,14 +1816,6 @@ class Strategy:
     about: str
 
 @type_check_only
-class Offer:
-    """`whose` is a flowverse, `local` or `user`; `name` is the text `-f` takes."""
-
-    whose: str
-    name: str
-    about: str
-
-@type_check_only
 class AgentRole:
     name: str
     declared: type
@@ -1949,7 +1832,8 @@ class AgentRole:
 class Declared:
     """A flow as `flows.get` answers it: what it declares, and what the workspace last set.
 
-    `params` is its params as a JSON Schema; `resumes` whether an epic of it in the workspace
+    `entries` are those of its package's `hmz.toml`; `params` is its params as a JSON
+    Schema; `resumes` whether an epic of it in the workspace
     is to be picked up now; `resumed` the epic `resume=True` chooses, by name (`""` for
     none), which `Epics.standing` may yet say stands in the way (`barred`); `remembered`
     what the workspace last set it up with: `agents`,
@@ -1960,6 +1844,7 @@ class Declared:
     name: str
     ref: str
     description: str
+    entries: tuple[Entry, ...]
     resumable: bool
     resumes: bool
     resumed: str
@@ -2019,103 +1904,23 @@ class LiveCall:
     resumable: bool
 
 @type_check_only
-class Flowverse:
-    """`url` is credential-free, and `""` for `local` and `user`.
-
-    `error` is why it lists no flow -- no `hmz.toml` at its root, or one of another type --
-    and `""` for none. `source` is `git`, `archive` (an `https://` archive) or `local` (a
-    directory or archive on the daemon's machine). `origin` is `builtin` for `official`,
-    `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, and `user` for
-    any other: a ref to a flowverse in the user's flows, `add`'s or hand-written alike, or one
-    nothing names any more. Both are `""` for `local` and `user`, and `source` for one nothing
-    names any more.
-    """
-
-    name: str
-    url: str
-    fetched: bool
-    fixed: bool
-    error: str
-    source: str
-    origin: str
-
-@type_check_only
-class Index(NamedTuple):
-    """`error` is why it lists nothing, `""` for none."""
-
-    verse: str
-    flows: tuple[Listed, ...]
-    skipped: tuple[Skipped, ...]
-    error: str
-    def find(self, flow: str) -> Listed | None: ...
-
-@type_check_only
-class Listed:
-    """A flow a flowverse lists: `kind` is `flow` for one it holds, `ref` for one it points at.
-
-    `url` is credential-free; `path` the directory of the flowverse it is in, `""` for a
-    ref to a flow. `versions` are the `v<semver>` versions newest first, then the rest; a
-    ref to a flow at `#<dir>` without `@<ref>` has no tag `<other>-v<semver>` of another directory.
-    `entries` are the entry points its `hmz.toml` declares, by key: always for a flow it
-    holds, and for a ref to a flow only where its default version is on the daemon's machine
-    already, `()` otherwise.
-    """
-
-    id: str
-    kind: str
-    name: str
-    description: str
-    url: str
-    path: str
-    versions: tuple[Version, ...]
-    chosen: str
-    entries: tuple[Entry, ...]
-    def version(self, said: str) -> Version | None: ...
-    def default(self) -> Version | None: ...
-
-@type_check_only
 class Entry:
-    """An entry point, called `<id>:<key>`; `name` and `description` are `""` where undeclared."""
+    """An entry of a package; `name` and `description` are `""` where undeclared."""
 
     key: str
     name: str
     description: str
 
 @type_check_only
-class Version:
-    """`version` is a tag, the ref a ref to a flow names, or `current`.
+class CatalogFlow:
+    """A flow a catalogue lists.
 
-    `semver` is whether it is `v<semver>` or `<id>-v<semver>`; `commit` is `""` where unknown.
+    Its whole id, its line, and the tags of its repository, newest first.
     """
 
-    version: str
-    semver: bool
-    prerelease: bool
-    ref: str
-    commit: str
-
-@type_check_only
-class Installed:
-    """`skills` maps each skill URL the roles name to the skills fetched from it at install.
-
-    `version` is a tag, a ref or `current`; `commit` is `""` for what is no repository; `url`
-    is credential-free; `called` is the name it is offered under, which `install` and
-    `uninstall` take.
-    """
-
-    verse: str
     id: str
-    version: str
-    commit: str
-    url: str
-    path: str
-    skills: dict[str, list[str]]
-    called: str
-
-@type_check_only
-class Update(NamedTuple):
-    installed: Installed
-    version: str
+    description: str
+    versions: tuple[str, ...]
 
 @type_check_only
 class Standing(NamedTuple):
@@ -2148,13 +1953,6 @@ class Standing(NamedTuple):
     barred: str
     line: tuple[str, ...]
     liveness: str
-
-@type_check_only
-class Skipped(NamedTuple):
-    """`at` is the entry's directory or archive on the daemon's machine."""
-
-    at: Path
-    why: str
 
 @type_check_only
 class Ran(tuple[Any, ...]):

@@ -1,17 +1,14 @@
-//! Where a flow, a flowverse or a driver is: a git repository, an archive, or a path.
+//! Where a driver is: a git repository, an archive, or a path.
 
 use std::ffi::OsStr;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, percent_encode};
+use percent_encoding::percent_decode_str;
 use regex::Regex;
 
-use super::digest::blake2b;
 use super::host;
-use super::names::{check_name, is_cut, parted, plain, quoted};
-use crate::api::workspace::resolved;
+use super::names::{is_cut, parted, plain, quoted};
 
 /// What was written, quoted, without what is signed into a URL of it.
 fn shown(said: &str) -> String {
@@ -234,60 +231,6 @@ pub fn inside(said: &str, whole: &str) -> Result<String, String> {
     })
 }
 
-/// What a source is told apart by: the same for two spellings of one repository, ref and
-/// directory, and for a path by where its links lead. "" for a path that is not whole.
-pub fn key(url: &str) -> Result<String, String> {
-    if !url.contains("://") {
-        let at = expanded(url);
-        return Ok(if at.is_absolute() {
-            resolved(&at)
-        } else {
-            String::new()
-        });
-    }
-    let unsigned = |netloc: &str| {
-        let host = netloc.rsplit('@').next();
-        host.unwrap_or("").to_lowercase()
-    };
-    if !url.starts_with("git+") {
-        let mut split = Split::of(url);
-        split.netloc = unsigned(&split.netloc);
-        return Ok(split.whole());
-    }
-    let one = repository(url.trim())?;
-    let mut split = Split::of(&one.url);
-    split.netloc = unsigned(&split.netloc);
-    let mut path = split.path.trim_end_matches('/').to_owned();
-    if split.scheme == "file" {
-        let bytes: Vec<u8> = percent_decode_str(&path).collect();
-        let at = PathBuf::from(std::ffi::OsString::from_vec(bytes));
-        path = escaped(Path::new(&resolved(&at)));
-    } else if split.host() == "github.com"
-        && let Some(short) = path.strip_suffix(".git")
-    {
-        path = short.to_owned();
-    }
-    if let Some(at) = &one.at {
-        path.push('@');
-        path.push_str(at);
-    }
-    split.path = path;
-    split.fragment = one.within;
-    Ok(format!("git+{}", split.whole()))
-}
-
-/// Where the clone or the archive of a source is kept, of the directory flowverses are kept in.
-pub fn kept_at(name: &str, url: &str) -> Result<PathBuf, String> {
-    check_name(name)?;
-    let digest = blake2b(key(url)?.as_bytes(), 16);
-    let at = Path::new(name);
-    Ok(if url.starts_with("git+") {
-        at.join("clones").join(digest)
-    } else {
-        at.join("downloads").join(digest).join(downloaded(url))
-    })
-}
-
 /// Whether `at`, its links followed, is `root` or under it.
 pub fn is_within(at: &Path, root: &Path) -> bool {
     match (at.canonicalize(), root.canonicalize()) {
@@ -354,17 +297,6 @@ pub fn host_of(url: &str) -> String {
     host.split(':').next().unwrap_or("").to_ascii_lowercase()
 }
 
-/// A path as a `file://` URL writes it.
-fn escaped(at: &Path) -> String {
-    const KEPT: &AsciiSet = &NON_ALPHANUMERIC
-        .remove(b'/')
-        .remove(b'_')
-        .remove(b'.')
-        .remove(b'-')
-        .remove(b'~');
-    percent_encode(at.as_os_str().as_bytes(), KEPT).to_string()
-}
-
 /// A URL in its parts, read leniently: what is there is never changed but for the scheme's case.
 #[derive(Debug, Clone, Default)]
 struct Split {
@@ -396,11 +328,6 @@ impl Split {
         one.query = query.to_owned();
         one.fragment = fragment.to_owned();
         one
-    }
-
-    fn host(&self) -> String {
-        let host = self.netloc.rsplit('@').next().unwrap_or("");
-        host.split(':').next().unwrap_or("").to_lowercase()
     }
 
     fn whole(&self) -> String {
@@ -475,11 +402,6 @@ mod tests {
                 };
                 assert_eq!(said, struck(url, &case[name]), "{name} of {url}");
             }
-            if let Some(was) = case.get("key") {
-                assert_eq!(json!(key(url.trim()).unwrap()), *was, "{url}");
-                let at = kept_at("x", url.trim()).unwrap();
-                assert_eq!(json!(at), case["kept"], "{url}");
-            }
         }
         assert!(all.len() > 150);
     }
@@ -529,22 +451,6 @@ mod tests {
             );
             assert_eq!(Source::published(&url).unwrap().tail(), "x");
         }
-    }
-
-    #[test]
-    fn a_path_is_told_apart_by_where_it_leads() {
-        let root = tempfile::tempdir().unwrap();
-        let real = root.path().canonicalize().unwrap().join("real one");
-        std::fs::create_dir(&real).unwrap();
-        let link = root.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let of = |said: &str| key(said).unwrap();
-        assert_eq!(of(link.to_str().unwrap()), real.to_str().unwrap());
-        assert_eq!(of("./real"), "");
-        assert_eq!(
-            of(&format!("git+file://{}", link.display())),
-            of(&format!("git+file://{}/", real.display()).replace(' ', "%20"))
-        );
     }
 
     proptest! {

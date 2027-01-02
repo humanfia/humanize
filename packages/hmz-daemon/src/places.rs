@@ -151,14 +151,6 @@ impl Places {
         self.data.join("harnessdrivers")
     }
 
-    pub fn flows_dir(&self) -> PathBuf {
-        self.data.join("flows")
-    }
-
-    pub fn flowverses_dir(&self) -> PathBuf {
-        self.data.join("flowverses")
-    }
-
     pub fn prices_json(&self) -> PathBuf {
         self.machine.join("prices.json")
     }

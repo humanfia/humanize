@@ -32,6 +32,7 @@ def test_its_manifest_says_what_local_always_could_do() -> None:
         "env-mixins": ["cpu", "memory", "gpu", "image"],
         "pool": "none",
         "here-default": True,
+        "standing": True,
     }
 
 

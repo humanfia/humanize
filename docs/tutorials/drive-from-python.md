@@ -20,15 +20,14 @@ Write a Python script with `hmz.sdk` to run a flow, print agent events, answer q
 
 ## 1. Add a flow to the project
 
-Save this flow as `.hmz/flows/ship/__init__.py` in your project, and describe it in `.hmz/flows/ship/hmz.toml` beside it. Prefix the manifest's `id` with `@local/` to run this project flow as `@local/ship`.
+Save this flow as `flows/ship/__init__.py` in your project, and describe it in `flows/ship/hmz.toml` beside it. You run it by its path, `./flows/ship`.
 
 ```toml
 format = "0"
 type = "flow"
-id = "ship"
 name = "ship"
 
-[entries.ship]
+[entries.main]
 function = "__init__:ship"
 ```
 
@@ -93,7 +92,7 @@ Save this script as `drive.py` in the project directory:
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "@local/ship",
+    "./flows/ship",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},

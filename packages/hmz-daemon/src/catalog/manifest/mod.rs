@@ -31,7 +31,7 @@ pub const FILE: &str = "hmz.toml";
 pub const TYPES: [&str; 5] = ["flow", "flowverse", "env-driver", "harness-driver", "ref"];
 
 /// What a ref may stand for.
-const OF: [&str; 4] = ["flow", "flowverse", "env-driver", "harness-driver"];
+const OF: [&str; 3] = ["flow", "env-driver", "harness-driver"];
 
 /// The `order` of a harness driver that gives none.
 pub const ORDERLESS: i64 = 1000;
@@ -54,14 +54,19 @@ pub struct Flowverse {
     pub flows: String,
 }
 
-/// What stands for a flow, a flowverse or a driver that is somewhere else.
+/// What stands for a flow or a driver that is somewhere else: an entry of a catalogue, or a driver
+/// behind a ref.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ref {
     /// The type of what it stands for.
     pub of: String,
-    /// Where that is, as written.
+    /// Of a driver: where that is, as written; "" for a flow.
     pub url: String,
     pub source: Source,
+    /// Of a flow: its id; "" for a driver.
+    pub id: String,
+    /// One line about it.
+    pub description: String,
 }
 
 impl Manifest {
@@ -216,6 +221,7 @@ fn reference(table: &Table) -> Result<Ref, String> {
     };
     format(&mut top)?;
     let (mut of, mut url) = (String::new(), String::new());
+    let (mut id, mut description) = (String::new(), String::new());
     let mut source = Source::Path(String::new());
     if let Some(target) = within(&mut top, "ref", "Target") {
         let mut target = Checked {
@@ -227,17 +233,38 @@ fn reference(table: &Table) -> Result<Ref, String> {
             target.wrong("of", "Field required");
         }
         of = target.one_of("of", &OF).unwrap_or_default();
-        let before = target.faults.count();
-        url = target.required("url");
-        if target.faults.count() == before {
-            match Source::reached(&url) {
-                Ok(read) => source = read,
-                Err(why) => target.wrong("url", why),
+        description = target.text("description").unwrap_or_default();
+        if of == "flow" {
+            id = target.required("id").trim().to_owned();
+            let is_id = matches!(
+                crate::flow_refs::parse(&id),
+                Ok(crate::flow_refs::FlowRef::Id { .. })
+            );
+            if !id.is_empty() && !is_id {
+                target.wrong(
+                    "id",
+                    "is no id of a flow, as the rule flow-ref of hmz-run(1) has one",
+                );
             }
+        } else {
+            let before = target.faults.count();
+            url = target.required("url");
+            if target.faults.count() == before {
+                match Source::reached(&url) {
+                    Ok(read) => source = read,
+                    Err(why) => target.wrong("url", why),
+                }
+            }
+            url = url.trim().to_owned();
         }
-        url = url.trim().to_owned();
     }
-    faults.or(Ref { of, url, source })
+    faults.or(Ref {
+        of,
+        url,
+        source,
+        id,
+        description,
+    })
 }
 
 /// A table that has to be there, of the top one.
@@ -255,7 +282,6 @@ fn within<'a>(top: &mut Checked<'a>, key: &str, what: &str) -> Option<&'a Table>
 
 /// Reads a flow or a driver.
 fn package(table: &Table, kind: Kind) -> Result<PluginManifest, String> {
-    static FLOW: LazyLock<Regex> = LazyLock::new(|| pattern_of(r"[a-z][a-z0-9_-]*"));
     static DRIVER: LazyLock<Regex> = LazyLock::new(|| pattern_of(r"[a-z][a-z0-9-]*"));
     let mut faults = Faults::default();
     let mut top = Checked {
@@ -271,24 +297,28 @@ fn package(table: &Table, kind: Kind) -> Result<PluginManifest, String> {
         Some(top.named("name"))
     };
     let description = top.text("description").unwrap_or_default();
-    let url = published(&mut top);
+    // A flow is named by where it is: it says no id of its own, nor where it is published.
+    let url = match kind {
+        Kind::Flow => None,
+        _ => published(&mut top),
+    };
     let (dependencies, requires_python) = match kind {
         Kind::Flow => (flows_need(&mut top), None),
         _ if program => Default::default(),
         _ => python(&mut top),
     };
     let before = top.faults.count();
-    let id = top.required("id");
-    if top.faults.count() == before {
-        let (is, what, shape) = match kind {
-            Kind::Flow => (FLOW.is_match(&id), "a flow", "[a-z][a-z0-9_-]*"),
-            Kind::Env => (DRIVER.is_match(&id), "an env driver", "[a-z][a-z0-9-]*"),
-            Kind::Harness => (DRIVER.is_match(&id), "a harness", "[a-z][a-z0-9-]*"),
+    let id = match kind {
+        Kind::Flow => String::new(),
+        _ => top.required("id"),
+    };
+    if kind != Kind::Flow && top.faults.count() == before && !DRIVER.is_match(&id) {
+        let what = match kind {
+            Kind::Env => "an env driver",
+            _ => "a harness",
         };
-        if !is {
-            let said = quoted(&id);
-            top.wrong("id", format!("{said} is not {what} id: {shape}"));
-        }
+        let said = quoted(&id);
+        top.wrong("id", format!("{said} is not {what} id: [a-z][a-z0-9-]*"));
     }
     let exec = program.then(|| exec(&mut top, kind)).flatten();
     let mut one = PluginManifest {

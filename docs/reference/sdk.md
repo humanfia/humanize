@@ -22,7 +22,7 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `Ask` | frozen dataclass | One question put to an `Outworlder` role. |
 | `Refused` | exception | A run or request refused before anything ran, or an epic its flow refused as it ran. |
 | `Flows` | class | Available flows. `Hmz().flows`. |
-| `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
+| `Catalog` | class | The flows a catalogue lists, to look at. `Hmz().catalog`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Machines` | class | Saved machines. `Hmz().machines`. |
 | `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
@@ -55,7 +55,7 @@ class Hmz:
 | `workspace` | `Path` | The project directory. |
 | `settings` | `Settings` | Settings of this workspace and machine, as this machine's daemon keeps them: `get()` and `set(**settings)` return the dict `settings.get` answers, `forget()` returns whether the workspace had a setup to forget. `set` takes `chat`, `prefer`, `details`, `harness_sessions`, `reports`, `backup`, `listen`, and `ice_servers`; it raises `Refused` for a value the daemon refuses and writes nothing. Internal type; see [settings.toml](settings.md) for keys. |
 | `flows` | `Flows` | [Flows](#flows). |
-| `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
+| `catalog` | `Catalog` | [Catalog](#catalog). |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
 | `machines` | `Machines` | [Machines](#machines). |
 | `env_drivers` | `EnvDrivers` | [EnvDrivers](#envdrivers). |
@@ -131,7 +131,7 @@ Raises `OSError` if the daemon is unreachable. Raises `Refused` with the same me
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "goal",
+    "github.com/humanfia/basic-flows/goal",
     "add a discount code to checkout",
     agents={"worker": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -276,53 +276,42 @@ Raised when a run or a daemon/host request is refused before execution, and when
 
 ## Flows {#flows}
 
-Access via `Hmz().flows` or `Flows(workspace=None)`. Every call asks this machine's daemon (starting it if none runs) through `flows.*`, and raises `OSError` if it cannot be reached. `named` is a flow as `all()` names it.
+Access via `Hmz().flows` or `Flows(workspace=None)`. A `flow` is a path or an id, as `hmz run -f` takes it; a relative path is taken from the workspace, and any other text is refused with `Refused` (400). Every call asks this machine's daemon (starting it if none runs) through `flows.*`, and raises `OSError` if it cannot be reached.
 
 | Member | Returns | What it does |
 | --- | --- | --- |
-| `verses` | `Flowverses` | Property. |
-| `all()` | list of `Offer` | Every runnable flow, named as `-f` takes it. |
-| `about(named)` | `str` | One-line description, or `""` if the flow has none or is not on offer. |
-| `declared(named)` | `Declared` | The flow's roles, params as a JSON Schema, and what the workspace last set it up with. Raises `Refused` (404) if the flow is not on offer or will not load. |
-| `resumes(named)` | `bool` | Whether the flow is resumable: `declared(named).resumable`. |
-| `fork(named)` | `str` | Copies a flow, its local imports and its skills into the project's `.hmz/flows/` as `@local/<id>` (or `@user/<id>` if `.hmz` was a Humanize home). Returns the directory path. Raises `Refused` if not a flow, already present, or the copy fails. |
+| `declared(flow, flow_env=None)` | `Declared` | The flow's entry points, roles, params as a JSON Schema, and what the workspace last set it up with. Its code is read where an epic of it would run, on the machine of `flow_env`: an id is fetched there, and its code runs there as you, outside the sandbox. Raises `Refused`: 404 where no flow is where it says or it has no such entry point, 400 where it will not load, 409 for a `flow_env` whose driver makes what it opens, a container or a job, where nothing is read before an epic starts. |
+| `resumes(flow, flow_env=None)` | `bool` | Whether an epic of the flow can be picked up: `declared(flow, flow_env).resumable`. |
 | `running()` | tuple of `LiveCall` | Active flow calls in the daemon, oldest first. |
 
 ```python
 from hmz.sdk import Hmz
 
-for offer in Hmz().flows.all():
-    print(offer.name, "·", offer.about)
+declared = Hmz().flows.declared("github.com/humanfia/basic-flows/goal")
+print(declared.ref, [role.name for role in declared.agents])
 ```
 
-## Flowverses {#flowverses}
+## Catalog {#catalog}
 
-Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or `@<flowverse>/<id>` for others. Every call but `plain` and `whence` asks this machine's daemon through `flowverses.*`, and raises `OSError` if it cannot be reached; what the daemon refuses raises `Refused`, a `ValueError`.
+Access via `Hmz().catalog` or `Catalog()`. A catalogue is for looking alone: nothing it lists is fetched or run.
 
-| Method | Returns | What it does |
+| Member | Returns | What it does |
 | --- | --- | --- |
-| `all()` | list of `Flowverse` | Lists `official`, then flowverses named by a ref, then those without a ref, then `local` and `user`. Each of the two middle groups is sorted by flowverse name. |
-| `nearest()` | list of `Flowverse` | Bare names follow the order from `all()` with `user` moved to the front and `local` omitted. |
-| `find(name)` | `Flowverse` or `None` | Flowverse with that name. |
-| `add(url, name="")` | `Flowverse` | Writes a ref to the flowverse at `url` (`git+<url>[@<ref>][#<dir>]`, an `https://` archive URL, or an absolute path to a directory or archive) into the daemon's user flows and fetches it, installing nothing. `""` names it after the end of `url`. Raises `Refused` for another `url`, taken, reserved, or invalid names, a failed fetch, or no `hmz.toml` of type `flowverse` at its root. |
-| `fetch(name)` | `Flowverse` | Refreshes the clone or archive and the refs' tags. Different Git sources, including different pins or subdirectories, have separate clones. Raises `Refused` for unknown or unfetchable flowverses, or if the fetch fails. |
-| `remove(name)` | `bool` | Deletes its ref, what was fetched, and all flows installed from it. Raises `Refused` for `official`, `local`, `user`, and (409) while an epic runs. |
-| `index(name)` | `Index` | Its flows and every version of each, as last fetched, or empty if unfetched or unknown. |
-| `install(flow, version="")` | list of `Installed` | Installs a version, or switches to it if installed. `""` selects the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is. Returns the one flow. Uninstall before changing sources, including a Git pin or subdirectory. Raises `Refused` for missing flows or versions, a version holding no flow of that id, or a failed fetch or copy, and (409) while an epic runs. |
-| `uninstall(flow)` | `bool` | Removes an installed flow. Raises (409) while an epic runs. |
-| `installed()` | list of `Installed` | Installed flows and their versions. |
-| `updates()` | list of `Update` | Installed flows at a `v<semver>` tag with a newer version from the same source. |
-| `holds(one)` | list of `Offer` | The flows on offer from that flowverse. |
-| `edited(one)` | `bool` | Whether the clone has local changes that a fetch would overwrite. |
-| `plain(url)` | `str` | URL with credentials stripped. |
-| `whence(one, nowhere="-")` | `str` | Sanitized source URL, or for `local` and `user` where their flows are, safe to display. |
+| `flows(catalog="")` | list of `CatalogFlow` | Every flow the catalogue lists, in its order: the public one, `github.com/humanfia/flowverse`, or the one whose id `catalog` is. Raises `Refused`: 400 where `catalog` is no id, 404 where it cannot be fetched or holds no catalogue. |
+
+```python
+from hmz.sdk import Hmz
+
+for one in Hmz().catalog.flows():
+    print(one.id, "·", one.description, "·", ", ".join(one.versions[:3]))
+```
 
 ## EnvDrivers {#envdrivers}
 
 Access via `Hmz().env_drivers`, or `EnvDrivers(workspace)`. An env driver is a directory or
 archive whose `hmz.toml` says `type = "env-driver"` (see
 [env-driver](hmz-toml.md#env-driver)). The daemon looks up an id in user drivers,
-then flowverse drivers, then built-ins. Call `install` with an absolute path to use a
+then built-ins. Call `install` with an absolute path to use a
 project source from `.hmz/envdrivers`. Reinstall after edits. Every call asks this machine's
 daemon through `envdrivers.*` and raises `OSError` if it cannot be reached. A refusal
 raises `Refused`.
@@ -331,11 +320,11 @@ raises `Refused`.
 | --- | --- | --- |
 | `all()` | list of `EnvDriverRecord` | The driver each id is answered by, by id. |
 | `find(id)` | `EnvDriverRecord` or `None` | The driver `id` is answered by. |
-| `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
-| `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
+| `install(source)` | `EnvDriverRecord` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
+| `remove(id)` | `bool` | Removes the installed copy of `id`. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
-An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user`, `flowverse` or
-`builtin`), `verse`, `at`, `object`, `env_mixins`, `pool`, `here_default`, `dependencies`,
+An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user` or
+`builtin`), `at`, `object`, `env_mixins`, `pool`, `here_default`, `dependencies`,
 `requires_python`, `url`, `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`
 (where its dependencies are installed, `""` for none) and `ready`.
 
@@ -344,7 +333,7 @@ An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user`, `flowver
 Access via `Hmz().harness_drivers`, or `HarnessDrivers(workspace)`. A harness driver drives one
 coding agent CLI. A harness driver package is a directory or archive whose `hmz.toml` says
 `type = "harness-driver"` (see [harness-driver](hmz-toml.md#harness-driver)); a name,
-its id or an alias, resolves to the user driver, then a flowverse driver, then a built-in.
+its id or an alias, resolves to the user driver, then a built-in.
 Call `install` to use a project source from `.hmz/harnessdrivers`. Reinstall after edits.
 Listing and the responses to installation and removal can import active and shadowed
 drivers on the daemon's machine. Every call
@@ -355,11 +344,11 @@ reached; what the daemon refuses raises `Refused`.
 | --- | --- | --- |
 | `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id. |
 | `find(id)` | `HarnessDriverPackage` or `None` | The driver `id`, its id or an alias, is answered by. |
-| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
+| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
 A `HarnessDriverPackage` has `id`, `name` (the product it drives), `description`, `origin`
-(`user`, `flowverse` or `builtin`), `verse`, `at`, `object`, `aliases`,
+(`user` or `builtin`), `at`, `object`, `aliases`,
 `agent_mixins`, `reflective`, `environment`, `dependencies`, `requires_python`, `url`,
 `installed` (`None`, or `version`, `commit`, `url` and `path`), `site`, `ready`, `loads`
 (whether its object imports and is a harness driver) and `error` (why not, `""` where it does).
@@ -536,17 +525,12 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `AgentSpec` | `role`, `harness`, `provider`, `model`, `effort`, `cli`, `nous` |
 | `EnvSpec` | `role`, `driver`, `provider`, `workdir` |
 | `Opened` | `key` (`<agent>/<n>`), `role`, `agent`, `cli`, `model`, `person`, `env`, `harness` |
-| `Offer` | `whose`, `name`, `about` |
-| `Declared` | `name`, `ref`, `description`, `resumable`, `resumes`, `agents` (`DeclaredAgent`), `envs` (`DeclaredEnv`, pools included), `params` (a JSON Schema), `remembered` |
+| `Declared` | `name`, `ref`, `description`, `entries` (`Entry`), `resumable`, `resumes`, `agents` (`DeclaredAgent`), `envs` (`DeclaredEnv`, pools included), `params` (a JSON Schema), `remembered` |
 | `DeclaredAgent` | `name`, `required`, `auto`, `harness`, `permission`, `skills`, `clis` |
 | `DeclaredEnv` | `name`, `required`, `auto`, `cpu`, `memory`, `gpu`, `image`, `pool`, `max_cpu`, `total_cpu`, `max_memory`, `total_memory`, `max_gpu`, `total_gpu`, `max_gpu_memory`, `driver` |
+| `Entry` | `key`, `name`, `description` (`""` where its `hmz.toml` gives none) |
+| `CatalogFlow` | `id`, `description`, `versions` (the tags of its repository, newest first) |
 | `LiveCall` | `ref`, `name`, `depth`, `since` (the daemon's monotonic seconds), `id`, `parent`, `task`, `resumable` |
-| `Flowverse` | `name`, `url`, `fetched`, `fixed`, `error` (why it lists nothing, `""` for none) |
-| `Index` | `verse`, `flows` (`Listed`), `skipped`, `error`; method `find(id)` |
-| `Listed` | `id`, `kind` (`flow` or `ref`), `name`, `description`, `url`, `path`, `versions` (`Version`), `chosen`; methods `version(name)`, `default()` |
-| `Version` | `version` (a tag, a ref, or `current`), `semver`, `prerelease`, `ref`, `commit` |
-| `Installed` | `verse`, `id`, `version`, `commit`, `url`, `path`, `skills`, `called` |
-| `Update` | `installed`, `version` |
 | `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves`, `usable` (whether a turn of its harness runs under it, as the harness's driver says) |
 | `Way` | `name`, `about`, `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |

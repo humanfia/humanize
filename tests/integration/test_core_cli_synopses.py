@@ -152,7 +152,9 @@ class _Form:
         if more:
             self._atom()
             assert self._takes("]")
-        given = Typed((Word("a=1" if paired else "1", "place", name[1]),))
+        # A flow is named by a path or an id, and `./1` is a path.
+        alone = "./1" if name[1] == "REF" else "1"
+        given = Typed((Word("a=1" if paired else alone, "place", name[1]),))
         if more:
             given = Typed(given.least, ((Word("a=1", "place", name[1]),),))
         if self._takes("..."):

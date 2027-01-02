@@ -42,6 +42,7 @@ from tests.support.doubles_core import (
 )
 from tests.support.doubles_ssh import faked
 from tests.support.homes import setting
+from tests.support.integration import loop, place_loop
 from tests.support.records import ACCOUNTING, epics, lines
 from tests.support.unfenced import cannot_fence
 
@@ -376,6 +377,7 @@ ended = threading.Event()
 
 class Run:
     epic = None
+    declaration = {}
 
     def watch(self, heard): ...
     def opened(self, opens): ...
@@ -446,14 +448,18 @@ def _refused(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
 
 
 def test_goal_says_the_task_as_a_goal() -> None:
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
+    )
 
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.strip() == "goal met: win"
 
 
 def test_a_cost_limit_no_price_can_enforce_is_said_once() -> None:
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
+    )
 
     assert ran.returncode == 0, ran.stderr
     said = [
@@ -468,7 +474,13 @@ def test_what_a_model_nobody_prices_spent_is_recorded_as_not_known(
     project: Path,
 ) -> None:
     ran = hmz_run(
-        "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.output_tokens=1000", "win"
+        "-f",
+        loop("goal"),
+        "-a",
+        f"worker={AGENT}",
+        "-p",
+        "budget.output_tokens=1000",
+        "win",
     )
 
     assert ran.returncode == 0, ran.stderr
@@ -486,11 +498,11 @@ def test_a_price_list_replaced_while_an_epic_runs_changes_nothing_it_is_charged(
     project: Path,
 ) -> None:
     priced()
-    write_flow(project / ".hmz" / "flows", "repriced", REPRICED)
+    write_flow(project / "flows", "repriced", REPRICED)
 
     ran = hmz_run(
         "-f",
-        "@local/repriced",
+        "./flows/repriced",
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -510,7 +522,9 @@ def test_a_price_list_replaced_while_an_epic_runs_changes_nothing_it_is_charged(
 
 
 def test_a_run_that_ended_leaves_no_agents_temporary_directory_behind() -> None:
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
+    )
 
     assert ran.returncode == 0, ran.stderr
     left = [one.name for one in Path(tempfile.gettempdir()).glob("hmz.*")]
@@ -520,7 +534,7 @@ def test_a_run_that_ended_leaves_no_agents_temporary_directory_behind() -> None:
 def test_a_failed_first_turn_fails_the_run_with_what_the_cli_said() -> None:
     ran = hmz_run(
         "-f",
-        "ralph_loop",
+        loop("ralph_loop"),
         "-a",
         f"agent={AGENT}",
         "-p",
@@ -536,7 +550,13 @@ def test_a_failed_first_turn_fails_the_run_with_what_the_cli_said() -> None:
 def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None:
     # Long enough for a round on a busy machine too: what a run starts with is of its duration.
     ran = hmz_run(
-        "-f", "ralph_loop", "-a", f"agent={AGENT}", "-p", "budget.duration=15s", "work"
+        "-f",
+        loop("ralph_loop"),
+        "-a",
+        f"agent={AGENT}",
+        "-p",
+        "budget.duration=15s",
+        "work",
     )
 
     assert ran.returncode == 0, ran.stderr
@@ -556,7 +576,7 @@ def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None
 def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     project: Path,
 ) -> None:
-    write_flow(project / ".hmz" / "flows", "stopping", STOPPED)
+    write_flow(project / "flows", "stopping", STOPPED)
     going = subprocess.Popen(
         [
             sys.executable,
@@ -565,7 +585,7 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
                 "hmz",
                 "run",
                 "-f",
-                "@local/stopping:stopped",
+                "./flows/stopping:stopped",
                 "-p",
                 "budget.cost=1",
             ),
@@ -600,8 +620,8 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
 
 @pytest.mark.parametrize("does", ["_attaches", "start"])
 def test_a_run_stopped_as_it_starts_its_epic_ends(project: Path, does: str) -> None:
-    write_flow(project / ".hmz" / "flows", "stopping", STOPPED)
-    line = ("run", "-f", "@local/stopping:stopped", "-p", "budget.cost=1", "work")
+    write_flow(project / "flows", "stopping", STOPPED)
+    line = ("run", "-f", "./flows/stopping:stopped", "-p", "budget.cost=1", "work")
     ran = subprocess.run(
         [sys.executable, "-c", STOPS_EARLY, does, *line],
         capture_output=True,
@@ -724,7 +744,7 @@ def test_a_forced_end_takes_the_clock_off_the_terminal_where_it_can(
 def test_output_tokens_spent_cut_off_the_turn_that_spends_them(tmp_path: Path) -> None:
     ran = hmz_run(
         "-f",
-        "stateful_ralph",
+        loop("stateful_ralph"),
         "-a",
         f"agent={AGENT}",
         "-p",
@@ -765,7 +785,9 @@ def test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn(
     )
     setting("prices", value=str(listed))
 
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
+    )
 
     assert ran.returncode == 2, ran.stderr
     assert "hmz run: error:" in ran.stderr
@@ -805,7 +827,9 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
     hmz = Hmz(project)
 
     def checked() -> Run:
-        return hmz.run("goal", "win", agents={"worker": AGENT}, budget={"cost": 1})
+        return hmz.run(
+            loop("goal"), "win", agents={"worker": AGENT}, budget={"cost": 1}
+        )
 
     said = (
         f"nobody lists a price for {AGENT} (via worker), so cost=1 cannot stop what "
@@ -836,7 +860,9 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
         run.start()
     assert (refused.value.code, str(refused.value)) == (409, said)
 
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
+    )
 
     assert ran.returncode == 2, ran.stderr
     assert f"hmz run: error: {said}" in ran.stderr
@@ -853,7 +879,7 @@ def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
     fallback = "mcode/plain"
     Hmz(project).nous.put(Nous("smart", graph=chain([primary, fallback])))
     agents = {"worker": "smart"}
-    checked = Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
+    checked = Hmz(project).run(loop("goal"), "go", agents=agents, budget={"cost": 1})
     assert checked.holders == {
         "worker": (
             Predicted(f"{primary} (via worker=smart)", "start"),
@@ -862,7 +888,7 @@ def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
     }
     setting("strict_cost_caps", value=True)
     with pytest.raises(Refused, match="mcode/plain "):
-        Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
+        Hmz(project).run(loop("goal"), "go", agents=agents, budget={"cost": 1})
     # Nor is one checked before that was asked started.
     with pytest.raises(Refused, match="mcode/plain ") as refused:
         checked.start()
@@ -892,7 +918,9 @@ def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_can
     setting("strict_cost_caps", value=True)
 
     with pytest.raises(Refused) as refused:
-        Hmz(project).run("goal", "win", agents={"worker": AGENT}, budget={"cost": 1})
+        Hmz(project).run(
+            loop("goal"), "win", agents={"worker": AGENT}, budget={"cost": 1}
+        )
 
     via = f"(via worker={AGENT})"
     said = (
@@ -918,11 +946,11 @@ def test_strict_cost_caps_end_a_run_whose_spend_cannot_be_counted_refused(
 ) -> None:
     priced()
     setting("strict_cost_caps", value=strict)
-    write_flow(project / ".hmz" / "flows", "cached", CACHED)
+    write_flow(project / "flows", "cached", CACHED)
 
     ran = hmz_run(
         "-f",
-        "@local/cached",
+        "./flows/cached",
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -955,13 +983,13 @@ def test_strict_cost_caps_stop_every_turn_under_a_limit_that_cannot_count(
 ) -> None:
     priced()
     setting("strict_cost_caps", value=True)
-    write_flow(project / ".hmz" / "flows", "concurrent", CONCURRENT)
+    write_flow(project / "flows", "concurrent", CONCURRENT)
     said = tmp_path / "said.txt"
     began = time.monotonic()
 
     ran = hmz_run(
         "-f",
-        "@local/concurrent",
+        "./flows/concurrent",
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -978,7 +1006,7 @@ def test_strict_cost_caps_stop_every_turn_under_a_limit_that_cannot_count(
 def _chase(*more: str) -> subprocess.CompletedProcess[str]:
     return hmz_run(
         "-f",
-        "flame_chase",
+        loop("flame_chase"),
         "-a",
         f"first_chaser={AGENT}",
         "-a",
@@ -1061,7 +1089,7 @@ def test_a_graceful_output_token_limit_lets_its_turn_finish_under_a_hard_budget(
 ) -> None:
     ran = hmz_run(
         "-f",
-        "stateful_ralph",
+        loop("stateful_ralph"),
         "-a",
         f"agent={AGENT}",
         "-p",
@@ -1089,7 +1117,14 @@ def test_a_graceful_output_token_limit_lets_its_turn_finish_under_a_hard_budget(
 
 def test_json_writes_the_run_as_one_object_per_line() -> None:
     ran = hmz_run(
-        "--json", "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
+        "--json",
+        "-f",
+        loop("goal"),
+        "-a",
+        f"worker={AGENT}",
+        "-p",
+        "budget.cost=1",
+        "win",
     )
 
     assert ran.returncode == 0, ran.stderr
@@ -1228,16 +1263,16 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     hmz = Hmz(project)
 
     # A check starts nothing, and so does not ask what this machine can fence: the start does.
-    run = hmz.run("goal", "win", agents={"worker": AGENT}, budget={"cost": 1})
+    run = hmz.run(loop("goal"), "win", agents={"worker": AGENT}, budget={"cost": 1})
     with pytest.raises(Refused) as refused:
         run.start()
 
     said = str(refused.value)
     assert refused.value.code == 409
-    assert said.startswith(
-        "goal: 'worker': claude cannot be held to its permission on this machine"
+    assert ": 'worker': claude cannot be held to its permission on this machine" in said
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win"
     )
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
     assert ran.returncode == 2, ran.stderr
     assert f"hmz run: error: {said}" in ran.stderr
     # Refused before any epic was made or any agent started.
@@ -1366,7 +1401,7 @@ def test_the_check_says_what_would_hold_each_role(
 
     # Here, a fence: which this machine can put up is the start's to ask.
     assert hmz.run(
-        "goal", "win", agents={"worker": AGENT}, budget={"cost": 1}
+        loop("goal"), "win", agents={"worker": AGENT}, budget={"cost": 1}
     ).holders == {"worker": (Predicted(f"{AGENT} (via worker)", "start"),)}
     # Where the flow may put the role on another machine, it is decided as it is put there.
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
@@ -1430,7 +1465,7 @@ def test_a_wrong_agent_env_or_param_is_refused_before_anything_starts(
     # A limit of its own, so that the budget is never what is wrong, whichever of its limits
     # the case gets wrong.
     bounded = ["-p", "budget.output_tokens=1000000"]
-    said = _refused(capsys, "-f", "goal", *bounded, *argv, "hello")
+    said = _refused(capsys, "-f", loop("goal"), *bounded, *argv, "hello")
 
     assert "hmz run: error" in said
     assert says in said
@@ -1438,18 +1473,48 @@ def test_a_wrong_agent_env_or_param_is_refused_before_anything_starts(
 
 
 def test_a_loop_without_a_budget_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    said = _refused(capsys, "-f", "ralph_loop", "-a", f"agent={AGENT}", "work")
+    said = _refused(capsys, "-f", loop("ralph_loop"), "-a", f"agent={AGENT}", "work")
 
     assert "budget" in said
 
 
-def test_chat_names_a_flow_as_any_name_does_and_no_chat(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "named",
+    ["goal", "chat", "goal:main", "@official/goal", "git+https://github.com/o/r#goal"],
+)
+def test_a_flow_named_by_neither_a_path_nor_an_id_is_refused_with_the_forms(
+    tmp_path: Path, project: Path, named: str
 ) -> None:
-    said = _refused(capsys, "-f", "chat", "-a", f"assistant={AGENT}", "hello")
+    line = ("-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
 
-    assert "chat" in said
+    ran = hmz_run("-f", named, *line)
+
+    assert ran.returncode == 2, ran.stderr
+    assert "github.com/OWNER/REPO[/DIR][@VERSION]" in ran.stderr
+    assert "`hmz flow list`" in ran.stderr
+    assert "is the code of this directory" not in ran.stderr
+    assert epics(project) == []
     assert not started(tmp_path)
+
+
+def test_a_name_that_is_a_directory_here_is_refused_saying_so(
+    tmp_path: Path, project: Path
+) -> None:
+    place_loop("goal", project / "goal")
+
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+
+    assert ran.returncode == 2, ran.stderr
+    said = ran.stderr
+    # The forms first; then that `./goal` is this directory's code, not the published flow.
+    assert said.index("github.com/OWNER/REPO") < said.index("./goal")
+    assert "is the code of this directory" in said
+    assert epics(project) == []
+    assert not started(tmp_path)
+
+    ran = hmz_run("-f", "./goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip() == "goal met: win"
 
 
 def test_a_flow_that_is_not_there_is_refused(
@@ -1462,7 +1527,7 @@ def test_a_flow_that_is_not_there_is_refused(
 
 def test_a_role_left_out_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     said = _refused(
-        capsys, "-f", "rlar", "-a", f"actor={AGENT}", "-p", "budget.cost=1", "x"
+        capsys, "-f", loop("rlar"), "-a", f"actor={AGENT}", "-p", "budget.cost=1", "x"
     )
 
     assert "reviewer" in said

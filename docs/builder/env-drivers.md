@@ -945,9 +945,9 @@ Env drivers
   swarm            builtin
 ```
 
-A flow of one environment role, in `.hmz/flows/probe/` of a workspace:
+A flow of one environment role, in `flows/probe/` of a workspace:
 
-```python [.hmz/flows/probe/__init__.py]
+```python [flows/probe/__init__.py]
 from hmz.flows import Env, FilesEnvMixin, ShellEnvMixin, flow
 
 
@@ -963,13 +963,12 @@ async def probe(task: str, box: Box) -> None:
     print(system.strip(), "-", (await box.read("note.txt")).decode())
 ```
 
-```toml [.hmz/flows/probe/hmz.toml]
+```toml [flows/probe/hmz.toml]
 format = "0"
 type = "flow"
-id = "probe"
 name = "Probe"
 
-[entries.probe]
+[entries.main]
 function = "__init__:probe"
 ```
 
@@ -983,8 +982,8 @@ api_key = "sky-test-key"
 ```
 
 ```sh
-hmz run -f @local/probe -e box=dexec/work -p budget.duration=10m "probe"
-hmz run -f @local/probe -e box=skybox@lab/~/work -p budget.duration=10m "probe"
+hmz run -f ./flows/probe -e box=dexec/work -p budget.duration=10m "probe"
+hmz run -f ./flows/probe -e box=skybox@lab/~/work -p budget.duration=10m "probe"
 ```
 
 ```text
@@ -1030,12 +1029,11 @@ shows them as skipped. Review the code before running
 for all projects. It must contain no symbolic links or local dependency references.
 Reinstall after edits: what is running already goes on with the previous copy.
 
-Active drivers are found in three places. Of two drivers of one id, the nearer wins:
+Active drivers are found in two places. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
 | `user` | `~/.local/share/hmz/envdrivers/` | `hmz driver env install` of a path or URL. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/` | `hmz driver env install @<verse>/<id>`. |
 | `builtin` | Inside hmz | Shipped with it. |
 
 `hmz driver env install` takes:
@@ -1046,25 +1044,13 @@ Active drivers are found in three places. Of two drivers of one id, the nearer w
 | An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz driver env install ./sandbox-driver.tar.gz` |
 | A git repository | `hmz driver env install git+https://github.com/alex/sandbox-driver@v1.0.0` |
 | An archive's URL | `hmz driver env install https://example.com/sandbox-driver.tar.gz` |
-| A flowverse's entry | `hmz driver env install @team/sandbox --version v1.0.0` |
 
 Installing copies the driver in place of one installed under the same id, with
 its dependencies; `hmz driver env rm <id>` takes it away. Neither runs while an epic is going.
 
-To publish one in a flowverse, put the driver's directory, or a ref to it naming its
-repository, in the flowverse's `flows` directory beside its flows:
-
-```toml [flows/sandbox/hmz.toml]
-format = "0"
-type = "ref"
-
-[ref]
-of = "env-driver"
-url = "git+https://github.com/alex/sandbox-driver"
-```
-
-A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has them. See
-[Publish and version a flow](publishing.md).
+To publish one, put it in a public repository and tag its releases; users install it by
+the repository's URL, with the tag after `@`, as the table shows. A catalogue lists flows
+only.
 
 ## Read hmz's own
 

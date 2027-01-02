@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -1001,7 +1001,7 @@
      "flow: another type": "-32602 epic.start takes flow as string.",
      "flow: empty": "409 a flow to start is named",
      "flow: null": "-32602 epic.start takes flow as string.",
-     "flow: odd": "409 'no such/' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~",
+     "flow: odd": "409 \"no such/\" is no flow reference: \"no such\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone",
      "flow_env: another type": "-32602 epic.start takes flow_env as string or null.",
      "flow_env: empty": "409 a flow to start is named",
      "flow_env: odd": "400 -e 'flow_env=no such/': 'no such' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm",

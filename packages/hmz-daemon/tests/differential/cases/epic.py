@@ -178,7 +178,7 @@ def rests(client: Session, sub: str) -> None:
 def nothing_to_start(on: Side) -> None:
     client = on.start()
     where = str(on.project)
-    client.call("epic.start", sub="x", flow="one")
+    client.call("epic.start", sub="x", flow="./one")
     sub = attached(client, where)
     client.call("epic.start", sub=sub)
     client.call("epic.start", sub=sub, flow="", task="it")
@@ -197,7 +197,7 @@ def nothing_to_start(on: Side) -> None:
 def of_a_chat(on: Side) -> None:
     client = on.start()
     sub = attached(client, str(on.project), slot="chat:abc")
-    client.call("epic.start", sub=sub, flow="one", task="it")
+    client.call("epic.start", sub=sub, flow="./one", task="it")
     client.call("epic.start", sub=sub, flow_env="://invalid")
 
 
@@ -307,14 +307,10 @@ def remembered(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
     where = str(on.project)
-    own = on.project / ".hmz/flows/works"
     flows(on)
-    own.parent.mkdir(parents=True, exist_ok=True)
-    (on.project / "works").rename(own)
-    client.call("flows.list", workspace=where)
     sub = attached(client, where)
     good: dict[str, Any] = {
-        "flow": "@local/works:works", "agents": {"worker": AGENT}, "budget": {"duration": 600},
+        "flow": "./works:works", "agents": {"worker": AGENT}, "budget": {"duration": 600},
         "params": {"how": "waits"}, "remember": True,
     }  # fmt: skip
     client.call("epic.start", sub=sub, task="hi", **{**good, "budget": {}})
@@ -399,8 +395,10 @@ def told_everything(on: Side) -> None:
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
     client.call("epic.start", sub=sub, **good, remember=True)
-    shutil.copytree(on.project / "works", on.project / ".hmz/flows/works")
-    offered = {**good, "flow": "@local/works:works"}
+    client.until(lambda told: told["type"] == "ended")
+    rests(client, sub)
+    shutil.copytree(on.project / "works", on.project / "again")
+    offered = {**good, "flow": "./again:works"}
     for more in (
         {**good, "profile_flow": True},
         {**good, "profile_environment": True},
@@ -415,7 +413,7 @@ def told_everything(on: Side) -> None:
     rests(client, sub)
     client.call("runs.attempt", workspace=where, attempt="attempt-one")
     client.call("runs.attempt", workspace=where, attempt="attempt-two")
-    client.call("flows.get", workspace=where, name="@local/works:works")
+    client.call("flows.get", workspace=where, flow="./again:works", load=True)
     client.call("runs.list", workspace=where)
     client.call("settings.get")
     # What was going on as it was looked at is chance, and so is how often it was.
@@ -432,10 +430,12 @@ def told_everything(on: Side) -> None:
 
 @case()
 def elsewhere(on: Side) -> None:
-    """A flow whose own environment is another directory of this machine."""
+    """A flow whose own environment is another directory of this machine: a path is read there."""
     on.program("claude", standin())
     client = on.start()
-    where, one = str(on.project), flows(on)
+    where = str(on.project)
+    flows(on)
+    one = f"{on.project}/works:works"
     (on.project / "beside").mkdir()
     sub = attached(client, where)
     client.call(
@@ -478,7 +478,7 @@ def of_its_workspace(on: Side) -> None:
 
 @case()
 def of_no_environment(on: Side) -> None:
-    """A flow that prints as it is imported, and whose own environment cannot be opened."""
+    """A flow whose own environment cannot be opened: it is not read there, and nothing starts."""
     on.settings('[machines.ssh.lab]\nhost = "lab.example"\n')
     on.program("ssh", 'import sys\n\nsys.exit("ssh: no route to it")\n')
     client = on.start()
@@ -490,7 +490,6 @@ def of_no_environment(on: Side) -> None:
         "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
         budget={"duration": 600}, flow_env="ssh@lab/x",
     )  # fmt: skip
-    client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
 
 
@@ -522,7 +521,7 @@ def printing(on: Side) -> None:
     )
     at.write_text(says + body)
     sub = attached(client, where)
-    client.call("flows.get", workspace=where, name=one)
+    client.call("flows.get", workspace=where, flow=one, load=True)
     client.call(
         "epic.start", sub=sub, flow=one, task="it", agents={"worker": AGENT},
         budget={"duration": 600}, params={"how": "waits"},

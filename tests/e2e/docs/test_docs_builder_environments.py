@@ -106,7 +106,7 @@ _WORK: dict[str, Any] = {
 
 def _own(world: World) -> None:
     """Puts the page's flow among the project's own, and makes the reports' directory."""
-    flow = world.workspace / ".hmz" / "flows" / "tested"
+    flow = world.workspace / "flows" / "tested"
     flow.mkdir(parents=True)
     write_flow(flow, _TESTED.lstrip())
     (world.home / "reports").mkdir()
@@ -117,7 +117,7 @@ def _exec(*envs: str) -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/tested",
+        "./flows/tested",
         "-a",
         f"coder={AGENT}",
         *(part for one in envs for part in ("-e", one)),
@@ -158,7 +158,7 @@ def _running(world: World) -> str:
         session.call(
             "epic.start",
             sub=sub,
-            flow="@local/tested",
+            flow="./flows/tested",
             task=_TASK,
             budget={"output_tokens": 20000},
             agents={"coder": AGENT},
@@ -214,7 +214,7 @@ def test_a_machine_without_bash_is_refused_for_the_mixin(
 def test_the_app_asks_where_each_role_works(world: World) -> None:
     _own(world)
     with world.page(desktop=True) as page:
-        go(page, "/new?flow=%40local%2Ftested")
+        go(page, "/new?flow=.%2Fflows%2Ftested")
         row = page.locator("[data-hmz=env][data-role=reports]")
         expect(row).to_be_visible()
         expect(page.get_by_text("Asking…")).to_have_count(0)
@@ -256,7 +256,7 @@ async def test_the_terminal_asks_where_each_role_works(world: World) -> None:
     _own(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow @local/tested", "enter")
+        await pilot.press(*"/flow ./flows/tested", "enter")
         await on(pilot, Flows)
         await onto(pilot, "@reports")
         await pilot.pause(0.6)

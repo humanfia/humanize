@@ -132,8 +132,8 @@ _SAYS = {
 
 
 def _written(world: World, source: str) -> None:
-    """Writes the flow where the page says to: `.hmz/flows/polish/`, the project's only."""
-    flows = world.workspace / ".hmz" / "flows"
+    """Writes the flow where the page says to: `flows/polish/`, the project's only."""
+    flows = world.workspace / "flows"
     shutil.rmtree(flows)
     flows.mkdir()
     write_flow(
@@ -149,7 +149,7 @@ def _exec(*params: str) -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/polish",
+        "./flows/polish",
         "-a",
         f"coder={AGENT}",
         *(part for one in params for part in ("-p", one)),
@@ -190,11 +190,11 @@ def test_the_flow_is_started_from_the_app(world: World) -> None:
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=1.1, pointer=picker, click=True)
         picker.click()
-        flow = page.get_by_text("@local/polish", exact=True)
+        flow = page.get_by_text("./flows/polish", exact=True)
         expect(flow).to_be_visible()
         reel.web(page, hold=1.4, pointer=flow, click=True)
         flow.click()
-        expect(picker.locator("b")).to_have_text("@local/polish")
+        expect(picker.locator("b")).to_have_text("./flows/polish")
         rounds = view.get_by_role("spinbutton", name="rounds")
         expect(rounds).to_have_value("2")
         expect(view.get_by_text("Asking…")).to_have_count(0)

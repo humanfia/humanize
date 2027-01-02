@@ -36,7 +36,7 @@ _TASK = "Add a discount code to checkout"
 _FLOW = '''
 """Checkpointed -- an agent works in two rounds, and the workspace is snapshotted at each.
 
-    hmz run -f @local/checkpointed -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
+    hmz run -f ./flows/checkpointed -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
 """
 
 from hmz.flows import (
@@ -134,11 +134,11 @@ def _waiting(world: World) -> str:
         "Add the checkpointed flow",
         {
             ".gitignore": "__pycache__/\n",
-            **flow_files(".hmz/flows/checkpointed", _FLOW),
+            **flow_files("flows/checkpointed", _FLOW),
         },
     )
     world.says(_ROUNDS)
-    return world.epic("@local/checkpointed", _TASK, until="asked")
+    return world.epic("./flows/checkpointed", _TASK, until="asked")
 
 
 async def _settled(pilot: Pilot[None], seconds: float = 0.5) -> None:

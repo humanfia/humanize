@@ -92,7 +92,7 @@ def test_the_switch_in_the_app(world: World) -> None:
 
 def test_an_epic_is_exported_to_attach(world: World) -> None:
     world.says({"meticulous reviewer": _REVIEW, "discount": _WORK})
-    name = world.epic("rlar", _TASK)
+    name = world.epic("github.com/humanfia/basic-flows/rlar", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         expect(page.get_by_role("link", name="Resume").first).to_be_visible()

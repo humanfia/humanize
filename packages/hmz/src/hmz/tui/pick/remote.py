@@ -239,7 +239,10 @@ def _set_up(
       LookupError, OSError, RuntimeError, ValueError: If the flow cannot be set up there, or
         a role runs nothing, saying why.
     """
-    set_up = _rpc(daemon, "flows.get", {"workspace": workspace, "name": flow})
+    # Starting it is the press that loads it: what its roles are is read from its code.
+    set_up = _rpc(
+        daemon, "flows.get", {"workspace": workspace, "flow": flow, "load": True}
+    )
     kept: dict[str, Any] = dict(set_up.get("remembered") or {})
     agents = {**dict(kept.get("agents") or {}), **given}
     for role in cast("list[dict[str, Any]]", set_up.get("agents") or []):

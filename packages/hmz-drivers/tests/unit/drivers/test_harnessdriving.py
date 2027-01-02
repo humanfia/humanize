@@ -130,7 +130,7 @@ def test_a_manifest_refuses_what_is_no_driver(toml: str, says: str) -> None:
 
 def test_drivers_are_found_nearest_first(home: Path) -> None:
     _package(finding.user() / "toy", "toy")
-    _package(data() / "flowverses" / "team" / "harnessdrivers" / "toy", "toy")
+    _package(finding.builtin() / "toy", "toy")
     _package(finding.builtin() / "other", "other", aliases=("o",))
 
     held = found()
@@ -138,7 +138,7 @@ def test_drivers_are_found_nearest_first(home: Path) -> None:
         ("other", "builtin"),
         ("toy", "user"),
     ]
-    assert [(one.id, one.origin) for one in held.shadowed] == [("toy", "flowverse")]
+    assert [(one.id, one.origin) for one in held.shadowed] == [("toy", "builtin")]
     assert held.find("o") is not None
     assert named("o") is not None
     assert set(described()) == {"other", "toy"}
@@ -149,16 +149,42 @@ def test_drivers_are_found_nearest_first(home: Path) -> None:
 
 def test_a_name_taken_by_a_nearer_driver_is_skipped(home: Path) -> None:
     _package(finding.user() / "toy", "toy", aliases=("same",))
-    _package(
-        data() / "flowverses" / "team" / "harnessdrivers" / "else",
-        "else",
-        aliases=("same",),
-    )
+    _package(finding.builtin() / "else", "else", aliases=("same",))
     _package(finding.user() / "worse", "worse", aliases=("toy",))
 
     held = found()
     assert [one.id for one in held.harnesses] == ["toy"]
     assert len(held.skipped) == 2
+
+
+def test_a_driver_left_under_flowverses_is_no_driver(home: Path) -> None:
+    del home
+    left = data() / "flowverses" / "team" / "harnessdrivers"
+    _package(left / "toy", "toy", aliases=("t",))
+    (left / "toy" / ".installed.json").write_text('{"id": "toy", "verse": "team"}')
+
+    held = found()
+
+    assert held == harnessdriving.Found()
+    assert named("toy") is None
+    assert named("t") is None
+    assert finding.places() == [
+        ("user", finding.user()),
+        ("builtin", finding.builtin()),
+    ]
+    assert finding.installed("toy") == []
+
+
+def test_an_installed_harness_is_the_user_s_alone(home: Path) -> None:
+    del home
+    mine = _package(finding.user() / "toy", "toy")
+    (mine / ".installed.json").write_text('{"id": "toy", "url": "./toy"}')
+
+    (toy,) = found().harnesses
+
+    assert finding.installed("toy") == [mine]
+    assert toy.installed is not None
+    assert (toy.installed.id, toy.installed.url) == ("toy", "./toy")
 
 
 def test_an_entry_that_cannot_be_read_is_skipped_with_why(home: Path) -> None:

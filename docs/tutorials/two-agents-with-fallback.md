@@ -13,7 +13,7 @@ Give two coding agents a single name, `careful`, that sends each turn to Codex f
 
 - Humanize Desktop, set up as in [Finish your first task in Humanize Desktop](first-task-desktop.md).
 - Two coding agents installed and signed in on this machine: Claude Code (`claude`) and Codex (`codex`).
-- The `rlar` flow installed. See [Find and install flows](../user/flows.md).
+- The flow `github.com/humanfia/basic-flows/rlar`, which needs no installing. See [Find and name flows](../user/flows.md).
 - A project folder (`shop`).
 
 ::: tip Two accounts of one CLI
@@ -53,7 +53,7 @@ Each use node runs the turn on one nous. An edge routes the turn when its node f
 
 The `rlar` flow has two roles: `actor` does the work and `reviewer` checks it.
 
-1. Click **New epic** and choose the flow `rlar`.
+1. Click **New epic** and set the flow to `github.com/humanfia/basic-flows/rlar`.
 2. Under **Agents**, click the chip of `actor`. Under **Virtual**, pick `careful`.
 
 ![The chip menu of the actor role: careful is listed under Virtual, above Harness, Model and Effort](/shots/tutorials-two-agents-with-fallback-pick.svg)
@@ -89,7 +89,7 @@ Opus 4.1 took the actor's turn and Haiku 4.5 took the review. Codex has no row b
 Pass the virtual nous name where a model name goes. In the project folder, run:
 
 ```sh
-hmz run -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5:high -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/rlar -a actor=careful,reviewer=claude/claude-haiku-4-5:high -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 Each turn ends with a line showing its tokens, its cost, and the model that answered.

@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -33,7 +33,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "flow_env": "ssh@lab",
     "workspace": "<root>/project"
    },
@@ -52,7 +52,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "flow_env": "nope",
     "workspace": "<root>/project"
    },
@@ -67,7 +67,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "params": {
      "title": "x"
     },
@@ -104,6 +104,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -125,7 +132,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -144,7 +151,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -158,7 +165,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -170,7 +177,7 @@
     "names": {
      "worker": "<agent 1>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -183,7 +190,7 @@
   {
    "error": {
     "code": 400,
-    "message": "one:main: 1 validation error for Params\nnothing\n  Extra inputs are not permitted"
+    "message": "<root>/project/flows/one:main: 1 validation error for Params\nnothing\n  Extra inputs are not permitted"
    },
    "method": "flows.check",
    "params": {
@@ -193,7 +200,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "params": {
      "nothing": 1
     },
@@ -210,7 +217,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "resume": false,
     "workspace": "<root>/project"
    },
@@ -243,6 +250,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -264,7 +278,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -283,7 +297,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -297,7 +311,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -309,7 +323,7 @@
     "names": {
      "worker": "<agent 2>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -322,7 +336,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one does not support resuming, so there is no run to resume"
+    "message": "./flows/one does not support resuming, so there is no run to resume"
    },
    "method": "flows.check",
    "params": {
@@ -332,7 +346,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "resume": "nothing",
     "workspace": "<root>/project"
    },
@@ -348,7 +362,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -380,6 +394,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -401,7 +422,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -420,7 +441,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -434,7 +455,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -446,7 +467,7 @@
     "names": {
      "worker": "<agent 3>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -472,7 +493,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -486,7 +507,7 @@
     "budget": {
      "cost": 1
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -518,6 +539,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -539,7 +567,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -558,7 +586,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -572,7 +600,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -584,7 +612,7 @@
     "names": {
      "worker": "<agent 4>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -603,7 +631,7 @@
     "budget": {
      "output_tokens": 0
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -635,6 +663,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -656,7 +691,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -675,7 +710,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -689,7 +724,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -701,7 +736,7 @@
     "names": {
      "worker": "<agent 5>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -714,7 +749,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one:none: one has no entry point 'none'; it has main"
+    "message": "./flows/one:none: it has no entry none; its hmz.toml has main"
    },
    "method": "flows.check",
    "params": {
@@ -724,7 +759,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one:none",
+    "flow": "./flows/one:none",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -738,7 +773,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "<root>/project/.hmz/flows/one",
+    "flow": "<root>/project/flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -770,6 +805,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -791,7 +833,7 @@
        "required": true
       }
      ],
-     "name": "<root>/project/.hmz/flows/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -810,7 +852,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -824,7 +866,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "<root>/project/.hmz/flows/one",
+    "flow": "<root>/project/flows/one",
     "holders": {
      "worker": [
       {
@@ -836,7 +878,7 @@
     "names": {
      "worker": "<agent 6>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -847,6 +889,10 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": 400,
+    "message": "there is no directory ./flows/one on this machine"
+   },
    "method": "flows.check",
    "params": {
     "agents": {
@@ -858,112 +904,9 @@
     "envs": {
      "repo": "local/usr"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "flow_env": "local/usr",
     "workspace": "<root>/project"
-   },
-   "result": {
-    "backup": [],
-    "budget": {
-     "cost": null,
-     "duration": "PT1M",
-     "graceful": true,
-     "output_tokens": null
-    },
-    "declared": {
-     "agents": [
-      {
-       "auto": false,
-       "clis": [
-        "dsh",
-        "litellm"
-       ],
-       "harness": "",
-       "multiple": false,
-       "name": "worker",
-       "permission": {
-        "granular": [],
-        "network": true,
-        "preset": "workspace-write"
-       },
-       "required": true,
-       "skills": []
-      }
-     ],
-     "description": "all of one",
-     "envs": [
-      {
-       "auto": true,
-       "capabilities": [
-        "FilesEnvMixin",
-        "ScratchDirEnvMixin",
-        "ShellEnvMixin",
-        "SubdirEnvMixin",
-        "TemporaryClonedDirEnvMixin"
-       ],
-       "cpu": 0,
-       "driver": "",
-       "gpu": 0,
-       "gpu_memory": 0,
-       "image": "",
-       "memory": "<int>",
-       "name": "repo",
-       "pool": false,
-       "required": true
-      }
-     ],
-     "name": "@local/one",
-     "params": {
-      "additionalProperties": false,
-      "description": "What it takes.",
-      "properties": {
-       "rounds": {
-        "default": 3,
-        "description": "how many rounds",
-        "minimum": 1,
-        "type": "integer"
-       },
-       "title": {
-        "default": "none",
-        "type": "string"
-       }
-      },
-      "title": "Params",
-      "type": "object"
-     },
-     "ref": "one:main",
-     "remembered": {
-      "agents": {},
-      "backup": null,
-      "budget": {},
-      "envs": {},
-      "params": {},
-      "profile_environment": false,
-      "profile_flow": false
-     },
-     "resumable": false,
-     "resumed": "",
-     "resumes": false
-    },
-    "flow": "@local/one",
-    "holders": {
-     "worker": [
-      {
-       "holder": "start",
-       "route": "dsh/deepseek-v4-pro:max (via worker)"
-      }
-     ]
-    },
-    "names": {
-     "worker": "<agent 7>"
-    },
-    "ref": "one:main",
-    "strict_cost_caps": {
-     "accounted": false,
-     "by": "default",
-     "on": false
-    },
-    "unreadable": ""
    },
    "session": "test"
   },
@@ -983,7 +926,7 @@
     "envs": {
      "repo": "local"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "flow_env": null,
     "workspace": "<root>/project"
    },
@@ -1005,7 +948,7 @@
     "envs": {
      "repo": "local<root>/gone"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -1022,7 +965,7 @@
     "envs": {
      "repo": "ssh@lab/srv"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -1054,6 +997,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -1075,7 +1025,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -1094,7 +1044,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -1108,7 +1058,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -1118,9 +1068,9 @@
      ]
     },
     "names": {
-     "worker": "<agent 8>"
+     "worker": "<agent 7>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -1146,7 +1096,7 @@
     "envs": {
      "repo": "ssh@nowhere/srv"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"

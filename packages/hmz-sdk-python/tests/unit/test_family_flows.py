@@ -1,4 +1,4 @@
-"""`client.flows`, `flowverses`, `workspaces` and `paths`: typed calls through a mocked client."""
+"""`client.flows`, `catalog`, `workspaces` and `paths`: typed calls through a mocked client."""
 
 from __future__ import annotations
 
@@ -7,32 +7,26 @@ from unittest import mock
 
 import pytest
 
+from hmz.sdk.families.catalog import Catalog, Listed, Passed
 from hmz.sdk.families.flows import (
     Account,
     AgentRole,
     EnvRole,
-    Flow,
     Flows,
-    Forked,
     Model,
-    Running,
 )
-from hmz.sdk.families.flowverses import (
-    Flowverses,
-    Installed,
-    Listed,
-    Skipped,
-    Update,
-    Verse,
-    Version,
+from hmz.sdk.families.flows import (
+    Entry as FlowEntry,
 )
+from hmz.sdk.families.hosts import Hosts
 from hmz.sdk.families.paths import Entry, Paths
 from hmz.sdk.families.workspaces import Workspace, Workspaces
 
 DECLARED: dict[str, Any] = {
     "name": "tells",
-    "ref": "tells:tells",
+    "ref": "/w/tells:main",
     "description": "Tells a story.",
+    "entries": [{"key": "main", "name": "", "description": "Tells a story."}],
     "resumable": True,
     "resumes": False,
     "agents": [
@@ -61,33 +55,6 @@ DECLARED: dict[str, Any] = {
     "remembered": {"agents": {"teller": "claude/opus"}, "budget": {"cost": 5}},
 }
 
-KEPT: dict[str, Any] = {
-    "verses": [
-        {
-            "name": "team",
-            "url": "https://example.com/team.git",
-            "fetched": True,
-            "fixed": False,
-            "edited": False,
-            "installed": 1,
-            "error": "",
-        }
-    ],
-    "installed": [
-        {
-            "flow": "@team/review",
-            "verse": "team",
-            "id": "review",
-            "version": "v1.0.0",
-            "commit": "abc",
-            "url": "git+https://x/review",
-            "path": "",
-            "skills": {},
-        }
-    ],
-    "updates": [{"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}],
-}
-
 KNOWN: dict[str, Any] = {
     "here": "/here",
     "workspaces": [
@@ -112,22 +79,14 @@ def client() -> mock.Mock:
 
 def test_each_family_names_the_methods_it_calls() -> None:
     assert Flows.METHODS == (
-        "flows.list",
         "flows.get",
         "flows.backends",
         "flows.setup",
         "flows.check",
         "flows.parse",
         "flows.params",
-        "flows.fork",
     )
-    assert (
-        tuple(
-            f"flowverses.{one}"
-            for one in ("list", "get", "add", "fetch", "remove", "install", "uninstall")
-        )
-        == Flowverses.METHODS
-    )
+    assert Catalog.METHODS == ("catalog.list",)
     assert Workspaces.METHODS == (
         "workspaces.list",
         "workspaces.add",
@@ -136,53 +95,79 @@ def test_each_family_names_the_methods_it_calls() -> None:
     assert Paths.METHODS == ("paths.list", "paths.complete")
 
 
-def test_the_flows_on_offer_are_listed_with_the_one_last_set_up(
-    client: mock.Mock,
-) -> None:
+def test_the_calls_of_an_epic_are_read_with_its_host(client: mock.Mock) -> None:
+    call = {
+        "ref": "/w/tells:main",
+        "name": "tells",
+        "depth": 1,
+        "since": 2.5,
+        "task": "t",
+        "id": 1,
+        "parent": None,
+        "resumable": True,
+    }
+    host = {
+        "workspace": "/w",
+        "slot": "",
+        "state": "running",
+        "run": 1,
+        "kind": "flow",
+        "flow": "./tells",
+        "epic": "",
+        "chat": "",
+        "task": "t",
+        "asking": [],
+        "calls": [call],
+    }
+    client.call.return_value = {
+        "running": [host, {**host, "kind": "chat", "calls": []}]
+    }
+
+    epic, chat = Hosts(client).running()
+
+    assert [(one.ref, one.depth, one.since, one.id) for one in epic.calls] == [
+        ("/w/tells:main", 1, 2.5, 1)
+    ]
+    assert chat.calls == ()
+
+
+def test_a_catalogue_is_listed_by_id(client: mock.Mock) -> None:
     said = {
-        "flows": [{"whose": "local", "name": "tells", "about": "Tells a story."}],
-        "flow": "tells",
-        "running": [
+        "catalog": "github.com/humanfia/flowverse",
+        "flows": [
             {
-                "ref": "tells:tells",
-                "name": "tells",
-                "depth": 1,
-                "since": 2.5,
-                "task": "t",
+                "id": "github.com/humanfia/basic-flows/goal",
+                "description": "A goal.",
+                "versions": ["v1.0.0"],
             }
         ],
+        "skipped": [{"at": "verse/x", "why": "no id"}],
     }
     client.call.return_value = said
 
-    offered = Flows(client).list("/w")
+    listed = Catalog(client).list()
 
-    assert offered.flows == (Flow("local", "tells", "Tells a story."),)
-    assert offered.flow == "tells"
-    assert offered.running == (Running("tells:tells", "tells", 1, 2.5, "t"),)
-    assert offered.answer == said
-    client.call.assert_called_once_with(
-        "flows.list", {"workspace": "/w"}, idem=None, seconds=None
+    assert listed.catalog == "github.com/humanfia/flowverse"
+    assert listed.flows == (
+        Listed("github.com/humanfia/basic-flows/goal", "A goal.", ("v1.0.0",)),
     )
-
-
-def test_flows_listed_for_no_workspace_name_none(client: mock.Mock) -> None:
-    client.call.return_value = {"flows": [], "flow": "", "running": []}
-
-    assert Flows(client).list().flows == ()
-    client.call.assert_called_once_with("flows.list", {}, idem=None, seconds=None)
+    assert listed.skipped == (Passed("verse/x", "no id"),)
+    client.call.assert_called_once_with("catalog.list", {}, idem=None, seconds=None)
 
 
 def test_what_a_flow_declares_is_read_role_by_role(client: mock.Mock) -> None:
     client.call.return_value = DECLARED
 
-    flow = Flows(client).get("tells", "/w")
+    flow = Flows(client).get("./tells", "/w", flow_env="local", load=True)
 
     assert (flow.name, flow.ref, flow.resumable, flow.resumes) == (
         "tells",
-        "tells:tells",
+        "/w/tells:main",
         True,
         False,
     )
+    assert flow.entries == (FlowEntry("main", "", "Tells a story."),)
+    assert (flow.fetched, flow.unknown) == ((), False)
     assert flow.agents == (
         AgentRole(
             "teller",
@@ -209,7 +194,33 @@ def test_what_a_flow_declares_is_read_role_by_role(client: mock.Mock) -> None:
     assert flow.remembered == DECLARED["remembered"]
     assert flow.answer == DECLARED
     client.call.assert_called_once_with(
-        "flows.get", {"workspace": "/w", "name": "tells"}, idem=None, seconds=None
+        "flows.get",
+        {"workspace": "/w", "flow": "./tells", "flow_env": "local", "load": True},
+        idem=None,
+        seconds=None,
+    )
+
+
+def test_without_load_a_flow_says_what_its_hmz_toml_says_alone(
+    client: mock.Mock,
+) -> None:
+    said = {
+        **DECLARED,
+        "resumable": None,
+        "resumes": None,
+        "agents": None,
+        "envs": None,
+        "params": None,
+    }
+    client.call.return_value = said
+
+    flow = Flows(client).get("./tells", "/w")
+
+    assert flow.resumable is None
+    assert (flow.agents, flow.envs, flow.params) == ((), (), {})
+    assert flow.entries == (FlowEntry("main", "", "Tells a story."),)
+    client.call.assert_called_once_with(
+        "flows.get", {"workspace": "/w", "flow": "./tells"}, idem=None, seconds=None
     )
 
 
@@ -311,152 +322,6 @@ def test_an_epic_is_checked_and_what_was_found_is_typed(client: mock.Mock) -> No
         },
         idem=None,
         seconds=None,
-    )
-
-
-def test_a_flow_is_forked_once_under_a_key(client: mock.Mock) -> None:
-    client.call.return_value = {
-        "said": "copied tells to /w/x",
-        "at": "/w/x",
-        "name": "@user/tells",
-    }
-
-    assert Flows(client).fork("/w", "tells", idem="k") == Forked(
-        "copied tells to /w/x", "/w/x", "@user/tells"
-    )
-    client.call.assert_called_once_with(
-        "flows.fork", {"workspace": "/w", "flow": "tells"}, idem="k", seconds=None
-    )
-
-
-def test_the_flowverses_are_listed_with_what_is_installed_and_newer(
-    client: mock.Mock,
-) -> None:
-    client.call.return_value = KEPT
-
-    kept = Flowverses(client).list()
-
-    assert kept.verses == (
-        Verse(
-            "team",
-            "https://example.com/team.git",
-            fetched=True,
-            fixed=False,
-            edited=False,
-            installed=1,
-        ),
-    )
-    assert kept.installed == (
-        Installed(
-            "@team/review", "team", "review", "v1.0.0", "abc", "git+https://x/review"
-        ),
-    )
-    assert kept.updates == (Update("@team/review", "v1.0.0", "v1.1.0"),)
-    assert kept.said == ""
-    assert kept.answer == KEPT
-    client.call.assert_called_once_with("flowverses.list", {}, idem=None, seconds=None)
-
-
-def test_one_flowverse_is_every_flow_it_lists_and_every_version(
-    client: mock.Mock,
-) -> None:
-    client.call.return_value = {
-        "name": "team",
-        "url": "",
-        "fetched": True,
-        "fixed": False,
-        "edited": True,
-        "error": "",
-        "flows": [
-            {
-                "id": "review",
-                "flow": "@team/review",
-                "kind": "ref",
-                "name": "Review",
-                "description": "Reviews",
-                "url": "git+https://x/review",
-                "path": "",
-                "installed": "v1.0.0",
-                "default": "v1.0.0",
-                "versions": [
-                    {
-                        "version": "v1.1.0-rc.1",
-                        "semver": True,
-                        "prerelease": True,
-                        "ref": "v1.1.0-rc.1",
-                        "commit": "c" * 40,
-                    }
-                ],
-            }
-        ],
-        "skipped": [{"at": "flows/x", "why": "unreadable"}],
-    }
-
-    index = Flowverses(client).get("team")
-
-    assert (
-        index.name,
-        index.url,
-        index.fetched,
-        index.fixed,
-        index.edited,
-        index.error,
-    ) == ("team", "", True, False, True, "")
-    assert index.flows == (
-        Listed(
-            "review",
-            "@team/review",
-            "ref",
-            "Review",
-            "Reviews",
-            "git+https://x/review",
-            "",
-            "v1.0.0",
-            "v1.0.0",
-            (
-                Version(
-                    "v1.1.0-rc.1",
-                    semver=True,
-                    prerelease=True,
-                    ref="v1.1.0-rc.1",
-                    commit="c" * 40,
-                ),
-            ),
-        ),
-    )
-    assert index.skipped == (Skipped("flows/x", "unreadable"),)
-    client.call.assert_called_once_with(
-        "flowverses.get", {"name": "team"}, idem=None, seconds=None
-    )
-
-
-@pytest.mark.parametrize(
-    ("change", "given", "sent"),
-    [
-        ("add", ("git+https://x/f",), {"url": "git+https://x/f"}),
-        ("add", ("/srv/f", "team"), {"url": "/srv/f", "name": "team"}),
-        ("fetch", ("team",), {"name": "team"}),
-        ("remove", ("team",), {"name": "team"}),
-        ("install", ("@team/review",), {"flow": "@team/review"}),
-        (
-            "install",
-            ("@team/review", "1.1.0"),
-            {"flow": "@team/review", "version": "1.1.0"},
-        ),
-        ("uninstall", ("@team/review",), {"flow": "@team/review"}),
-    ],
-)
-def test_a_change_to_the_flowverses_says_what_it_did(
-    client: mock.Mock, change: str, given: tuple[str, ...], sent: dict[str, str]
-) -> None:
-    client.call.return_value = {"said": "done it"} | KEPT
-
-    kept = getattr(Flowverses(client), change)(*given, idem="k")
-
-    assert kept.said == "done it"
-    assert kept.verses[0].name == "team"
-    client.call.assert_called_once_with(
-        f"flowverses.{change}", sent, idem="k", seconds=None
     )
 
 

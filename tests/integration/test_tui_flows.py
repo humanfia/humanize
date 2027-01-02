@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import tomllib
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +11,6 @@ from hmz.sdk._internal.places import config
 from hmz.tui import Humanize
 from hmz.tui.flows.menu import Flows
 from hmz.tui.flows.shelf import Shelf
-from hmz.tui.interface import flows as reading
 from hmz.tui.pick.agents import Agent, Clis
 from tests.support.doubles_tui import (
     MODEL,
@@ -22,7 +20,6 @@ from tests.support.doubles_tui import (
     gives_a_budget,
     leaves,
     on,
-    onto,
     opened,
     opens,
     own_flow,
@@ -35,7 +32,7 @@ from tests.support.doubles_tui import (
     started,
     trail,
     typed,
-    until,
+    wrapped,
 )
 
 if TYPE_CHECKING:
@@ -62,40 +59,50 @@ def remembered(tmp_path: Path, workspace: Path) -> dict[str, Any]:
     return dict(said.get("workspaces", {}).get(str(workspace), {}))
 
 
-async def into_flows(pilot: Pilot[None]) -> Flows:
-    """Opens `/flow` on the flows installed, once the interface is set up."""
+async def into_own(pilot: Pilot[None]) -> Flows:
+    """Names :data:`OWN` on `/flow` and loads it, once the interface is set up."""
     await opened(pilot)
-    await typed(pilot, "/flow")
-    return await on(pilot, Flows)
+    await typed(pilot, f"/flow {OWN}")
+    menu = await on(pilot, Flows)
+    await wrapped(pilot, trail("/flow", OWN), "outside the sandbox")
+    await pilot.press("enter")
+    await shows(pilot, trail("/flow", OWN), "an epic needs one")
+    return menu
 
 
-async def test_flow_lists_the_installed_flows_and_the_workspace_s_own(
-    workspace: Path,
-) -> None:
-    app = Humanize()
-    async with app.run_test(size=SIZE) as pilot:
-        await into_flows(pilot)
-
-        listed = rows(app)
-        assert {"goal", "ralph_loop", OWN} <= set(listed)
-        # A chat is no flow, and is set up on the Workspace page of /settings instead.
-        assert "chat" not in listed
-        drawn = screen(app)
-        assert "Takes one turn on the task, and writes down what came of it." in drawn
-
-
-async def test_walking_out_of_flow_without_saving_changes_nothing(
+async def test_a_flow_named_by_its_path_is_shown_and_nothing_of_it_is_loaded(
     workspace: Path, tmp_path: Path
 ) -> None:
+    """What loading runs is said, and leaving loads nothing."""
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
-        await into_flows(pilot)
-        await opens(pilot, "goal")
-        await shows(pilot, trail("Installed", "goal"))
+        await opened(pilot)
+        await typed(pilot, f"/flow {OWN}")
+        await on(pilot, Flows)
+        await wrapped(
+            pilot, trail("/flow", OWN), f"the path {OWN}", "outside the sandbox"
+        )
+        drawn = screen(app)
+        assert "Takes one turn on the task, and writes down what came of it." in drawn
+        assert "an epic needs one" not in drawn
 
         await leaves(pilot, saving=False)
 
         await shows(pilot, f"◉ {RUNS}")
+    assert remembered(tmp_path, workspace) == {}
+
+
+@pytest.mark.parametrize("named", ["writes", ":main", "writes:main", "@local/writes"])
+async def test_a_flow_that_is_no_path_and_no_id_is_refused_at_the_prompt(
+    workspace: Path, tmp_path: Path, named: str
+) -> None:
+    """Only a path or an id names a flow."""
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, f"/flow {named} tidy up")
+        await shows(pilot, "is no path and no id")
+        assert not isinstance(app.screen, Flows)
     assert remembered(tmp_path, workspace) == {}
 
 
@@ -123,9 +130,9 @@ async def test_an_effort_picked_for_an_agent_is_what_its_next_turn_starts_at(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await set_up_own_flow(pilot)
-        await typed(pilot, "/flow")
+        # The flow in force is opened on its roles, loaded as it was set up.
+        await typed(pilot, f"/flow {OWN}")
         await on(pilot, Flows)
-        await opens(pilot, OWN)
         await opens(pilot, "0")  # its one agent
         await on(pilot, Agent)
         await picks(pilot, "effort", "low")
@@ -148,8 +155,7 @@ async def test_the_cli_and_model_pickers_offer_what_the_installed_agent_said_it_
 ) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
-        await into_flows(pilot)
-        await opens(pilot, OWN)
+        await into_own(pilot)
         await opens(pilot, "0")
         await on(pilot, Agent)
 
@@ -164,41 +170,12 @@ async def test_the_cli_and_model_pickers_offer_what_the_installed_agent_said_it_
         await shows(pilot, f"{MODEL} ✔")
 
 
-async def test_the_flows_with_a_newer_release_are_counted_on_the_status_line(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    newer = [{"flow": "kernel", "from": "v1.0.0", "to": "v1.1.0"}]
-    real = inspect.getattr_static(reading, "_rpc")
-
-    def answered(daemon: str, method: str, *said: Any, **how: Any) -> Any:
-        answer = real(daemon, method, *said, **how)
-        return {**answer, "updates": newer} if method == "flowverses.list" else answer
-
-    monkeypatch.setattr(reading, "_rpc", answered)
-    app = Humanize()
-    async with app.run_test(size=SIZE) as pilot:
-        await opened(pilot)
-        await shows(
-            pilot,
-            "kernel v1.0.0 ↑ v1.1.0; install them from `/flow`.",
-            "1 flow update · ",
-        )
-
-        newer.clear()
-        await typed(pilot, "/flow")
-        await on(pilot, Flows)
-        await leaves(pilot)
-        await until(pilot, lambda: "flow update" not in screen(app), "the count to go")
-
-
 async def test_save_setup_writes_the_setup_through_the_daemon_and_chooses_nothing(
     workspace: Path, tmp_path: Path
 ) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
-        await into_flows(pilot)
-        await opens(pilot, OWN)
-        await shows(pilot, trail("Installed", OWN), "an epic needs one")
+        await into_own(pilot)
 
         # Refused as Save is: no flow is set up without a budget.
         await pilot.click("#act-keep-setup")
@@ -219,20 +196,7 @@ async def test_save_setup_writes_the_setup_through_the_daemon_and_chooses_nothin
     kept = remembered(tmp_path, workspace)["flows"][OWN]
     assert kept["budget"]["cost"] == 1
     declared = Shelf(workspace=str(workspace)).asks(
-        "flows.get", {"name": OWN, "workspace": str(workspace)}
+        "flows.get", {"flow": OWN, "workspace": str(workspace), "load": True}
     )
     assert declared["remembered"]["budget"]["cost"] == 1
     assert declared["remembered"]["agents"] == kept["agents"]
-
-
-async def test_copy_here_copies_a_flow_into_the_workspace_through_the_daemon(
-    workspace: Path,
-) -> None:
-    app = Humanize()
-    async with app.run_test(size=SIZE) as pilot:
-        await into_flows(pilot)
-        await onto(pilot, "goal")
-        await pilot.click("#act-copy")
-        # Listed again from the daemon, the copy among the workspace's own.
-        await until(pilot, lambda: "@local/goal" in rows(app), "the copy to be listed")
-    assert (workspace / ".hmz" / "flows" / "goal").is_dir()

@@ -1,8 +1,4 @@
-"""What is asked before a flow or a flowverse is acted on, on `/flow` and on the Flows page.
-
-Whether to remove a flowverse with what was installed out of it, whether to uninstall a flow, and
-where a flowverse to add is and what it is to be called here.
-"""
+"""What is asked on `/flow` and on the Flows page before a flow is shown: its path or its id."""
 
 from __future__ import annotations
 
@@ -10,118 +6,59 @@ from rich.markup import escape
 from textual.widgets import Label
 
 from hmz.tui.pick.form import Form, Question
-from hmz.tui.pick.sheet import Popup, _popup
 from hmz.tui.words import t
 
-__all__ = ["Fetches", "Removes", "Uninstalls"]
+from .refs import kind
+
+__all__ = ["Names"]
 
 
-class Removes(Popup):
-    """Whether to take a flowverse away, and everything installed out of it with it.
+class Names(Form[str]):
+    """A flow typed rather than picked: its path or its id, with `:ENTRY` after it or not.
 
-    A box over the flowverses rather than a sheet, as every question that arrives is: what goes
-    with it said under the question, and the two answers its buttons.
-    """
-
-    CSS = _popup("Removes")
-
-    def __init__(self, verse: str, flows: int) -> None:
-        """Initializes the question.
-
-        Args:
-          verse: The flowverse.
-          flows: How many flows are installed out of it, which go with it.
-        """
-        super().__init__()
-        self.asked = t(
-            "Remove {name} and every flow installed out of it?", name=escape(verse)
-        )
-        self.about = t("{n} installed flows go with it.", n=flows) if flows else ""
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        """Taking it away, or keeping it."""
-        return [
-            ("yes", t("Remove"), t("removes the flowverse now")),
-            ("no", t("Cancel"), t("keeps the flowverse")),
-        ]
-
-
-class Uninstalls(Popup):
-    """Whether to take one installed flow away, asked by its name before it goes."""
-
-    CSS = _popup("Uninstalls")
-
-    def __init__(self, flow: str) -> None:
-        """Initializes the question.
-
-        Args:
-          flow: The flow, as it is called.
-        """
-        super().__init__()
-        self.asked = t("Uninstall {name}?", name=escape(flow))
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        """Taking it away, or keeping it."""
-        return [
-            ("yes", t("Uninstall"), t("uninstalls the installed flow")),
-            ("no", t("Cancel"), ""),
-        ]
-
-
-class Fetches(Form[tuple[str, str]]):
-    """Where a flowverse is, and what it is to be called here.
-
-    A form rather than a list: there is nothing to pick, both rows being written where they
-    stand. The name is second because it is the one with an answer already: a flowverse is
-    called what its repository is called.
+    Answered with the text as it was typed, once it is a path or an id; what is wrong inside
+    one the daemon says as the flow is shown.
     """
 
     def asked(self) -> list[Question]:
-        """The repository, and what to call it here."""
+        """The path or the id."""
         return [
             Question(
-                "repository",
-                t("URL"),
-                t("git+URL, archive URL or path"),
-                needed=not self._typed_in.get("repository", "").strip(),
-            ),
-            Question("name", t("Name"), t("Name (optional)")),
+                "flow",
+                t("Flow"),
+                t("./DIR, github.com/OWNER/REPO[/DIR][@VERSION] or HOST/REPO[//DIR]"),
+                needed=not self._typed_in.get("flow", "").strip(),
+            )
         ]
 
     def done_about(self) -> str:
         """What answering it does."""
-        return t("fetches the flowverse; flows are installed from it next")
+        return t("shows what its hmz.toml says; nothing of it is fetched or run")
 
     def _ask(self) -> None:
-        """Says what a flowverse is."""
-        self.query_one("#asked", Label).update(t("Add flowverse"))
+        """Says what a flow is named by."""
+        self.query_one("#asked", Label).update(t("A path or an id"))
         self.query_one("#about", Label).update(
             escape(
                 t(
-                    "A directory or an archive whose hmz.toml lists flows: "
-                    "git+<url>[@<ref>][#<dir>], an archive's https:// URL, or a path on the "
-                    "daemon's machine. A ref to a flowverse naming it is written among your "
-                    "flows. Flows installed from it are offered as @<name>/<id>."
+                    "A flow is named by a path on the machine it runs on (./DIR, ../DIR, "
+                    "/DIR, ~/DIR) or by an id (github.com/OWNER/REPO[/DIR][@VERSION], "
+                    "HOST/REPO[//DIR][@VERSION]), with :ENTRY after it for an entry other "
+                    "than main."
                 )
             )
         )
         self._fill()
 
     def action_done(self) -> None:
-        """Answers with where it is and what to call it, once there is somewhere to fetch."""
-        url = self._typed_in.get("repository", "").strip()
-        name = self._typed_in.get("name", "").strip()
-        if not url:
-            self._wrong = t("This needs a URL.")
+        """Answers with the flow, once it is a path or an id."""
+        flow = self._typed_in.get("flow", "").strip()
+        if not flow:
+            self._wrong = t("This needs a path or an id.")
             self._fill()
             return
-        if name:
-            from hmz.sdk.frontend import verse_kept_at as kept_at
-
-            try:
-                kept_at(name)
-            except ValueError as why:
-                self._wrong = str(why)
-                self._fill()
-                return
-        self.dismiss((url, name))
+        if kind(flow) is None:
+            self._wrong = t("{flow} is no path and no id.", flow=repr(flow))
+            self._fill()
+            return
+        self.dismiss(flow)

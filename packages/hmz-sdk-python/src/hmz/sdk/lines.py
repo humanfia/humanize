@@ -136,9 +136,9 @@ def read(
         "--flow",
         required=True,
         metavar="FLOW",
-        help="the flow to run: a name (ralph_loop, alice/kernel, @VERSE/FLOW, @local/FLOW), a path "
-        "starting with ., / or ~, or git+URL#subdir; NAME:OTHER for another flow of its "
-        "module",
+        help="the flow to run: a path (./DIR, ../DIR, /DIR, ~/DIR) or an id "
+        "(github.com/OWNER/REPO[/DIR][@VERSION], HOST/REPO[//DIR][@VERSION]), with :ENTRY "
+        "after it for an entry other than main",
     )
     parser.add_argument(
         "-a",

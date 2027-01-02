@@ -11,12 +11,11 @@ use crate::flow::mixins::declared;
 use crate::flow::{Declaring, Workers};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
-use crate::session::lock;
 
 pub fn declaring(bench: &Bench) -> Declaring {
     Declaring {
         places: bench.places(),
-        flows: bench.installed.clone(),
+        far: None,
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
         workers: bench.workers.clone(),
@@ -36,8 +35,6 @@ pub async fn gone(bench: &Bench) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_started_for_a_question_answers_it_and_goes() {
     let bench = Bench::new(json!({}));
-    let other = bench.home.path().join("other");
-    lock(&bench.installed.0).insert("local/other:SUB".into(), other.clone());
     let declaring = declaring(&bench);
     let flow = &bench.launch.flow;
     let wire = Wire::default().answers("flow.describe", |said| {
@@ -163,8 +160,6 @@ async fn a_worker_that_does_not_answer_is_ended() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     let bench = Bench::new(json!({}));
-    let other = bench.home.path().join("other");
-    lock(&bench.installed.0).insert("local/other:SUB".into(), other.clone());
     for (id, driver) in [
         ("echo", "agent-mixins = [\"fork-in-place\"]"),
         ("bare", "environment = false"),
@@ -182,10 +177,19 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     let wire = Wire::default();
     let asks = async {
         wire.takes("flow.describe").await;
-        let from = flow.at.to_str().unwrap();
-        let resolve = json!({"ref": "local/other:SUB", "from": from});
-        let found = wire.call("flow.resolve", resolve).await.unwrap();
-        assert_eq!(found, json!({"at": other.to_str(), "entry": "SUB"}));
+        // An id alone is fetched; a path, an entry or a short name is refused.
+        for id in ["./other", "github.com/o/r/d@v1:main", "other", ":main"] {
+            let why = wire
+                .call("flow.fetch", json!({"id": id}))
+                .await
+                .unwrap_err();
+            assert_eq!(why.kind(), "FlowRefError", "{id}");
+        }
+        let why = wire
+            .call("flow.resolve", json!({"ref": "./other"}))
+            .await
+            .unwrap_err();
+        assert_eq!(why.kind(), "MethodNotFound");
         let harness = json!({"type": "harness", "id": "no-such-harness"});
         let why = wire.call("driver.get", harness).await.unwrap_err();
         assert_eq!(why.kind(), "NotFound");

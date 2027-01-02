@@ -57,7 +57,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # The home it gives the CLI is this machine's home, which the daemon's own settings are of.
     (tmp_path / "home").mkdir(exist_ok=True)
     # The project's own `talk`: one assistant, which answers and waits for the next line.
-    write_flow(project / ".hmz" / "flows", "talk", TALK)
+    write_flow(project / "flows", "talk", TALK)
     return project
 
 
@@ -90,7 +90,7 @@ def _ran(site: Site, task: str, *, stopped: bool = True) -> str:
         page.call(
             "epic.start",
             sub=sub,
-            flow="@local/talk",
+            flow="./flows/talk",
             task=task,
             budget={"cost": 5},
             agents={"assistant": AGENT},
@@ -198,7 +198,7 @@ def test_an_epic_is_drawn_as_its_processes_moved_over_and_read(
 
         listed = page.locator("[data-hmz=exomyth-processes]")
         expect(listed.locator("button")).to_have_count(2)
-        expect(listed).to_contain_text("@local/talk")
+        expect(listed).to_contain_text("flows/talk")
         expect(listed).to_contain_text("main")
         assert page.evaluate("window.__exomyth.rows()") >= 4
 

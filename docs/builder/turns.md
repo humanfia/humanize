@@ -15,7 +15,7 @@ Call `spawn()` on an agent, then pass that session to `run`. The agent remembers
 
 ::: code-group
 
-```python [.hmz/flows/finish/__init__.py]
+```python [flows/finish/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -47,13 +47,12 @@ async def finish(
     return f"{line} ({session.usage.output_tokens} tokens written)"
 ```
 
-```toml [.hmz/flows/finish/hmz.toml]
+```toml [flows/finish/hmz.toml]
 format = "0"
 type = "flow"
-id = "finish"
 name = "Finish"
 
-[entries.finish]
+[entries.main]
 function = "__init__:finish"
 ```
 
@@ -74,7 +73,7 @@ function = "__init__:finish"
 Run the flow from the CLI:
 
 ```sh
-hmz run -f @local/finish -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/finish -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```
 
@@ -117,7 +116,7 @@ Passing `envs["workspace"]` (a `LocalEnv` on this machine) gives the harness eve
 
 ::: code-group
 
-```python [.hmz/flows/review/__init__.py]
+```python [flows/review/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -152,13 +151,12 @@ async def review(
     )
 ```
 
-```toml [.hmz/flows/review/hmz.toml]
+```toml [flows/review/hmz.toml]
 format = "0"
 type = "flow"
-id = "review"
 name = "Review"
 
-[entries.review]
+[entries.main]
 function = "__init__:review"
 ```
 
@@ -326,7 +324,7 @@ from hmz.sdk import Hmz
 
 def test_both_turns_go_to_one_session() -> None:
     run = Hmz().run(
-        "@local/finish",
+        "./flows/finish",
         "Add a coupon code to checkout",
         agents={"coder": "claude/claude-haiku-4-5"},
         budget={"output_tokens": 20000, "duration": 600},

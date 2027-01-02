@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -692,10 +692,6 @@
      "source: null": "-32602 envdrivers.install takes source as string.",
      "source: odd": "400 <root>/home/no such is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
      "unexpected": "-32602 envdrivers.install takes no unexpected.",
-     "version: another type": "-32602 envdrivers.install takes version as string.",
-     "version: empty": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
-     "version: null": "-32602 envdrivers.install takes version as string.",
-     "version: odd": "400 a version is named only for a driver a flowverse lists; put a ref in a git URL instead",
      "workspace: another type": "-32602 envdrivers.install takes workspace as string.",
      "workspace: empty": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
      "workspace: gone": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",

@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import re
 import shutil
+import urllib.parse
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from playwright.sync_api import expect
 
-import hmz.sdk._internal.places as _hmz_places
 from hmz.sdk._internal.rpc import RpcError
 from tests.e2e.web.doubles_browser import ENGINES, Wire, chatted, go, opened, stop
 from tests.support.doubles_core import install, write_flow
@@ -438,25 +438,25 @@ def test_the_folder_is_picked_under_the_box_and_not_in_the_bar(
         expect(chip).to_be_focused()
 
 
-def test_a_projects_own_flows_are_offered_in_that_project_alone(
+def test_a_relative_path_names_a_flow_of_the_workspace_it_is_read_from(
     project: Path, other: Path
 ) -> None:
-    write_flow(other / ".hmz" / "flows", "mine", _OWN)
+    write_flow(other / "flows", "mine", _OWN)
     with served() as site:
         browser = Browser(site)
         browser.signs_in()
 
         with browser.session() as page:
-            there = page.call("flows.list", workspace=str(other))["flows"]
-            assert ("local", "@local/mine") in [
-                (one["whose"], one["name"]) for one in there
-            ]
-            here = page.call("flows.list", workspace=str(project))["flows"]
-            assert "@local/mine" not in [one["name"] for one in here]
-            declared = page.call("flows.get", name="@local/mine", workspace=str(other))
+            mine = "./flows/mine"
+            there = page.call("flows.get", flow=mine, workspace=str(other))
+            assert there["agents"] is None
+            assert [one["key"] for one in there["entries"]] == ["main"]
+            declared = page.call(
+                "flows.get", flow=mine, workspace=str(other), load=True
+            )
             assert [one["name"] for one in declared["agents"]] == ["solo"]
             with pytest.raises(RpcError) as missing:
-                page.call("flows.get", name="@local/mine", workspace=str(project))
+                page.call("flows.get", flow=mine, workspace=str(project))
             assert missing.value.code == 404
 
 
@@ -467,12 +467,10 @@ def test_a_long_name_stays_inside_what_shows_it(
     """A flow's name and a workspace's have nowhere to break, and still fit a phone."""
     long = "a_flow_whose_name_runs_on_and_on_with_nowhere_at_all_to_break"
     at = tmp_path / "a-workspace-whose-name-runs-on-and-on-with-nowhere-to-break"
-    write_flow(at / ".hmz" / "flows", long, _OWN)
-    # The same under the user's own flows, which the flows list whatever the workspace.
-    write_flow(_hmz_places.data() / "flows", long, _OWN)
+    whole = write_flow(at / "flows", long, _OWN)
     with served() as site, opened(site, engine=engine, width=390, height=844) as page:
-        go(page, f"/flows?flow=@user/{long}")
-        expect(page.locator(".flow-detail h2")).to_have_text(f"@user/{long}")
+        go(page, f"/flows?flow={urllib.parse.quote(whole, safe='')}")
+        expect(page.locator(".flow-detail [data-hmz=flow-ref]")).to_contain_text(long)
         out = page.evaluate(
             """() => [...document.querySelectorAll(
                 '[data-hmz=bar], .card, .flow-detail'
@@ -482,39 +480,9 @@ def test_a_long_name_stays_inside_what_shows_it(
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
         expect(page.locator("[data-hmz=workspace-picker]")).to_have_count(0)
         # What is cut short says itself in full on hover.
-        go(page, f"/new?workspace={at.resolve()}&flow=@local/{long}")
+        named = urllib.parse.quote(f"./flows/{long}", safe="")
+        go(page, f"/new?workspace={at.resolve()}&flow={named}")
         # Once the flow is read, its name is drawn no more: what is pointed at stays.
         page.locator("[data-hmz=options]:not([aria-busy])").wait_for(state="attached")
         page.locator("[data-hmz=flow]").hover()
-        expect(page.locator(".tip")).to_have_text(f"@local/{long}")
-
-
-@pytest.mark.parametrize("engine", ENGINES)
-def test_a_flow_is_copied_into_the_folder_picked(
-    project: Path, other: Path, engine: str
-) -> None:
-    """`Copy here` makes the flow picked the folder's own, picks the copy and says where it is."""
-    write_flow(_hmz_places.data() / "flows", "mine", _OWN)
-    with served() as site, opened(site, engine=engine) as page:
-        go(page, f"/new?workspace={other}&flow=@user/mine")
-        picker = page.locator("[data-hmz=flow]")
-        expect(picker.locator("b")).to_have_text("@user/mine")
-        # The name appears before the declaration needed to offer Copy here arrives.
-        page.locator("[data-hmz=options]:not([aria-busy])").wait_for(state="attached")
-        picker.click()
-        page.get_by_role("menuitem", name=re.compile("^Copy here")).click()
-        said = page.locator("[data-hmz=flow-copied]")
-        expect(said).to_contain_text(str(other / ".hmz" / "flows" / "mine"))
-        expect(said).to_contain_text("@local/mine now names the copy.")
-        assert (other / ".hmz" / "flows" / "mine" / "__init__.py").is_file()
-        expect(picker.locator("b")).to_have_text("@local/mine")
-        # The folder's own is not copied again into it.
-        picker.click()
-        expect(page.locator("[data-hmz=flow-copy]")).to_have_count(0)
-        page.keyboard.press("Escape")
-        # Of no folder there is nowhere to copy one into.
-        go(page, "/new?scratch=1&flow=@user/mine")
-        expect(picker.locator("b")).to_have_text("@user/mine")
-        picker.click()
-        expect(page.get_by_role("menuitem", name="@user/mine")).to_be_visible()
-        expect(page.locator("[data-hmz=flow-copy]")).to_have_count(0)
+        expect(page.locator(".tip")).to_have_text(long)

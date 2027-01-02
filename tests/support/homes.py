@@ -418,9 +418,9 @@ def pytest_report_header(config: pytest.Config) -> list[str]:
 
 @pytest.fixture(autouse=True)
 def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A home of the test's own; no crash reports, no price, release or flowverse fetch.
+    """A home of the test's own; no crash reports, no price, release or catalogue fetch.
 
-    A daemon a test starts fetches every flowverse's index as it starts, in a process this
+    A daemon a test starts may fetch a flow or a catalogue named by an id, in a process this
     one cannot patch: `git` there is told that GitHub is a directory that is not there, so
     that its clone fails at once, as `_clones_nothing_elsewhere` fails one here. By variables
     as well as by the home (:func:`quieted`), for one whose settings are not the home's.
@@ -535,8 +535,9 @@ def off_github(config: Path) -> None:
     """Tells `git` that GitHub, and every other machine, is a directory that is not there.
 
     In what `XDG_CONFIG_HOME` names: `no-github` there for GitHub, `no-network` for the rest. A
-    daemon fetches every flowverse as it starts. By git's own settings, as it hands `git` few of
-    the variables it was started with.
+    daemon fetches what an id names through these: by git's own settings, as it hands `git` few
+    of the variables it was started with. A test serves an id of its own by one more
+    (`tests.support.served`).
     """
     at = config / "git" / "config"
     if at.exists():
@@ -686,11 +687,11 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
 
     `hmz.places` reads the environment at each call, and a test's own
     (`_humanize_home`, `_machine_temp`) are undone as it ends: a thread that outlives its test
-    -- a host letting go of a chat, a flowverse fetch -- would write into the home, and reach
+    -- a host letting go of a chat, a fetch of a flow -- would write into the home, and reach
     the daemon, of whoever runs the suite. What a test's are undone to is the suite's, which
     stay named after the last test for the same reason. So are `HOME` and `PATH`, which
     `_no_real_agents` sets for a test and undoes as well: `~` there would be their home --
-    `~/.hmz/flows`, a workspace `~` -- and their `PATH` holds the agents they installed.
+    their settings, a workspace `~` -- and their `PATH` holds the agents they installed.
     `e2e`, which signs in as them, takes theirs back for each test (`as_them`).
     """
     # Pytest's own base is worked out of the temporary directory once: before that moves.
@@ -721,7 +722,7 @@ _TAIL = 1 << 20
 def kept_there() -> dict[str, tuple[int, int]]:
     """What the home of whoever runs the suite holds, each as it was last written.
 
-    By path: a directory's entries by name alone (an epic, a chat, a flowverse, a provider), a
+    By path: a directory's entries by name alone (an epic, a chat, a driver, a provider), a
     file by when it was written and how long it is (`settings.toml`, `history.jsonl`).
     """
     held: dict[str, tuple[int, int]] = {}

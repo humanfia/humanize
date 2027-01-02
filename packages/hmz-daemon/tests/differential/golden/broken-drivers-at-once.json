@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -27,14 +27,14 @@
      "kind": "cli",
      "name": "other"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -124,7 +124,7 @@
   },
   "data/hmz/envdrivers/one/.installed.json": {
    "mode": "0o644",
-   "text": "{\n  \"id\": \"one\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 2>\",\n  \"url\": \"git+file://<root>/srv/env\",\n  \"path\": \"\"\n}"
+   "text": "{\n  \"id\": \"one\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 2>\",\n  \"url\": \"git+file://<root>/srv/env\",\n  \"path\": \"\"\n}"
   },
   "data/hmz/envdrivers/one/hmz.toml": {
    "mode": "0o644",
@@ -136,7 +136,7 @@
   },
   "data/hmz/harnessdrivers/one/.installed.json": {
    "mode": "0o644",
-   "text": "{\n  \"id\": \"one\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 4>\",\n  \"url\": \"git+file://<root>/srv/harness\",\n  \"path\": \"\"\n}"
+   "text": "{\n  \"id\": \"one\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 4>\",\n  \"url\": \"git+file://<root>/srv/harness\",\n  \"path\": \"\"\n}"
   },
   "data/hmz/harnessdrivers/one/hmz.toml": {
    "mode": "0o644",

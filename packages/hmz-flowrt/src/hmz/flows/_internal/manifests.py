@@ -29,8 +29,6 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 #: The module of an entry that is the flow's own `__init__.py`.
 OWN = "__init__"
 
-_ID = re.compile("[a-z][a-z0-9_-]*")
-
 
 def _identifier(said: str) -> bool:
     return said.isidentifier() and not keyword.iskeyword(said)
@@ -79,20 +77,23 @@ class Manifest(BaseModel):
 
     Attributes:
       format: The format it is written in.
-      id: What the flow is called by.
       name: What it is shown as; "" where one of format 1 does not say.
       description: One line about it.
-      entries: Its entry points by key, the `<key>` of `<id>:<key>`: at least one, save in
+      entries: Its entry points by key, the `ENTRY` of a reference: at least one, save in
         format 1.
+      dependencies: The PEP 508 requirements of what it imports beyond the standard library
+        and `hmz.flows`.
+      setup: The `[exec].setup` of a format 1 flow, empty for none.
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     format: Literal["0", "1"]
-    id: str
     name: str = ""
     description: str = ""
     entries: dict[str, Entry] = {}
+    dependencies: tuple[str, ...] = ()
+    setup: tuple[str, ...] = ()
 
     @model_validator(mode="before")
     @classmethod
@@ -104,11 +105,15 @@ class Manifest(BaseModel):
             )
         return value
 
-    @field_validator("id")
+    @model_validator(mode="before")
     @classmethod
-    def _named(cls, value: str) -> str:
-        if not _ID.fullmatch(value):
-            raise ValueError(f"{value!r} is not a flow id: {_ID.pattern}")
+    def _exec(cls, value: Any) -> Any:
+        said = cast("dict[str, Any]", value)
+        run = said.get("exec")
+        if said.get("format") == "1" and isinstance(run, dict):
+            setup = cast("dict[str, Any]", run).get("setup")
+            if setup:
+                return {**said, "setup": setup}
         return value
 
     @field_validator("entries")
@@ -168,12 +173,33 @@ def loads(text: str, root: Path) -> Manifest:
     except tomllib.TOMLDecodeError as why:
         raise FlowDefinitionError(f"{held} is not TOML: {why}") from None
     kind = said.get("type")
+    if kind == "ref":
+        raise FlowDefinitionError(
+            f"{root}: its {FILE} is a ref, not a flow, and is followed nowhere; it names "
+            f"{_named_by(said)}"
+        )
     if kind != "flow":
         raise FlowDefinitionError(f"{root}: its {FILE} is a {kind}, not a flow")
     try:
         return Manifest.model_validate(said)
     except ValidationError as why:
         raise FlowDefinitionError(f"{held} (flow): {_errors(why)}") from None
+
+
+def _named_by(said: dict[str, Any]) -> str:
+    """What a ref names, as it writes it."""
+    ref = said.get("ref")
+    if isinstance(ref, dict):
+        held = cast("dict[str, Any]", ref)
+        target = held.get("id") or held.get("url")
+        if isinstance(target, str) and target:
+            return repr(_SIGNED.sub("//***@", target))
+    return "nothing that can be read"
+
+
+# What signs a URL in: as the daemon reads it, a password may hold `/`.
+_CUT = r"""[^/\s@:\[\]]*:\d*[^\d/?#\s'"](?:[^:\s'"]|:+/?[^:/\s'"])*:*"""
+_SIGNED = re.compile(rf"//((?:[^/]+|{_CUT})@)")
 
 
 def _errors(why: ValidationError) -> str:

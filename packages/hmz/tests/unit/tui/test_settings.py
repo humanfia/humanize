@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.tui.settings import GROUPS, MOVED, PAGES, page_of
+from hmz.tui.settings import GROUPS, PAGES, page_of
 
 
 def test_the_pages_are_listed_in_the_groups_the_web_page_has_them_in() -> None:
@@ -50,11 +50,6 @@ def test_a_page_is_opened_by_any_case_and_its_old_names(said: str, page: str) ->
     assert page_of(said) == PAGES.index(page)
 
 
-@pytest.mark.parametrize("said", ["", "nothing", "flows", MOVED])
+@pytest.mark.parametrize("said", ["", "nothing", "flows", "flowverses"])
 def test_a_word_that_is_no_page_opens_none(said: str) -> None:
     assert page_of(said) is None
-
-
-def test_the_page_that_moved_is_named_apart() -> None:
-    assert MOVED == "flowverses"
-    assert MOVED not in PAGES

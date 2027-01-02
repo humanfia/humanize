@@ -32,7 +32,10 @@ _TASK = "Add a discount code to checkout"
 _ANSWER = "Checkout takes a discount code now: WELCOME10 is 10% off. All 6 tests pass."
 
 #: The line the page runs, without its task.
-_EXEC = f"hmz run -f goal -a worker={AGENT} -p budget.output_tokens=20000 --json"
+_EXEC = (
+    "hmz run -f github.com/humanfia/basic-flows/goal"
+    f" -a worker={AGENT} -p budget.output_tokens=20000 --json"
+)
 
 #: What stands in the picture for what the run measured or was given: every one a value such
 #: as the daemon writes, and as long each time.

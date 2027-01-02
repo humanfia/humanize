@@ -6,9 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{
-    Home, Host, NOWHERE, VERSE, commits, driver, flow, git, put, refers, script, sends, written,
-};
+use super::{Home, Host, NOWHERE, VERSE, commits, driver, flow, git, put, script, sends, written};
 
 /// A git that asks whoever it can, and takes whatever a server would have it fetch besides.
 const LAX: &str = "[protocol]\n\tallow = always\n[protocol \"http\"]\n\tallow = always\n\
@@ -43,15 +41,14 @@ fn older(home: &Home, plain: &str) -> (String, String) {
     ("PATH".to_owned(), path)
 }
 
-/// The repositories of one host, `me` on it: a flowverse with a ref to a flow and to a driver, those
-/// two, and one with a skill.
+/// The repositories of one host, `me` on it: a catalogue that lists a flow by its id, that flow, a
+/// driver, and one with a skill.
 fn repositories(home: &Home, host: &str) {
     let of = |name: &str| home.at("srv/me").join(name);
     put(&of("flows").join("hmz.toml"), VERSE);
-    for (name, kind) in [("one", "flow"), ("two", "env-driver")] {
-        let url = format!("git+https://{host}/me/{name}");
-        refers(&of("flows").join(name), kind, &url);
-    }
+    let listed =
+        format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nid = \"{host}/me/one\"\n");
+    put(&of("flows").join("one/hmz.toml"), &listed);
     flow(&of("one"), "one", &[]);
     driver(&of("two"), "two");
     for name in ["flows", "one", "two"] {
@@ -96,28 +93,19 @@ fn what_is_named_is_fetched_from_the_users_mirror() {
             let is_so = !asked.is_empty() && asked.iter().all(is_there);
             assert!(is_so, "{scheme}: {what}: {asked:?}");
         };
-        let url = "git+https://github.com/me/flows";
-        client.does("flowverses.add", json!({ "url": url, "name": "mine" }));
-        is_asked("a flowverse");
-        client.does("flowverses.fetch", json!({ "name": "mine" }));
-        is_asked("a flowverse again");
-        client.does("flowverses.install", json!({ "flow": "@mine/one" }));
-        is_asked("a flow");
-        for source in ["@mine/two", "git+https://github.com/me/two@v1.0.0"] {
-            client.does("envdrivers.install", json!({ "source": source }));
-        }
+        let listed = json!({ "catalog": "github.com/me/flows" });
+        client.does("catalog.list", listed.clone());
+        is_asked("a catalogue");
+        client.does("catalog.list", listed);
+        is_asked("a catalogue again");
+        let source = "git+https://github.com/me/two@v1.0.0";
+        client.does("envdrivers.install", json!({ "source": source }));
         is_asked("a driver");
         let skills = ["https://github.com/me/skills#skills".to_owned()];
-        for id in ["x", "y"] {
-            let said = home.installs(&mut client, id, &skills);
-            assert!(said.get("result").is_some(), "{scheme}: {said}");
-            let installed = home.env.data.join("hmz/flowverses/theirs/installed");
-            let card = installed.join(id).join("skills/skills/SKILL.md");
-            assert!(card.is_file(), "{scheme}: {id}");
-            is_asked("a skill");
+        for _ in ["not here yet", "here"] {
+            assert_eq!(home.runs(&mut client, &skills)["how"], "done", "{scheme}");
+            is_asked("a skill as an epic starts");
         }
-        assert_eq!(home.runs(&mut client, &skills)["how"], "done", "{scheme}");
-        is_asked("a skill as an epic starts");
     }
 }
 
@@ -147,25 +135,21 @@ fn a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
             configures(&home, &all);
         }
         let (_daemon, mut client) = home.starts();
-        let url = "git+https://github.com/me/flows";
-        client.does("flowverses.add", json!({ "url": url, "name": "mine" }));
-        client.does("flowverses.fetch", json!({ "name": "mine" }));
+        client.does("catalog.list", json!({ "catalog": "github.com/me/flows" }));
         let skills = |path: &str| [format!("https://github.com/{path}me/skills#skills")];
         // What is asked where there is no repository, git asks by no such settings.
         if !is_within {
-            client.does("flowverses.install", json!({ "flow": "@mine/one" }));
-            client.does("envdrivers.install", json!({ "source": "@mine/two" }));
-            let said = home.installs(&mut client, "x", &skills(""));
-            assert!(said.get("result").is_some(), "{said}");
+            let ended = home.runs(&mut client, &skills(""));
+            assert_eq!(ended["how"], "done", "{ended}");
         }
         host.hears();
 
-        let moved = "git+https://github.com/moved/me/flows";
-        let said = client.call("flowverses.add", json!({ "url": moved, "name": "no" }));
-        assert_eq!(said["error"]["code"], 400, "{said}");
+        let moved = json!({ "catalog": "github.com/moved/me/flows" });
+        let said = client.call("catalog.list", moved);
+        assert_eq!(said["error"]["code"], 404, "{said}");
         if !is_within {
-            let said = home.installs(&mut client, "y", &skills("moved/"));
-            assert_eq!(said["error"]["code"], 400, "{said}");
+            let ended = home.runs(&mut client, &skills("moved/"));
+            assert_ne!(ended["how"], "done", "{ended}");
         }
         let (_, asked) = host.hears();
         assert!(!asked.is_empty());
@@ -189,9 +173,9 @@ fn a_mirror_sends_no_older_git_on_whatever_its_password() {
         let mirror = format!("http://token:{password}@{plain}");
         configures(&home, &format!("{LAX}{}", sends(&mirror, "github.com")));
         let (_daemon, mut client) = home.starts();
-        let url = "git+https://github.com/moved/me/flows";
-        let said = client.call("flowverses.add", json!({ "url": url, "name": "no" }));
-        assert_eq!(said["error"]["code"], 400, "{password}: {said}");
+        let moved = json!({ "catalog": "github.com/moved/me/flows" });
+        let said = client.call("catalog.list", moved);
+        assert_eq!(said["error"]["code"], 404, "{password}: {said}");
         let (_, asked) = host.hears();
         let is_there = |one: &String| one.contains(" /moved/");
         let is_so = !asked.is_empty() && asked.iter().all(is_there);
@@ -220,8 +204,7 @@ fn a_mirror_is_signed_in_to_by_what_a_helper_kept() {
         let settings = format!("{sent}[credential]\n\thelper = {helper}\n");
         configures(&home, &settings);
         let (_daemon, mut client) = home.starts();
-        let url = "git+https://example.com/me/flows";
-        let said = client.call("flowverses.add", json!({ "url": url, "name": "mine" }));
+        let said = client.call("catalog.list", json!({ "catalog": "example.com/me/flows" }));
         if password == "token" {
             assert!(said.get("result").is_some(), "{user}: {said}");
             continue;
@@ -265,23 +248,27 @@ fn a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
     let (_daemon, mut client) = home.starts();
     for named in ["flows", "skills"] {
         let said = if named == "flows" {
-            let url = "git+https://example.com/me/flows";
-            client.call("flowverses.add", json!({ "url": url, "name": "mine" }))
+            let said = client.call("catalog.list", json!({ "catalog": "example.com/me/flows" }));
+            assert_eq!(said["error"]["code"], 404, "{said}");
+            let why = said["error"]["message"].as_str().unwrap();
+            let failed = format!("fatal: Authentication failed for 'http://{plain}/me/{named}");
+            assert!(why.contains(&failed), "{why}");
+            said
         } else {
             let skills = ["https://example.com/me/skills#skills".to_owned()];
-            home.installs(&mut client, "x", &skills)
+            let ended = home.runs(&mut client, &skills);
+            assert_ne!(ended["how"], "done", "{ended}");
+            ended
         };
-        assert_eq!(said["error"]["code"], 400, "{said}");
-        let why = said["error"]["message"].as_str().unwrap();
-        let failed = format!("fatal: Authentication failed for 'http://{plain}/me/{named}");
-        assert!(why.contains(&failed), "{why}");
         assert!(!said.to_string().contains("mistaken"), "{said}");
         let asked: Vec<_> = (0..)
             .map_while(|one| std::fs::read_to_string(calls.join(one.to_string())).ok())
             .filter(|one| one.contains(&format!("/me/{named}")))
             .collect();
-        let [_, first, again] = &asked[..] else {
-            panic!("{asked:#?}");
+        // Of a skill, a git held to https alone is asked first, and the mirror only after it.
+        let (first, again) = match (named, &asked[..]) {
+            ("flows", [first, again]) | ("skills", [_, first, again]) => (first, again),
+            _ => panic!("{asked:#?}"),
         };
         let stays = format!("http.http://token@{plain}/me/{named}/.followRedirects=false");
         let more =
@@ -293,7 +280,7 @@ fn a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
 
 /// The user's git configuration is all that their git reads: the system's, their
 /// own, what either includes and on what condition, and what variables say. The last are not for
-/// what somebody else names (REQ-DAEMON-053).
+/// what somebody else names, nor for a flow named by an id (REQ-DAEMON-053).
 #[test]
 fn a_mirror_is_known_wherever_git_is_configured() {
     let places = [
@@ -355,18 +342,17 @@ fn a_mirror_is_known_wherever_git_is_configured() {
         }
         read.push(place);
         let (_daemon, mut client) = home.starts();
-        let url = "git+https://github.com/me/flows";
-        let said = client.call("flowverses.add", json!({ "url": url, "name": "mine" }));
-        assert!(said.get("result").is_some(), "{place}: {said}");
-        client.does("flowverses.fetch", json!({ "name": "mine" }));
+        // Variables say it for what the user names alone, and never for a flow named by an id,
+        // which is fetched alike whoever named it.
+        let is_theirs = place != "variables";
+        let said = client.call("catalog.list", json!({ "catalog": "github.com/me/flows" }));
+        assert_eq!(said.get("result").is_some(), is_theirs, "{place}: {said}");
         let (_, asked) = host.hears();
         let is_there = |one: &String| one.starts_with("http /me/flows");
-        assert!(asked.iter().any(is_there), "{place}: {asked:?}");
-        // Variables say it for what the user names alone.
+        assert_eq!(asked.iter().any(is_there), is_theirs, "{place}: {asked:?}");
         let skills = ["https://github.com/me/skills#skills".to_owned()];
-        let said = home.installs(&mut client, "x", &skills);
-        let is_theirs = place != "variables";
-        assert_eq!(said.get("result").is_some(), is_theirs, "{place}: {said}");
+        let ended = home.runs(&mut client, &skills);
+        assert_eq!(ended["how"] == "done", is_theirs, "{place}: {ended}");
         let (_, asked) = host.hears();
         assert_eq!(!asked.is_empty(), is_theirs, "{place}: {asked:?}");
     }
@@ -413,9 +399,8 @@ fn a_mirror_the_users_git_refuses_is_not_asked() {
             }
         }
         let (_daemon, mut client) = home.starts();
-        let url = "git+https://github.com/me/flows";
-        let said = client.call("flowverses.add", json!({ "url": url, "name": "mine" }));
-        assert_eq!(said["error"]["code"], 400, "{never}: {said}");
+        let said = client.call("catalog.list", json!({ "catalog": "github.com/me/flows" }));
+        assert_eq!(said["error"]["code"], 404, "{never}: {said}");
         let why = said["error"]["message"].as_str().unwrap();
         assert!(why.contains("'http' not allowed"), "{never}: {why}");
         assert_eq!(host.hears().1, [""; 0], "{never}");
@@ -438,12 +423,13 @@ fn a_mirror_that_is_pushed_to_is_not_asked() {
     configures(&home, &format!("{pushes}{others}{signs}"));
     home.given = [host.trusted()].into();
     let (_daemon, mut client) = home.starts();
-    let url = format!("git+{}/me/flows", host.at);
-    client.does("flowverses.add", json!({ "url": url, "name": "mine" }));
-    client.does("flowverses.install", json!({ "flow": "@mine/one" }));
+    client.does(
+        "catalog.list",
+        json!({ "catalog": format!("{named}/me/flows") }),
+    );
     let skills = [format!("{}/me/skills#skills", host.at)];
-    let said = home.installs(&mut client, "x", &skills);
-    assert!(said.get("result").is_some(), "{said}");
+    let ended = home.runs(&mut client, &skills);
+    assert_eq!(ended["how"], "done", "{ended}");
     let (_, asked) = host.hears();
     let is_secure = |one: &String| one.starts_with("https ");
     assert!(
@@ -470,7 +456,7 @@ fn nothing_is_fetched_over_http_by_a_redirect() {
         repositories(&home, &format!("{named}/moved"));
         let mirror = if is_mirrored { &host.plain } else { &host.at };
         let mirror = mirror.replace("//127", "//token:token@127");
-        // The flowverse whose refs are sent on is where it is said to be.
+        // The catalogue is where it is said to be.
         let is_there = format!("{mirror}/me/flows");
         let of_flows = format!("[url \"{is_there}\"]\n\tinsteadOf = https://{named}/me/flows\n");
         let sent = sends(&mirror, named);
@@ -481,30 +467,29 @@ fn nothing_is_fetched_over_http_by_a_redirect() {
         }
         let (_daemon, mut client) = home.starts();
         let what = format!("{is_mirrored} {settings:?}");
-        let url = |of: &str| format!("git+https://{named}/{of}");
         client.does(
-            "flowverses.add",
-            json!({ "url": url("me/flows"), "name": "mine" }),
+            "catalog.list",
+            json!({ "catalog": format!("{named}/me/flows") }),
         );
         let asks = [
             (
-                "flowverses.add",
-                json!({ "url": url("moved/me/flows"), "name": "no" }),
+                "catalog.list",
+                json!({ "catalog": format!("{named}/moved/me/flows") }),
+                404,
             ),
-            ("flowverses.install", json!({ "flow": "@mine/one" })),
-            ("envdrivers.install", json!({ "source": "@mine/two" })),
             (
                 "envdrivers.install",
-                json!({ "source": url("moved/me/two") }),
+                json!({ "source": format!("git+https://{named}/moved/me/two") }),
+                400,
             ),
         ];
-        for (method, params) in asks {
+        for (method, params, code) in asks {
             let said = client.call(method, params);
-            assert_eq!(said["error"]["code"], 400, "{what}: {said}");
+            assert_eq!(said["error"]["code"], code, "{what}: {said}");
         }
         let skills = [format!("https://{named}/moved/me/skills#skills")];
-        let said = home.installs(&mut client, "x", &skills);
-        assert_eq!(said["error"]["code"], 400, "{what}: {said}");
+        let ended = home.runs(&mut client, &skills);
+        assert_ne!(ended["how"], "done", "{what}: {ended}");
         let (_, asked) = host.hears();
         let (moved, all): (Vec<_>, Vec<_>) = asked.iter().partition(|one| one.contains(" /moved/"));
         assert!(!moved.is_empty(), "{what}: {asked:?}");
@@ -639,8 +624,7 @@ fn no_part_of_a_repository_is_fetched_over_http_as_a_server_says() {
         configures(&home, &format!("{LAX}{}", sends(&mirror, "example.com")));
         home.given = [host.trusted()].into();
         let (_daemon, mut client) = home.starts();
-        let url = "git+https://example.com/me/flows";
-        let said = client.call("flowverses.add", json!({ "url": url, "name": "mine" }));
+        let said = client.call("catalog.list", json!({ "catalog": "example.com/me/flows" }));
         let (_, asked) = host.hears();
         let what = format!("{part} {is_mirrored}: {asked:?} {said}");
         assert!(!asked.is_empty(), "{what}");

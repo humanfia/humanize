@@ -8,6 +8,7 @@ import pytest
 
 from hmz.sdk.frontend import Link
 from hmz.tui import Humanize
+from hmz.tui.flows.questions import Names
 from hmz.tui.monitoring.sheets import Entry
 from hmz.tui.shell import Zone
 from hmz.tui.views import newepic
@@ -29,6 +30,7 @@ from tests.support.doubles_tui import (
     tell,
     typed,
     until,
+    wrapped,
 )
 from tests.support.records import JOURNAL, epics
 
@@ -78,6 +80,7 @@ async def writes(task: str, *, agents: Agents, envs: Envs, params: Params,
 #: The rows of the page the test writes, as the page puts them up.
 TASK, COST = "\x1etask", "\x1ecost"
 CODER, ROUNDS = "\x1eagent\x1ecoder", "\x1eparam\x1erounds"
+FLOW, TYPE, LOAD = "\x1eflow", "\x1etype", "\x1eload"
 
 
 @pytest.fixture
@@ -126,6 +129,19 @@ async def test_ctrl_e_sets_an_epic_up_on_one_page_and_ctrl_o_reads_it_beside_its
 
         await pilot.press("ctrl+e")
         await until(pilot, lambda: isinstance(app.screen, NewEpic), "the page")
+        # No flow yet: one is typed by its path, read off its hmz.toml, and loaded only
+        # once Load is picked, what that runs and where said on its row.
+        await shows(
+            pilot, "Pick a flow the catalogue lists, or type its path or its id."
+        )
+        await picks(pilot, FLOW, TYPE)
+        await on(pilot, Names)
+        await pilot.press(*OWN, "enter", "enter")
+        await on(pilot, NewEpic)
+        await onto(pilot, LOAD)
+        await wrapped(pilot, f"the path {OWN}", "outside the sandbox")
+        assert CODER not in rows(app)
+        await picks(pilot, LOAD, LOAD)
         await until(pilot, lambda: CODER in rows(app), "the flow's rows")
         said = await shows(pilot, "New epic", OWN, "ENVIRONMENT", "AGENTS", "BUDGET")
         assert "PARAMETERS" in said
@@ -208,6 +224,7 @@ async def test_ctrl_e_sets_an_epic_up_on_one_page_and_ctrl_o_reads_it_beside_its
         # The folder remembers the set-up: the page opens holding it, but for the task.
         await pilot.press("ctrl+e")
         await until(pilot, lambda: isinstance(app.screen, NewEpic), "the page")
+        await picks(pilot, LOAD, LOAD)
         await until(pilot, lambda: CODER in rows(app), "the flow's rows")
         await shows(pilot, f"claude/{MODEL}:auto")
         await pilot.press("ctrl+s")
@@ -246,5 +263,9 @@ async def test_the_page_opens_on_the_folder_it_is_asked_for(
 
         # On that folder, which has no flow of its own as the interface's has.
         await on(pilot, NewEpic)
-        await shows(pilot, "New epic", "No flow installed yet.")
+        await shows(
+            pilot,
+            "New epic",
+            "Pick a flow the catalogue lists, or type its path or its id.",
+        )
         assert OWN not in screen(app)

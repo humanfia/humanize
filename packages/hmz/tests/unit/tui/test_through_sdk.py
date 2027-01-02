@@ -43,8 +43,8 @@ WAYS = (
 
 #: What the interface asks a daemon, by each place of it that reaches one.
 ASKS: dict[str, Callable[[], object]] = {
-    "a sheet": lambda: _rpc(LOCAL_DAEMON, "flows.list"),
-    "a sheet of another's": lambda: _rpc("far", "flows.list"),
+    "a sheet": lambda: _rpc(LOCAL_DAEMON, "catalog.list"),
+    "a sheet of another's": lambda: _rpc("far", "catalog.list"),
     "a chat": lambda: _chats(None, "chat.list", {}),
     "a chat of another's": lambda: _chats(("far", "/w"), "chat.list", {}),
     "an epic of another folder": lambda: _started_there("/w", {"flow": "x"}),
@@ -154,7 +154,7 @@ def test_a_daemon_that_went_away_is_told_from_one_that_refused(
         ),
         pytest.raises(said[0], match=f"^{said[1]}$"),
     ):
-        _rpc(LOCAL_DAEMON, "flows.list")
+        _rpc(LOCAL_DAEMON, "catalog.list")
 
 
 def test_no_daemon_of_another_machine_is_waited_for_while_hmz_is_installed_there() -> (

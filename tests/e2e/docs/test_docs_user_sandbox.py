@@ -115,7 +115,7 @@ def _runs_commands() -> None:
 def _staged(world: World) -> None:
     """The flow in the project, and the agent set to try both sides of its fence."""
     _runs_commands()
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     flows.mkdir(parents=True, exist_ok=True)
     write_flow(flows / "offline", _FLOW)
     world.says(
@@ -147,7 +147,7 @@ def test_a_role_with_no_network_reaches_no_host(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/offline",
+            "./flows/offline",
             "-a",
             f"writer={AGENT}",
             "-p",
@@ -162,7 +162,7 @@ def test_a_role_with_no_network_reaches_no_host(world: World) -> None:
 
 def test_the_app_shows_what_the_fence_refused(world: World) -> None:
     _staged(world)
-    name = world.epic("@local/offline", _TASK, agents={"writer": AGENT})
+    name = world.epic("./flows/offline", _TASK, agents={"writer": AGENT})
     assert (world.workspace / "NOTES.md").read_text() == "shop 0.3.0\n"
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")

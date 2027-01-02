@@ -93,7 +93,7 @@ def _exomyth(_: App[None]) -> Screen[Any]:
 
 @pytest.fixture(autouse=True)
 def _nothing_there(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A daemon with no flow, no flowverse and no epic."""
+    """A daemon with no flow and no epic."""
     monkeypatch.setattr(shelf.Shelf, "asks", _nothing)
     monkeypatch.setattr(transfers, "runs_of", _no_epic)
 

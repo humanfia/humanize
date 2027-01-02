@@ -226,7 +226,7 @@ def test_a_refusal_says_what_was_refused(held: local.Daemon) -> None:
                 there.asked(request)
             said.append(str(refused.value))
     assert said == [
-        "./missing: there is no flow at ./missing",
+        "there is no directory ./missing on this machine",
         "a role to claim is named",
     ]
 

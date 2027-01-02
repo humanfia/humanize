@@ -96,7 +96,7 @@ class Reviewer(Agent):
 
 In the app, point at a role's name on the **New epic** page to see what the flow grants it, for example `read-only · goes online`. The flow's page under **Flows** shows the same line under each role.
 
-To change a role's permission, edit a local copy of the flow. See [Find and install flows](flows.md) and [Skills and permissions](../builder/skills.md).
+To change a role's permission, edit a copy of the flow in your project and run it by its path. See [Find and name flows](flows.md) and [Skills and permissions](../builder/skills.md).
 
 ![hmz run running a flow whose role is read-only: the agent's command to write AUDIT.md is refused and it says so](/shots/user-permissions-exec.svg)
 

@@ -11,7 +11,7 @@ The names imported from `hmz.sdk` below are the types stated there, importable f
 
 import datetime
 import os
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -50,11 +50,8 @@ __all__ = [
     "ENDINGS",
     "FLOW",
     "IMPORTED",
-    "LOCAL",
     "LONGEST",
-    "MINE",
     "NOTICES",
-    "OFFICIAL",
     "SWARM",
     "AgentSpec",
     "Asked",
@@ -103,9 +100,6 @@ __all__ = [
     "effort_written",
     "env_where",
     "epic_found",
-    "flow_called",
-    "flow_renamed",
-    "flow_split",
     "graph_of",
     "graph_shown",
     "knock",
@@ -141,8 +135,6 @@ __all__ = [
     "unanswered",
     "validate_env_spec",
     "variables",
-    "verse_fetched_at",
-    "verse_kept_at",
     "write_whole",
 ]
 
@@ -629,7 +621,7 @@ def runs_read(
 def parted(said: str) -> tuple[str, str]:
     """`<model>[:<effort>]` as its model and its effort, `""` for none."""
 
-# Epics, machines, notices, nous and flowverses
+# Epics, machines, notices and nous
 
 BUNDLE: str
 """The name of an exported epic, with `{epic}` in it."""
@@ -682,37 +674,5 @@ def graph_of(said: object) -> Graph | None:
 def graph_shown(graph: Graph | None) -> dict[str, Any] | None:
     """`graph` as the daemon's methods take it."""
 
-LOCAL: str
-"""The flowverse of a project's own flows."""
-MINE: tuple[str, ...]
-"""The flowverses of the user's own flows, in the order they are listed."""
-OFFICIAL: str
-"""The flowverse whose flows are named without it."""
-
-def flow_called(verse: str, flow: str) -> str:
-    """The name of a flow of a flowverse: `<flow>` or `@<verse>/<flow>`."""
-
-def flow_split(name: str) -> tuple[str, str]:
-    """`flow_called` undone.
-
-    Raises:
-        ValueError: `name` is no such name.
-    """
-
-def flow_renamed(name: str, verses: Collection[str]) -> str:
-    """`name`, or what an earlier release's `<verse>/<flow>` is called now."""
-
 def plain(url: str) -> str:
     """`url` with any user and password in it replaced."""
-
-def verse_kept_at(name: str) -> PurePosixPath:
-    """Where a flowverse is kept under the data directory.
-
-    Raises:
-        ValueError: No flowverse may be called `name`.
-    """
-
-def verse_fetched_at(
-    name: str, url: str, *, resolve: Callable[[Path], Path]
-) -> PurePosixPath:
-    """Where what was fetched of `url` for a flowverse is kept under the data directory."""

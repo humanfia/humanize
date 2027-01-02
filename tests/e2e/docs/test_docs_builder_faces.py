@@ -198,15 +198,15 @@ _SMALL = {"discount": {**_WORK["discount"], "writes": {"shop/checkout.py": _CHEC
 
 
 def _own(world: World, face: str = _FACE) -> None:
-    """Commits the page's flow and its face to the project, as `@local/gate`.
+    """Commits the page's flow and its face to the project, as `./flows/gate`.
 
     Committed, so that the diff the person is shown is of what the agent changed alone.
     """
     world.committed(
         "Add the gate flow",
         {
-            **flow_files(".hmz/flows/gate", _FLOW),
-            ".hmz/flows/gate/review.html": face,
+            **flow_files("flows/gate", _FLOW),
+            "flows/gate/review.html": face,
         },
     )
 
@@ -218,7 +218,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 async def _budgeted(pilot: Pilot[None]) -> None:
     """Gives `gate` ten minutes on its page of `/flow`, and saves it."""
-    await pilot.press(*"/flow @local/gate", "enter")
+    await pilot.press(*"/flow ./flows/gate", "enter")
     await on(pilot, Flows)
     await shows(pilot, "an epic needs one")
     await onto(pilot, "\x1ebudget")
@@ -237,7 +237,7 @@ async def _budgeted(pilot: Pilot[None]) -> None:
     await pilot.press("escape")
     await on(pilot, Confirms)
     await pilot.press("enter")
-    await shows(pilot, "Flow set up; `/flow @local/gate <task>` starts it.")
+    await shows(pilot, "Flow set up; `/flow ./flows/gate <task>` starts it.")
 
 
 def test_the_flow_is_tested_with_a_driver_of_its_person(world: World) -> None:
@@ -257,7 +257,7 @@ def test_the_flow_is_tested_with_a_driver_of_its_person(world: World) -> None:
 def test_the_face_asks_in_the_app(world: World) -> None:
     _own(world)
     world.says(_WORK)
-    name = world.epic("@local/gate", _TASK, until="asked")
+    name = world.epic("./flows/gate", _TASK, until="asked")
     with world.page(desktop=True, height=1060) as page:
         go(page, f"/epics/{name}")
         card = page.locator('[data-hmz="question"]').first
@@ -273,7 +273,7 @@ def test_the_face_asks_in_the_app(world: World) -> None:
 def test_the_person_switches_to_the_plain_form_and_back(world: World) -> None:
     _own(world)
     world.says(_SMALL)
-    name = world.epic("@local/gate", _TASK, until="asked")
+    name = world.epic("./flows/gate", _TASK, until="asked")
     # As tall as the card is at its tallest, the plain form under the whole diff: the card
     # grows upward from the message box, so the column it stands in is what holds still.
     with world.page(desktop=True, height=1340) as page:
@@ -306,7 +306,7 @@ def test_the_person_switches_to_the_plain_form_and_back(world: World) -> None:
 def test_a_face_that_never_listens_gives_way_to_the_form(world: World) -> None:
     _own(world, _DEAF)
     world.says(_SMALL)
-    name = world.epic("@local/gate", _TASK, until="asked")
+    name = world.epic("./flows/gate", _TASK, until="asked")
     with world.page(desktop=True, height=1300) as page:
         go(page, f"/epics/{name}")
         card = page.locator('[data-hmz="question"]').first
@@ -324,7 +324,7 @@ async def test_the_terminal_asks_the_form(world: World) -> None:
     async with world.tui(size=(100, 40)) as (app, pilot):
         await shows(pilot, MODEL)
         await _budgeted(pilot)
-        await pilot.press(*f"/flow @local/gate {_TASK}", "enter")
+        await pilot.press(*f"/flow ./flows/gate {_TASK}", "enter")
         await shows(pilot, "Ship this change?", "The custom view is in the web page")
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-terminal")

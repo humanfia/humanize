@@ -7,8 +7,8 @@ needs -- a CLI, its sign-in, docker, ssh -- is not on this machine.
 
 `tests/support/homes.py` still keeps each test's Humanize home, daemon and temp dir its own,
 as `tests/support/suite.py` loads it; the CLIs' own sign-ins are used in place, never copied.
-Humanize ships no flow, so the loops the tests run are installed into that home out of the real
-official index, as anybody's are.
+Humanize ships no flow, so the loops the tests run are named by their ids, as anybody's are, and
+fetched from GitHub as they are run.
 """
 
 from __future__ import annotations
@@ -26,9 +26,6 @@ from tests.support.homes import as_them, setting
 #: The sample project the tasks are set on, not itself a test.
 collect_ignore = ["sample"]
 
-#: The loops the tests run, each a flow the official index lists.
-LOOPS = ("goal", "ralph_loop", "rlar", "stateful_ralph")
-
 
 @pytest.fixture(autouse=True)
 def _no_real_agents(_humanize_home: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,27 +39,21 @@ def _no_real_agents(_humanize_home: None, monkeypatch: pytest.MonkeyPatch) -> No
 
 @pytest.fixture(autouse=True, scope="session")
 def _clones_nothing_elsewhere() -> None:
-    """Overrides the root's: the loops are cloned from where the official index says."""
+    """Overrides the root's: the loops are fetched from GitHub, by their ids."""
 
 
 @pytest.fixture(autouse=True)
-def _loops_installed(
+def _reaches_github(
     _keeps_git_on_this_machine: None,
     _no_real_agents: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fetches the official index and installs the loops out of it, into the test's home."""
-    from hmz.sdk.client import Client
-
+    """Lets the test's home reach GitHub, which the loops it runs are fetched from."""
     # What the root says to make every clone from GitHub fail at once: in the home's own git
     # settings, which its guard has looked for by now, and in variables.
     (Path(os.environ["XDG_CONFIG_HOME"]) / "git" / "config").unlink()
     for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
         monkeypatch.delenv(name)
-    with Client.local() as client:
-        client.flowverses.fetch("official")
-        for flow in LOOPS:
-            client.flowverses.install(f"@official/{flow}")
 
 
 @pytest.fixture(autouse=True)

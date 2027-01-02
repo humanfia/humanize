@@ -20,7 +20,7 @@ _PAGE = "builder/testing"
 
 def _own(world: World, test: str) -> None:
     """Commits the page's flow to the project, and one of its test files."""
-    flow = ".hmz/flows/fix"
+    flow = "flows/fix"
     world.committed(
         "Add the fix flow",
         {

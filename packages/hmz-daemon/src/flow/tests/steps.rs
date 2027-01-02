@@ -451,8 +451,14 @@ impl Record for Of {
     fn held(&self, line: &SessionLine) -> io::Result<()> {
         self.record.held(line)
     }
-    fn called(&self, flow: &str, task: &str, resumable: bool) -> io::Result<Arc<dyn Record>> {
-        let record = self.record.called(flow, task, resumable)?;
+    fn called(
+        &self,
+        flow: &str,
+        task: &str,
+        resumable: bool,
+        files: Option<&str>,
+    ) -> io::Result<Arc<dyn Record>> {
+        let record = self.record.called(flow, task, resumable, files)?;
         self.steps.does(Moment::Begun, task);
         Ok(Arc::new(Self {
             record,

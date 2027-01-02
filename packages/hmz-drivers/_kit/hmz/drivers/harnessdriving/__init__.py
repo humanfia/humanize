@@ -5,10 +5,10 @@ A harness is a directory, or an archive of one, whose root holds an `hmz.toml` o
 the `claude` of `-a coder=claude/...`, through an object implementing
 :class:`hmz.harnessdrivers.HarnessDriver`.
 
-:mod:`.finding` says where they are: the user's, those installed out of a
-flowverse and Humanize's own, each id answered by the nearest. :mod:`.known` says what each
-serves, read off its `hmz.toml`. :mod:`.loaded` imports one into this process, which is where
-its CLI is driven. Copying one into the user's place is the daemon's.
+:mod:`.finding` says where they are: the user's and Humanize's own, each id answered by
+the nearest. :mod:`.known` says what each serves, read off its `hmz.toml`. :mod:`.loaded`
+imports one into this process, which is where its CLI is driven. Copying one into the user's
+place is the daemon's.
 
 Importing this registers it with the engine (:func:`hmz.harnessdrivers._engine.harnessed.register`),
 which asks it for every harness there is: each is the package its id is answered by.

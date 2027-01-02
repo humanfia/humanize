@@ -567,6 +567,146 @@
    "wants": "what the Flowverses card of the /flow menu is for: where flows are installed and updated from",
    "where": "a card's one-line description, lower case, no full stop",
    "text": "where flows are installed and updated from"
+  },
+  {
+   "wants": "the refusal of a text typed as a flow that is neither a path nor an id",
+   "where": "a short line, sentence case, with full stop",
+   "text": "{flow} is no path and no id."
+  },
+  {
+   "wants": "where a flow's code is, when it is named by a path",
+   "where": "a phrase in a line, lower case, no full stop",
+   "text": "the path {path}"
+  },
+  {
+   "wants": "where a flow's code is, when it is named by an id; keep the braces",
+   "where": "a phrase in a line, lower case, no full stop",
+   "text": "{host}, repository {repository}, directory {directory}, version {version}"
+  },
+  {
+   "wants": "the directory of a flow at the root of its repository",
+   "where": "a phrase in a line, lower case, no full stop",
+   "text": "its root"
+  },
+  {
+   "wants": "said beside the key that loads or starts a flow: its code runs on that machine as the person, outside the sandbox",
+   "where": "a short line, sentence case, with full stop",
+   "text": "Loading or starting it runs the code of {where} on {machine}, as you, outside the sandbox."
+  },
+  {
+   "wants": "a flow's path or id, and its entry",
+   "where": "a line about a flow",
+   "text": "ref {ref}"
+  },
+  {
+   "wants": "the refusal of a flow named by neither a path nor an id; keep the forms as written",
+   "where": "a refusal in the terminal interface, lower case start after the name, no full stop",
+   "text": "{name} is no path and no id: a flow is named by its id, as github.com/OWNER/REPO[/DIR][@VERSION] or HOST/REPO[//DIR][@VERSION], or by a path, as ./DIR"
+  },
+  {
+   "wants": "title of the list of the flows a catalogue lists",
+   "where": "title of a page, one word",
+   "text": "Catalogue"
+  },
+  {
+   "wants": "hint of the Flows page",
+   "where": "a short line, sentence case, with full stop",
+   "text": "The flows the catalogue lists. Nothing of a flow is fetched or run until an epic of it is loaded or started."
+  },
+  {
+   "wants": "said where the catalogue lists no flow",
+   "where": "a short line under a list, sentence case, with full stop",
+   "text": "The catalogue lists no flow."
+  },
+  {
+   "wants": "refusal to start before the flow is loaded",
+   "where": "a short line, sentence case, with full stop",
+   "text": "Load the flow first."
+  },
+  {
+   "wants": "row, key or button that loads the flow picked: Load",
+   "where": "label of a row or key, as the page writes a button: sentence case, a word or two, no full stop",
+   "text": "Load"
+  },
+  {
+   "wants": "value of the Load row before the flow is loaded",
+   "where": "value of a row of a form, lower case, no full stop",
+   "text": "not loaded"
+  },
+  {
+   "wants": "said where no flow is picked yet",
+   "where": "a short line, sentence case, with full stop",
+   "text": "Pick a flow the catalogue lists, or type its path or its id."
+  },
+  {
+   "wants": "the choice that lets a flow be typed by its path or its id",
+   "where": "an entry of a dropdown, sentence case, ends with an ellipsis",
+   "text": "Path or id…"
+  },
+  {
+   "wants": "description of that choice",
+   "where": "a one-line description of a row, lower case, no full stop",
+   "text": "a flow typed by its path or its id"
+  },
+  {
+   "wants": "hint of the catalogue page of Flows",
+   "where": "a short line, sentence case, with full stop",
+   "text": "Flows the catalogue lists; pick one to see what it says of itself, or type a path or an id. Nothing of a flow is fetched or run until it is loaded."
+  },
+  {
+   "wants": "busy line while a flow is loaded",
+   "where": "a short busy line, sentence case, ends with an ellipsis",
+   "text": "Loading {flow}…"
+  },
+  {
+   "wants": "key or question that takes a flow typed by its path or its id",
+   "where": "label of a row or key, as the page writes a button: sentence case, a word or two, no full stop",
+   "text": "Path or id"
+  },
+  {
+   "wants": "what that key does",
+   "where": "a button's one-line description, lower case, no full stop",
+   "text": "shows a flow typed by its path or its id"
+  },
+  {
+   "wants": "line under a flow picked and not loaded",
+   "where": "a short line, sentence case, with full stop",
+   "text": "What its hmz.toml says; its code is not fetched or run yet."
+  },
+  {
+   "wants": "what the key that shows a flow does",
+   "where": "a button's one-line description, lower case, no full stop",
+   "text": "shows what its hmz.toml says"
+  },
+  {
+   "wants": "menu entry that copies a flow's id",
+   "where": "label of a row or key, as the page writes a button: sentence case, a word or two, no full stop",
+   "text": "Copy id"
+  },
+  {
+   "wants": "what showing a flow does, and that nothing of it is fetched or run",
+   "where": "a button's one-line description, lower case, no full stop",
+   "text": "shows what its hmz.toml says; nothing of it is fetched or run"
+  },
+  {
+   "wants": "title of the question that takes a flow typed by its path or its id",
+   "where": "label of a row or key, as the page writes a button: sentence case, a word or two, no full stop",
+   "text": "A path or an id"
+  },
+  {
+   "wants": "refusal of an empty answer to that question",
+   "where": "a short line, sentence case, with full stop",
+   "text": "This needs a path or an id."
+  },
+  {
+   "wants": "placeholder of that question; keep the forms as written",
+   "where": "placeholder of a text field, no full stop",
+   "text": "./DIR, github.com/OWNER/REPO[/DIR][@VERSION] or HOST/REPO[//DIR]"
+  },
+  {
+   "wants": "about of that question: the forms of a path and of an id; keep the forms as written",
+   "where": "a short line, sentence case, with full stop",
+   "text": "A flow is named by a path on the machine it runs on (./DIR, ../DIR, /DIR, ~/DIR) or by an id (github.com/OWNER/REPO[/DIR][@VERSION], HOST/REPO[//DIR][@VERSION]), with :ENTRY after it for an entry other than main."
   }
  ]
 }

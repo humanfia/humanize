@@ -17,7 +17,7 @@ This flow attaches two hooks: one prepends a rule to the session's first prompt,
 
 ::: code-group
 
-```python [.hmz/flows/tested/__init__.py]
+```python [flows/tested/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -62,13 +62,12 @@ async def tested(
     return await coder.run(task, session=await coder.spawn())
 ```
 
-```toml [.hmz/flows/tested/hmz.toml]
+```toml [flows/tested/hmz.toml]
 format = "0"
 type = "flow"
-id = "tested"
 name = "Tested"
 
-[entries.tested]
+[entries.main]
 function = "__init__:tested"
 ```
 
@@ -77,7 +76,7 @@ function = "__init__:tested"
 Run the flow:
 
 ```sh
-hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```
 

@@ -18,7 +18,7 @@ To set a goal:
 
 ::: code-group
 
-```python [.hmz/flows/aim/__init__.py]
+```python [flows/aim/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -52,13 +52,12 @@ async def aim(
     return await worker.run(f"/goal {task}", session=session)
 ```
 
-```toml [.hmz/flows/aim/hmz.toml]
+```toml [flows/aim/hmz.toml]
 format = "0"
 type = "flow"
-id = "aim"
 name = "Aim"
 
-[entries.aim]
+[entries.main]
 function = "__init__:aim"
 ```
 
@@ -68,7 +67,7 @@ Humanize passes the objective to the harness's native goal command instead of se
 
 The mixin has no methods. It declares that the role may send `/goal`, so only a harness with a goal command can fill it.
 
-To run a goal without writing a flow, install the official `goal` flow from the [catalogue](https://humanfia.ai/flows/).
+To run a goal without writing a flow, run the published `github.com/humanfia/basic-flows/goal` from the [catalogue](https://humanfia.ai/flows/).
 
 ## Run the flow
 
@@ -85,7 +84,7 @@ Start the flow from **New epic** (see [Flows](../user/flows.md)), then open the 
 ### From the command line
 
 ```sh
-hmz run -f @local/aim -a worker=claude/claude-haiku-4-5 \
+hmz run -f ./flows/aim -a worker=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 \
     "checkout takes a coupon code, and pytest -q passes"
 ```
@@ -154,13 +153,13 @@ BUDGET = {"output_tokens": 20000, "duration": 600}
 def test_a_harness_without_goals_is_refused() -> None:
     with pytest.raises(Refused, match="GoalCommandAgentMixin"):
         Hmz().run(
-            "@local/aim", "ship it", agents={"worker": "pi/claude-haiku-4-5"}, budget=BUDGET
+            "./flows/aim", "ship it", agents={"worker": "pi/claude-haiku-4-5"}, budget=BUDGET
         )
 
 
 def test_the_goal_is_one_run() -> None:
     run = Hmz().run(
-        "@local/aim",
+        "./flows/aim",
         "checkout takes a coupon code, and pytest -q passes",
         agents={"worker": "claude/claude-haiku-4-5"},
         budget=BUDGET,

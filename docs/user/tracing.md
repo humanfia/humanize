@@ -47,7 +47,7 @@ On **New epic**, tick **Profile flow**, **Profile environment** or both, then st
 Pass `--profile-flow` or `--profile-environment` to `hmz run`:
 
 ```sh
-hmz run -f rlar \
+hmz run -f github.com/humanfia/basic-flows/rlar \
   -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
   -p budget.output_tokens=20000 \
   --profile-flow --profile-environment \

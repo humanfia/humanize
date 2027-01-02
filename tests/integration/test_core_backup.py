@@ -6,6 +6,7 @@ machine as any remote is; each run is the stand-in `claude` driven by a real `hm
 
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 import tomllib
@@ -20,6 +21,7 @@ from hmz.sdk._internal.places import config
 from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
 from tests.support.doubles_daemon import until
 from tests.support.homes import QUIET, rehome
+from tests.support.integration import loop
 from tests.support.records import epics, logs, pushed_as, read, sessions
 
 #: Every epic here is held by a daemon of the test's own.
@@ -128,7 +130,7 @@ def test_an_epic_is_backed_up_once_it_ends_with_no_credential_in_it(
 
     ran = _exec(
         "-f",
-        "goal",
+        loop("goal"),
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -143,7 +145,7 @@ def test_an_epic_is_backed_up_once_it_ends_with_no_credential_in_it(
     assert _log(bare) == [f"Back up epic {epic.name} (end)"]
     under = pushed_as(epic)
     journal = _show(bare, f"{under}/epic.jsonl")
-    assert '"flow": "goal"' in journal
+    assert f'"flow": {json.dumps(loop("goal"))}' in journal
     assert "sk-abcdefghijklmnopqrstuv" not in journal
     assert "[redacted]" in journal
     assert _show(bare, f"{under}/manifest.json")
@@ -161,7 +163,9 @@ def test_an_epic_goes_to_the_default_targets_as_its_sessions_close(
         defaults=("t",),
     )
 
-    ran = _exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hello")
+    ran = _exec(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hello"
+    )
 
     assert ran.returncode == 0, ran.stderr
     done = subprocess.run(
@@ -178,7 +182,7 @@ def test_no_backup_is_made_where_none_is_asked_for(bare: Path, project: Path) ->
 
     ran = _exec(
         "-f",
-        "goal",
+        loop("goal"),
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -200,7 +204,9 @@ def test_an_exec_waits_on_no_target_its_epic_is_backed_up_to_by_hand_only(
 ) -> None:
     _targets({"name": "t", "url": str(bare)}, defaults=("t",))
     began = time.monotonic()
-    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi")
+    ran = hmz_run(
+        "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi"
+    )
     assert ran.returncode == 0, ran.stderr
     assert time.monotonic() - began < 30
     assert "backing the epic up" not in ran.stderr
@@ -231,7 +237,7 @@ def test_an_epic_is_backed_up_by_hand_and_once_for_what_it_holds(
     _targets({"name": "t", "url": str(bare)}, defaults=("t",))
     assert (
         _exec(
-            "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi"
+            "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi"
         ).returncode
         == 0
     )
@@ -258,7 +264,7 @@ def test_an_unreachable_remote_holds_up_nothing_and_says_why(
     began = time.monotonic()
     ran = _exec(
         "-f",
-        "goal",
+        loop("goal"),
         "-a",
         f"worker={AGENT}",
         "-p",
@@ -289,7 +295,11 @@ def test_a_backup_never_holds_the_run_up(
     receiving.chmod(0o755)
     try:
         Hmz(project).run(
-            "goal", "hi", agents={"worker": AGENT}, budget={"cost": 1}, backup=["t"]
+            loop("goal"),
+            "hi",
+            agents={"worker": AGENT},
+            budget={"cost": 1},
+            backup=["t"],
         ).run()
 
         assert not _backed(_epic(project))
@@ -309,10 +319,11 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
 ) -> None:
     target: dict[str, object] = {"name": "t", "url": str(bare), "policies": ["end"]}
     _targets(target)
+    goal = loop("goal")
     assert (
         _exec(
             "-f",
-            "goal",
+            goal,
             "-a",
             f"worker={AGENT}",
             "-p",
@@ -336,7 +347,7 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
     assert (held.key, held.epic, held.flow, held.task, held.how) == (
         pushed_as(before.at),
         first,
-        "goal",
+        goal,
         "hi",
         "done",
     )
@@ -380,7 +391,7 @@ def test_an_epic_this_machine_backed_up_and_still_has_is_not_downloaded(
     _targets({"name": "t", "url": str(bare), "policies": ["end"]}, defaults=("t",))
     assert (
         _exec(
-            "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi"
+            "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi"
         ).returncode
         == 0
     )
@@ -395,7 +406,7 @@ def test_epics_of_two_runs_share_one_repository(bare: Path, project: Path) -> No
     for said in ("one", "two"):
         assert (
             _exec(
-                "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", said
+                "-f", loop("goal"), "-a", f"worker={AGENT}", "-p", "budget.cost=1", said
             ).returncode
             == 0
         )

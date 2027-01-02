@@ -16,7 +16,6 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opening, Rung};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
-use crate::seam::flow::{Flows, Found, NamedBy};
 use crate::seam::reach::{Agents, Driving, Envs as OpensEnvs, Need};
 use crate::seam::record::{ChatBegins, EpicBegins, Record, Records};
 use crate::session::lock;
@@ -559,31 +558,5 @@ impl Records for Kept {
         }
         made.push(FakeRecord::at(at));
         Ok(made.last().unwrap().clone())
-    }
-}
-
-/// Finds the flows it was told of.
-#[derive(Default)]
-pub struct Installed(
-    pub Mutex<HashMap<String, PathBuf>>,
-    pub Mutex<Vec<(String, Option<PathBuf>)>>,
-);
-
-#[async_trait]
-impl Flows for Installed {
-    async fn find(&self, _: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
-        lock(&self.1).push((named.to_owned(), by.from().map(Path::to_owned)));
-        let at = lock(&self.0).get(named).cloned();
-        let at = at.ok_or_else(|| Failure::new("FlowNotFound", format!("no flow {named}")))?;
-        Ok(Found {
-            named: named.to_owned(),
-            at,
-            entry: "SUB".to_owned(),
-            format: "1".to_owned(),
-            ..Found::default()
-        })
-    }
-    async fn offered(&self, _: &Path) -> Vec<(String, String)> {
-        Vec::new()
     }
 }

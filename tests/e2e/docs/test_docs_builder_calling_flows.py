@@ -76,7 +76,7 @@ async def shipped(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """The task as a goal, then a review of the change."""
-    goal = load("goal")
+    goal = load("github.com/humanfia/basic-flows/goal")
     await goal(
         task,
         agents={"worker": agents["coder"]},
@@ -107,7 +107,7 @@ _SAYS = {
 
 def _own(world: World, source: str) -> None:
     """Puts the flow among the project's own, its two entry points declared as the page does."""
-    flow = world.workspace / ".hmz" / "flows" / "shipped"
+    flow = world.workspace / "flows" / "shipped"
     flow.mkdir(parents=True)
     write_flow(flow, source.lstrip(), shipped="shipped", review="review")
 
@@ -117,7 +117,7 @@ def _exec() -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/shipped:shipped",
+        "./flows/shipped",
         "-a",
         f"coder={AGENT}",
         "-p",
@@ -144,7 +144,7 @@ def test_a_call_that_hands_on_too_little_is_refused_before_it_starts(
 def test_the_calls_are_branches_of_the_epic_in_the_app(world: World) -> None:
     _own(world, _SHIPPED)
     world.says(_SAYS)
-    name = world.epic("@local/shipped:shipped", _TASK, budget={"output_tokens": 20000})
+    name = world.epic("./flows/shipped", _TASK, budget={"output_tokens": 20000})
     # Short enough that the panel ends at its list of called flows, which is the point.
     with world.page(desktop=True, height=568) as page:
         go(page, f"/epics/{name}")

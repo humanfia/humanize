@@ -22,7 +22,6 @@ from hmz.sdk._internal.reach import local
 from hmz.sdk._internal.rpc import Peer, RpcError
 from tests.support.doubles_core import AGENT, install, write_flow
 from tests.support.doubles_daemon import WAITS, dialed, hosting, until, written
-from tests.support.integration import official
 from tests.support.records import every
 
 if TYPE_CHECKING:
@@ -173,8 +172,8 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
             == f"hosts.stop is out of Ai-chan's scope: the host of {elsewhere}."
         )
         assert (
-            _refused(ai, "flows.list", {"workspace": str(other)})
-            == f"flows.list is out of Ai-chan's scope: the workspace {elsewhere}."
+            _refused(ai, "settings.get", {"workspace": str(other)})
+            == f"settings.get is out of Ai-chan's scope: the workspace {elsewhere}."
         )
         assert (
             _refused(ai, "settings.set", {"workspace": str(project), "details": True})
@@ -194,7 +193,7 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         assert ai.call("epic.detach", {"sub": sub}, timeout=30) == {}
         # What she reaches and only reads, she is answered.
         assert ai.call("hosts.status", {"workspace": str(project)}, timeout=30)
-        assert ai.call("flows.list", {"workspace": str(project)}, timeout=30)
+        assert ai.call("settings.get", {"workspace": str(project)}, timeout=30)
 
         # Lists cut to her workspace, her own conversation left out.
         assert {
@@ -303,13 +302,12 @@ def _conversation(user: Peer, project: Path, preset: str) -> tuple[Peer, Path]:
     return dialed(link, "ai-chan"), machine / str(said["id"])
 
 
-def test_a_bare_name_and_a_read_only_ai_chan_never_import_the_project_copy(
+def test_a_read_only_ai_chan_reads_no_flow_of_the_project(
     workspace: tuple[Path, Path],
 ) -> None:
     project, other = workspace
-    installed, copied = other / "installed", other / "project"
-    write_flow(official(), "marks", _MARKS.format(marker=str(installed)))
-    write_flow(project / ".hmz" / "flows", "marks", _MARKS.format(marker=str(copied)))
+    copied = other / "project"
+    write_flow(project / "flows", "marks", _MARKS.format(marker=str(copied)))
     local.start()
     user = dialed()
     ai, _ = _conversation(user, project, "read-only")
@@ -319,28 +317,15 @@ def test_a_bare_name_and_a_read_only_ai_chan_never_import_the_project_copy(
             "flows.parse", {**here, "agents": [f"coder={AGENT}"]}, timeout=30
         )
         assert specs["agents"][0]["role"] == "coder"
-        assert not installed.exists()
-        assert not copied.exists()
-        assert (
-            ai.call("flows.get", {**here, "name": "marks"}, timeout=30)["ref"]
-            == "marks:marks"
-        )
-        assert installed.exists()
-        assert not copied.exists()
-        checked = ai.call(
-            "flows.check", {**here, "flow": "marks", "budget": {"cost": 1}}, timeout=30
-        )
-        assert checked["ref"] == "marks:marks"
-        assert ai.call("flows.params", {**here, "flow": "marks"}, timeout=30) == {
-            "params": {}
-        }
-        assert not copied.exists()
-        _refused(ai, "flows.get", {**here, "name": "@local/marks"})
-        _refused(ai, "flows.check", {**here, "flow": " @local/marks:marks "})
-        _refused(ai, "flows.params", {**here, "flow": "@local/marks", "params": {}})
+        _refused(ai, "flows.get", {**here, "flow": "./flows/marks"})
+        _refused(ai, "flows.get", {**here, "flow": "./flows/marks", "load": True})
+        _refused(ai, "flows.check", {**here, "flow": " ./flows/marks:main "})
+        _refused(ai, "flows.params", {**here, "flow": "./flows/marks", "params": {}})
         assert not copied.exists()
 
-        user.call("flows.get", {**here, "name": "@local/marks"}, timeout=30)
+        user.call(
+            "flows.get", {**here, "flow": "./flows/marks", "load": True}, timeout=30
+        )
         assert copied.exists()
     finally:
         ai.close()
@@ -366,20 +351,12 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
         "~/marks",
         "./marks",
         f" {at}",
-        f"\t{at}:marks",
-        f" git+file://{at}",
+        f"\t{at}:main",
+        "marks",
+        "git.test/team/marks",
     ):
-        for method, field in (
-            ("flows.get", "name"),
-            ("flows.check", "flow"),
-            ("flows.params", "flow"),
-        ):
-            _refused(ai, method, {"workspace": str(project), field: flow})
-    assert not marker.exists()
-    # A flow by its name is found only among those on offer, and is still checked.
-    with pytest.raises(RpcError) as none:
-        ai.call("flows.check", {"workspace": str(project), "flow": "marks"}, timeout=30)
-    assert none.value.code == 400, none.value.message
+        for method in ("flows.get", "flows.check", "flows.params"):
+            _refused(ai, method, {"workspace": str(project), "flow": flow})
     assert not marker.exists()
 
     # One who may change her workspace may start an epic of that flow there, and so check it.
@@ -456,8 +433,8 @@ def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
         assert until(link.exists)
         ai = dialed(link, "ai-chan")
         assert (
-            _refused(ai, "flows.list", {"workspace": str(project)})
-            == f"flows.list is out of Ai-chan's scope: the workspace {mine}."
+            _refused(ai, "settings.get", {"workspace": str(project)})
+            == f"settings.get is out of Ai-chan's scope: the workspace {mine}."
         )
         assert (
             _refused(ai, "runs.get", {"name": "nothing-like-it"})

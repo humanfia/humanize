@@ -79,7 +79,7 @@ _HOME = re.compile(r"/(?:home|homes|Users)/[^/\s:'\"]+")
 #: so that a report never carries a key a bundle would not. Read in order. Where a pattern names a
 #: group `kept`, that much of the match is what said a credential follows and stays.
 _STRUCK: tuple[re.Pattern[str], ...] = (
-    # A user and a password signed into a URL, which is how a private flowverse is added and
+    # A user and a password signed into a URL, which is how a private repository is often named and
     # how several of these gateways are configured. Only the run immediately after `//`, so a
     # comment holding an address is left alone.
     re.compile(r"(?<=//)[^/\s@\"'<>]+(?=@)"),

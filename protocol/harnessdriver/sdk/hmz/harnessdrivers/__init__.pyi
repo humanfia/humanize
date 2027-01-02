@@ -1,7 +1,7 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The harness driver API: the module a harness driver is written against.
 
-Only user, flowverse and built-in packages are active, in that order. Sources under
+Only user and built-in packages are active, in that order. Sources under
 `.hmz/harnessdrivers/` are metadata only. Use `hmz driver harness install PATH` to
 install an independent copy and reinstall after edits.
 
@@ -342,7 +342,7 @@ class Described:
         `agent-mixins` gives them.
       reflective: The modes of a reflective tool it takes: `cli`, `mcp`.
       environment: Whether its turns work in an environment.
-      origin: The place it was found in: `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user` or `builtin`.
       at: Its directory, or the archive holding it.
       order: Where it is offered among the harnesses, lower first; those of one order by id:
         its `[driver] order`.

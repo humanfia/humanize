@@ -17,7 +17,7 @@ Pass the face to `spawn`. Humanize mounts it for the whole session: every questi
 
 ::: code-group
 
-```python [.hmz/flows/gate/__init__.py]
+```python [flows/gate/__init__.py]
 """Gate: an agent does the task, and you review the change in a face."""
 
 from typing import Literal
@@ -85,13 +85,12 @@ async def gate(
     return "not approved"
 ```
 
-```toml [.hmz/flows/gate/hmz.toml]
+```toml [flows/gate/hmz.toml]
 format = "0"
 type = "flow"
-id = "gate"
 name = "Gate"
 
-[entries.gate]
+[entries.main]
 function = "__init__:gate"
 ```
 
@@ -112,7 +111,7 @@ Create a `Face` in one of three ways:
 Put everything in a single file with inline `<style>` and `<script>` tags and no build step. Register an `ask` listener when the page loads.
 
 ```html
-<!-- .hmz/flows/gate/review.html -->
+<!-- flows/gate/review.html -->
 <!doctype html>
 <meta charset="utf-8" />
 <style>
@@ -247,7 +246,7 @@ class Reviews:
 def test_asked_in_the_face_and_sent_back_once() -> None:
     you = Reviews()
     run = Hmz().run(
-        "@local/gate",
+        "./flows/gate",
         "Add a discount code to checkout",
         agents={"coder": "claude/claude-haiku-4-5"},
         budget={"output_tokens": 20000, "duration": 600},
@@ -255,7 +254,7 @@ def test_asked_in_the_face_and_sent_back_once() -> None:
     )
 
     assert run.run() == "approved"
-    face = Face.file("../.hmz/flows/gate/review.html")
+    face = Face.file("../flows/gate/review.html")
     assert [ask.face for ask in you.asks] == [face.hash, face.hash]
     assert you.asks[0].context[0]["kind"] == "diff"
 ```

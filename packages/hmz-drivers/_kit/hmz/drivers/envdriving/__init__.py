@@ -7,9 +7,9 @@ its `hmz.toml`; its code is imported only once its environments are to be opened
 runtimes asked about (:mod:`.hosting`).
 
 :mod:`.known` says which ids there are, and what an environment on each may be declared
-with. :mod:`.finding` says where they are: the user's, those installed out of a
-flowverse and Humanize's own, each id answered by the nearest. :mod:`.sites` installs what one
-depends on. Copying one into the user's or a flowverse's place is the daemon's.
+with. :mod:`.finding` says where they are: the user's and Humanize's own, each id answered
+by the nearest. :mod:`.sites` installs what one depends on. Copying one into the user's place
+is the daemon's.
 
 What this package offers is fetched the first time it is named, and importing it imports none
 of its modules: a thread importing one of them by its own name while another imports this package

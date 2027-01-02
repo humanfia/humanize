@@ -4,9 +4,9 @@ And as many of them as there are: each is a chat of its own and no epic, on a ho
 which goes on while another is had and folds away once nobody has looked at it for a while --
 and is carried on, the same chat, from `/resume`. `/stop` interrupts its open turn. A flow
 started from it goes on the workspace's own host, and `/chat` comes back to it. What its
-harness takes at its own prompt -- a command, a skill, a shell command -- it takes too, and
-`/prefer` says which a `$` name that is both a skill and a flow starts. The daemon's chats
-are stood in for (:class:`Chats`).
+harness takes at its own prompt -- a command, a skill, a shell command -- it takes too; a `$`
+starts a flow only where a path or an id follows it, a skill's name being no flow's. The
+daemon's chats are stood in for (:class:`Chats`).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 import sqlite3
 import sys
 import threading
@@ -28,7 +29,7 @@ from hmz.sdk._internal.places import config
 from hmz.sdk._internal.reach import local
 from hmz.sdk.client import Client
 from hmz.sdk.frontend import Ran
-from hmz.tui import Humanize
+from hmz.tui import Humanize, complete
 from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
@@ -838,17 +839,17 @@ async def test_a_dollar_skill_is_said_to_the_chat_as_its_harness_takes_it(
     assert heard(workspace)[-1] == "$review the diff"
 
 
-async def test_a_name_both_a_skill_and_a_flow_goes_by_the_chats_preference(
+async def test_a_dollar_name_is_the_skill_whatever_the_chats_preference(
     codex: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chats = Chats().install(monkeypatch)
+    own_flow(codex)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await chatting(pilot, runs=CODEX_RUNS)
         await typed(pilot, "/prefer")
         await shows(pilot, "native, from the settings file")
 
-        # The skill, as the settings prefer.
         await typed(pilot, "$rlar go")
         await shows(pilot, "heard $rlar go")
 
@@ -859,14 +860,20 @@ async def test_a_name_both_a_skill_and_a_flow_goes_by_the_chats_preference(
         assert set_["prefer"] == "flow"
         assert str(set_["slot"]).startswith("chat:")
 
-        # The flow now: not set up here, so its menu, holding the task.
-        await typed(pilot, "$rlar go")
+        # A flow is named by a path or an id, never by a skill's name: the skill still.
+        await typed(pilot, "$rlar again")
+        await shows(pilot, "heard $rlar again")
+
+        # A path after `$` is the flow: not set up here, so its menu, holding the task.
+        await typed(pilot, f"${OWN} go")
         await on(pilot, Flows)
         await leaves(pilot, saving=False)
         await shows(pilot, "The flow is not set up, and nothing started.")
         await typed(pilot, "/prefer")
         await shows(pilot, "flow, from this chat")
     assert heard(codex).count("$rlar go") == 1
+    assert heard(codex).count("$rlar again") == 1
+    assert not [one for one in heard(codex) if OWN in one]
 
 
 @pytest.mark.usefixtures("folds_fast")
@@ -1147,20 +1154,31 @@ async def test_a_harness_command_is_said_to_the_chat(workspace: Path) -> None:
         await shows(pilot, "heard /compact")
 
 
+#: A flow the catalogue lists, by its id.
+LISTED = "github.com/humanfia/flows/rlar"
+
+
 async def test_the_chats_skills_and_the_flows_are_offered_and_told_apart(
-    codex: Path,
+    codex: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # What `catalog.list` answers, which no test fetches: the flows are offered from it.
+    monkeypatch.setattr(complete, "_flows", lambda: (LISTED,))
     async with Humanize().run_test(size=SIZE) as pilot:
         await chatting(pilot, runs=CODEX_RUNS)
 
-        await pilot.press(*"$r")
+        await pilot.press("$")
 
         drawn = await shows(
             pilot,
             "skill · Review the change",
-            "skill and flow: runs the skill; /flow rlar starts the flow",
+            "skill · A skill of the flow's name",
+            f"${LISTED}",
         )
-        assert drawn.index("$review") < drawn.index("$rlar")
+        # The skills the chat's harness has, then the flows, each said for what it is: a
+        # skill's name is no flow's, whatever flow it shares it with.
+        assert re.search(rf"\${re.escape(LISTED)} +flow\b", drawn), drawn
+        assert "skill and flow" not in drawn
+        assert drawn.index("$review") < drawn.index("$rlar") < drawn.index(f"${LISTED}")
 
 
 def looked_at(workspace: Path) -> Link:

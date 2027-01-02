@@ -33,8 +33,8 @@ pytestmark = [
 
 
 @pytest.fixture(autouse=True)
-def _loops_installed() -> None:
-    """Phone layout tests serve mocked flows on the wire and need no remote flowverse clone."""
+def _reaches_github() -> None:
+    """Phone layout tests serve mocked flows on the wire, and fetch none."""
 
 
 #: Phone portrait viewports (width, height) covering small to large phones.
@@ -121,8 +121,8 @@ def _wired(
         "workspace": ws,
         "slot": "",
         "kind": "flow",
-        "flow": "@official/ralph",
-        "ref": "@official/ralph",
+        "flow": "github.com/humanfia/basic-flows/ralph_loop",
+        "ref": "github.com/humanfia/basic-flows/ralph_loop:main",
         "task": "Verify phone layouts across sidebar, lists, epic, chat, settings and dialogs",
         "began": now,
         "ended": "2026-12-01T09:10:00.000Z",
@@ -209,7 +209,7 @@ def _wired(
                     "offset": 0,
                     "limit": 60,
                     "counts": {"done": 1},
-                    "flows": ["@official/ralph"],
+                    "flows": ["github.com/humanfia/basic-flows/ralph_loop"],
                 }
             },
             "runs.get": lambda _: {"result": epic_detail},

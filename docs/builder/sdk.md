@@ -16,7 +16,7 @@ from hmz.sdk import Hmz
 
 hmz = Hmz()
 result = hmz.run(
-    "goal",
+    "github.com/humanfia/basic-flows/goal",
     "Add a coupon code to checkout",
     agents={"worker": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -52,7 +52,7 @@ You can also check or run flows in three other ways:
 
 ```python
 hmz.exec(
-    ["-f", "goal", "-a", "worker=claude/claude-haiku-4-5",
+    ["-f", "github.com/humanfia/basic-flows/goal", "-a", "worker=claude/claude-haiku-4-5",
      "-p", "budget.output_tokens=20000", "Add a coupon code to checkout"]
 )
 ```
@@ -64,7 +64,7 @@ from hmz.sdk import Hmz
 
 hmz = Hmz()
 run = hmz.run(
-    "goal",
+    "github.com/humanfia/basic-flows/goal",
     "Add a coupon code to checkout",
     agents={"worker": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -116,7 +116,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
 
 ```python
-run = Hmz().run("ralph_loop", task, agents={"coder": "claude/claude-opus-5"}, budget={"cost": 5})
+run = Hmz().run("github.com/humanfia/basic-flows/ralph_loop", task, agents={"coder": "claude/claude-opus-5"}, budget={"cost": 5})
 caps = run.strict_cost_caps
 if caps is None or not caps.on:
     raise SystemExit("this machine does not hold cost limits strictly")
@@ -160,7 +160,7 @@ class Reviewer:
 
 
 run = Hmz().run(
-    "@local/sign_off",
+    "./flows/sign_off",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -169,7 +169,7 @@ run = Hmz().run(
 run.run()
 ```
 
-Here `@local/sign_off` is a project flow that asks for a `verdict`. `away_for(role)` returns whether the role is away. `run(ask, role)` receives a question and returns the answer as text, a mapping, or a Pydantic model.
+Here `./flows/sign_off` is a project flow that asks for a `verdict`. `away_for(role)` returns whether the role is away. `run(ask, role)` receives a question and returns the answer as text, a mapping, or a Pydantic model.
 
 | Field of `Ask` | What it holds |
 | --- | --- |
@@ -196,9 +196,9 @@ Use `Hmz` stores to read and write the settings shown in the app.
 from hmz.sdk import Hmz
 
 hmz = Hmz()
-for offer in hmz.flows.all():
-    print(f"{offer.name:16} {offer.about}")
-print([role.name for role in hmz.flows.declared("goal").agents])
+for one in hmz.catalog.flows():
+    print(f"{one.id:48} {one.description}")
+print([role.name for role in hmz.flows.declared("github.com/humanfia/basic-flows/goal").agents])
 
 key = hmz.accounts.way("claude", "key")
 hmz.accounts.make("claude", "work", key, {"ANTHROPIC_API_KEY": "not-a-real-key"})
@@ -211,8 +211,8 @@ print([one.name for one in hmz.nous.all()])
 
 | Store | What you can do |
 | --- | --- |
-| `hmz.flows` | List available flows (`all`), read one's summary (`about`), inspect its roles and params (`declared`), check resumption support (`resumes`), copy it into the project (`fork`), and list the flow calls active in the daemon (`running`). |
-| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
+| `hmz.flows` | Inspect a flow's entry points, roles and params, named by its path or its id (`declared`), check resumption support (`resumes`), and list the flow calls active in the daemon (`running`). |
+| `hmz.catalog` | List the flows of the public catalogue, or of another by its id (`flows`): each one's id, line and versions. Nothing it lists is fetched. |
 | `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
 | `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `faults`). Every read and write goes through this machine's daemon. |
 | `hmz.machines` | List saved machines and the drivers they may be of (`kinds`, `drivers`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), list what a driver finds on the daemon's machine (`discover`), and have the daemon test them (`check`). |
@@ -336,14 +336,14 @@ That machine needs a POSIX shell, `tar` and `gzip`, and no Python. It downloads 
 
 ## Run a project flow
 
-Use `@local/` to select a flow from your project. This example runs the flow in
-`.hmz/flows/tidy/`, which has one role named `worker`. Pass the agent name for that role.
+Name a flow of your project by its path. This example runs the flow in
+`flows/tidy/`, which has one role named `worker`. Pass the agent name for that role.
 
 ```python
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "@local/tidy", "Add a coupon code to checkout",
+    "./flows/tidy", "Add a coupon code to checkout",
     agents={"worker": "claude/claude-haiku-4-5"}, budget={"output_tokens": 20000},
 )
 print(run.run())
@@ -351,7 +351,7 @@ print(run.run())
 
 ## Good to know
 
-- Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
+- A flow named by an id is fetched on the machine its epic runs on when the epic is checked. A path is sent as written, and taken on the machine of the flow environment: a `Flow` or module you pass is sent as its path on this machine.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.
 - See [SDK](../reference/sdk.md) for all public names and signatures.

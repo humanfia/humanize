@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -770,7 +770,7 @@
   {
    "error": {
     "code": 400,
-    "message": "goal is set up with flows.setup, which knows what it declares."
+    "message": "\"goal\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue."
    },
    "method": "settings.set",
    "params": {
@@ -866,7 +866,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/review:main is set up with flows.setup, which knows what it declares."
+    "message": "\"@local/review:main\" is no flow reference: \"@local\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue."
    },
    "method": "settings.set",
    "params": {
@@ -962,7 +962,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'a/b' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~."
+    "message": "\"a/b\" is no flow reference: \"a\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone."
    },
    "method": "settings.set",
    "params": {
@@ -1058,7 +1058,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'@x' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~."
+    "message": "\"@x\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue."
    },
    "method": "settings.set",
    "params": {
@@ -1154,7 +1154,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'x:' is not <flow>:<key>."
+    "message": "\"x:\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue."
    },
    "method": "settings.set",
    "params": {
@@ -1250,7 +1250,7 @@
   {
    "error": {
     "code": 400,
-    "message": ":x is set up with flows.setup, which knows what it declares."
+    "message": ":x: `:ENTRY` alone names another entry of the package whose code loads it; a flow is started by a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`) or an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it."
    },
    "method": "settings.set",
    "params": {
@@ -1346,7 +1346,7 @@
   {
    "error": {
     "code": 400,
-    "message": "':?': '?' is not an entry point's key."
+    "message": "\":?\" is no flow reference: \"?\" is no entry: a letter, digit or `_`, then those, `.` and `-`; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone."
    },
    "method": "settings.set",
    "params": {
@@ -1442,7 +1442,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'./f:?' is not <flow>:<key>."
+    "message": "\"./f:?\" is no flow reference: \"?\" is no entry: a letter, digit or `_`, then those, `.` and `-`; a path that holds this `:` is written with `/` at its end: \"./f:?/\"; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone."
    },
    "method": "settings.set",
    "params": {
@@ -1538,7 +1538,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'#x': a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]."
+    "message": "\"#x\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone."
    },
    "method": "settings.set",
    "params": {
@@ -1634,7 +1634,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'git+x': 'x' is not a URL git can fetch."
+    "message": "\"git+x\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub."
    },
    "method": "settings.set",
    "params": {
@@ -1730,7 +1730,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'git+https://h': 'https://h' names no repository."
+    "message": "\"git+https://h\" is no flow reference: \"git+https:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub."
    },
    "method": "settings.set",
    "params": {
@@ -1826,7 +1826,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'git+https://h/': 'https://h/' names no repository."
+    "message": "\"git+https://h/\" is no flow reference: \"git+https:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub."
    },
    "method": "settings.set",
    "params": {
@@ -1922,7 +1922,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'git+https://h/x@v#a/.b': #a/.b is not <subdir>[:<key>]."
+    "message": "\"git+https://h/x@v#a/.b\" is no flow reference: \"git+https:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub."
    },
    "method": "settings.set",
    "params": {
@@ -2018,7 +2018,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'git+file:/x#a:?': #a:? is not <subdir>[:<key>]."
+    "message": "\"git+file:/x#a:?\" is no flow reference: \"git+file:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub."
    },
    "method": "settings.set",
    "params": {
@@ -2114,7 +2114,7 @@
   {
    "error": {
     "code": 400,
-    "message": "'https://h/x#a': a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]."
+    "message": "\"https://h/x#a\" is no flow reference: \"https:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub."
    },
    "method": "settings.set",
    "params": {
@@ -2162,6 +2162,538 @@
     "every_epic": false,
     "flow": "",
     "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "\"h.example/x//../up\" is no flow reference: \"..\" is no segment of an id: letters, digits, `.`, `_`, `-` and `~`, not `.`, `..` or `.git`, not beginning `-`; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "h.example/x//../up",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "h.example/x//../up",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "\"h.example/x@\" is no flow reference: \"\" is no version: a whole commit id, or a tag or branch name git-check-ref-format(1) allows, that holds no invisible character; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone."
+   },
+   "method": "settings.set",
+   "params": {
+    "flow": "h.example/x@",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "h.example/x@",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "h.example/x/y@v1:main",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "h.example/x/y@v1:main",
+    "flows": [
+     "h.example/x/y@v1:main"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "h.example/x/y@v1:main",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "h.example/x/y@v1:main",
+    "flows": [
+     "h.example/x/y@v1:main"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "~/g",
+    "remembered": {
+     "agents": {}
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "~/g",
+    "flows": [
+     "h.example/x/y@v1:main",
+     "~/g"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "credential": true,
+      "urls": [
+       "turn:a",
+       "stun:b"
+      ],
+      "username": "u"
+     },
+     {
+      "urls": "stun:c"
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "nord"
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": false,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "~/g",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [
+      "box"
+     ],
+     "targets": [
+      {
+       "branch": "main",
+       "every": 30,
+       "name": "box",
+       "policies": [
+        "end"
+       ],
+       "url": "https://***@git.example/a"
+      },
+      {
+       "branch": "main",
+       "every": 5,
+       "name": "often",
+       "policies": [],
+       "url": "git@host:x"
+      }
+     ]
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "~/g",
+    "flows": [
+     "h.example/x/y@v1:main",
+     "~/g"
+    ],
     "harness_sessions": false,
     "ice_servers": [
      {
@@ -2475,9 +3007,13 @@
   }
  ],
  "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[workspaces.\"/other\"]  # somebody else's\nflow = \"x\"\n\n[backup]\ndefaults = [\"box\", \"none\", \"box\"]\n[[backup.targets]]\nname = \"box\"\nurl = \"https://me:pass@git.example/a\"   # mine\npolicies = [\"end\", \"end\"]\n[[backup.targets]]\nname = \"not one word\"\nurl = \"u\"\n[[backup.targets]]\nname = \"often\"\nurl = \" git@host:x \"\nevery = 5\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[[ice_servers]]\nurls = \"stun:c\"\n\n[notifications]\nkinds.done = false\nsystem = \"no\"\n\n[tui]\ntheme = \"nord\"\nappearance = \"sideways\"\nextra = 1\n"
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"/other\"]  # somebody else's\nflow = \"x\"\n\n[workspaces.\"<root>/project\"]\nflow = \"~/g\"\n\n[workspaces.\"<root>/project\".flows.\"h.example/x/y@v1:main\".agents]\n\n[workspaces.\"<root>/project\".flows.\"~/g\".agents]\n[backup]\ndefaults = [\"box\", \"none\", \"box\"]\n[[backup.targets]]\nname = \"box\"\nurl = \"https://me:pass@git.example/a\"   # mine\npolicies = [\"end\", \"end\"]\n[[backup.targets]]\nname = \"not one word\"\nurl = \"u\"\n[[backup.targets]]\nname = \"often\"\nurl = \" git@host:x \"\nevery = 5\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[[ice_servers]]\nurls = \"stun:c\"\n\n[notifications]\nkinds.done = false\nsystem = \"no\"\n\n[tui]\ntheme = \"nord\"\nappearance = \"sideways\"\nextra = 1\n"
   }
  },
  "told": []

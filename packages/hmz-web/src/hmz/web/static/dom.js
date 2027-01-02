@@ -1,6 +1,7 @@
 // What every view builds its page out of: elements, the few shapes the page repeats -- a
 // status, a confirmation, an error, nothing yet -- and how a time or a length of time is said.
 
+import { shortFlow } from './flowrefs.js'
 import { locale, t } from './i18n.js'
 import { closed, opened, place } from './layers.js'
 import { merged } from './logs.js'
@@ -437,10 +438,9 @@ export function headline(task) {
   return first || t('(no task)')
 }
 
-/** A flow as a list names it: a flow named by its path, by the last part of it. */
+/** A flow as a list names it: by the last part of its path, or of the directory or repository of its id. */
 export function flowName(flow) {
-  const said = String(flow || '')
-  return /^[./~]|^git\+/.test(said) ? said.replace(/[/#]+$/, '').split(/[/#]/).pop() : said
+  return shortFlow(flow)
 }
 
 /** A path on one line, its end kept and its start cut where there is no room for all of it. */

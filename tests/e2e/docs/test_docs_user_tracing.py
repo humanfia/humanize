@@ -153,7 +153,7 @@ def _profiled(world: World, *, flow: bool = True) -> str:
         session.call(
             "epic.start",
             sub=sub,
-            flow="rlar",
+            flow="github.com/humanfia/basic-flows/rlar",
             task=_TASK,
             budget={"cost": 5},
             agents={"actor": AGENT, "reviewer": AGENT},
@@ -352,7 +352,7 @@ async def test_the_switches_in_the_terminal(world: World) -> None:
     _scripted(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow rlar", "enter")
+        await pilot.press(*"/flow github.com/humanfia/basic-flows/rlar", "enter")
         await on(pilot, Flows)
         await shows(pilot, "Profile flow", "Profile environment")
         for row in ("profile-flow", "profile-environment"):

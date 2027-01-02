@@ -265,14 +265,14 @@ def _faced(source: str) -> str:
 
 
 def _own(world: World, source: str, *, face: bool = False) -> None:
-    """Commits the page's flow over the project's `sign_off`, as `@local/sign_off`.
+    """Commits the page's flow over the project's `sign_off`, as `./flows/sign_off`.
 
     Committed only to keep the staged tree clean: `git diff` leaves untracked files out, so
     the diff the person is shown is of what the agent changed alone either way.
     """
-    files = flow_files(".hmz/flows/sign_off", source)
+    files = flow_files("flows/sign_off", source)
     if face:
-        files[".hmz/flows/sign_off/review.html"] = _FACE
+        files["flows/sign_off/review.html"] = _FACE
     world.committed("Add the sign_off flow", files)
 
 
@@ -283,7 +283,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 async def _budgeted(pilot: Pilot[None]) -> None:
     """Gives `sign_off` ten minutes on its page of `/flow`, and saves it, as the page says."""
-    await pilot.press(*"/flow @local/sign_off", "enter")
+    await pilot.press(*"/flow ./flows/sign_off", "enter")
     await on(pilot, Flows)
     await shows(pilot, "an epic needs one")
     await onto(pilot, "\x1ebudget")
@@ -302,7 +302,7 @@ async def _budgeted(pilot: Pilot[None]) -> None:
     await pilot.press("escape")
     await on(pilot, Confirms)
     await pilot.press("enter")
-    await shows(pilot, "Flow set up; `/flow @local/sign_off <task>` starts it.")
+    await shows(pilot, "Flow set up; `/flow ./flows/sign_off <task>` starts it.")
 
 
 def test_the_question_is_asked_and_answered_in_the_app(world: World) -> None:
@@ -313,7 +313,9 @@ def test_the_question_is_asked_and_answered_in_the_app(world: World) -> None:
         go(page, "/new")
         page.get_by_role("button", name=re.compile("^Flow: ")).click()
         page.get_by_role("menuitem", name=re.compile("sign_off")).click()
-        expect(page.get_by_role("button", name="Flow: @local/sign_off")).to_be_visible()
+        expect(
+            page.get_by_role("button", name="Flow: ./flows/sign_off")
+        ).to_be_visible()
         expect(page.get_by_role("textbox", name="Task")).to_have_attribute(
             "placeholder", re.compile("sign_off")
         )
@@ -381,7 +383,7 @@ async def test_the_question_is_answered_in_the_terminal(world: World) -> None:
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
         await _budgeted(pilot)
-        await pilot.press(*f"/flow @local/sign_off {_TASK}", "enter")
+        await pilot.press(*f"/flow ./flows/sign_off {_TASK}", "enter")
         await shows(pilot, "Sign off this change?", "Enter opens it")
         await _settled(pilot, 1.0)
         reel = shots.Reel(f"{_PAGE}-terminal")
@@ -415,7 +417,7 @@ def _exec(name: str, status: int = 0) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/sign_off",
+            "./flows/sign_off",
             "-a",
             f"coder={AGENT}",
             "-p",

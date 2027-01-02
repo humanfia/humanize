@@ -56,7 +56,7 @@ impl Home {
 /// A start of the flow `one` that nothing is wrong with, but for `more`.
 fn said(more: Value) -> Map<String, Value> {
     let mut said = json!({
-        "flow": "one", "agents": {"coder": "claude/opus:high"}, "budget": {"cost": 5},
+        "flow": "./one", "agents": {"coder": "claude/opus:high"}, "budget": {"cost": 5},
     });
     let all = said.as_object_mut().unwrap();
     all.extend(more.as_object().unwrap().clone());
@@ -283,41 +283,13 @@ async fn every_agent_of_a_role_is_held_to_what_it_asks() {
         .unwrap();
 }
 
-/// A flow kept on another machine is left to the host to check, once it has fetched it.
+/// A start naming no flow is left to its host to refuse, and nothing is asked for it.
 #[tokio::test]
-async fn what_is_not_here_is_checked_by_the_host() {
+async fn what_names_no_flow_is_left_to_the_host() {
     let home = Home::new();
-    let given = said(json!({"flow": "git+https://example.com/f"}));
-    assert_eq!(checks(&home.grounds, home.work(), &given).await, Ok(None));
-    let no = check(&home.grounds, home.work(), &given)
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(
-        (no.code, no.message.as_str()),
-        (
-            400,
-            "git+https://example.com/f is fetched from another machine; check it once fetched."
-        )
-    );
-    let signed = |more: Value| {
-        let mut given = said(more);
-        given.insert("flow".into(), json!(format!("{SIGNED}one")));
-        given
-    };
-    let no = check(&home.grounds, home.work(), &signed(json!({}))).await;
-    let is_there = "is fetched from another machine; check it once fetched.";
-    let no = no.err().unwrap().message;
-    assert_eq!(no, format!("{SHOWN}one {is_there}"));
-    // Nor is it remembered, not being on offer.
-    let given = signed(json!({"remember": true}));
-    let no = checks(&home.grounds, home.work(), &given).await;
-    let no = no.unwrap_err().message;
-    assert_eq!(no, format!("{SHOWN}one is not a flow on offer here."));
-    assert!(lock(&home.bench.asked).is_empty());
-    // Nor is one naming no flow checked at all.
     let none = checks(&home.grounds, home.work(), &Map::new()).await;
     assert_eq!(none, Ok(None));
+    assert!(lock(&home.bench.asked).is_empty());
 }
 
 /// What is to be remembered is checked with the start, and written by whoever took it.
@@ -352,7 +324,7 @@ async fn settings_nobody_can_read_stand_in_the_way_of_what_needs_them() {
         assert_eq!(start(json!({"budget": budget})).await, Ok(None));
     }
     // What is wrong with it is said as ever.
-    let why = start(json!({"flow": "ghost"})).await.unwrap_err();
+    let why = start(json!({"flow": "./ghost"})).await.unwrap_err();
     assert_eq!(why.message, "there is no flow ghost");
     let why = start(json!({"flow_env": "ssh@gpu-box"})).await.unwrap_err();
     assert_eq!(why.code, 400);

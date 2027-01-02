@@ -331,7 +331,7 @@ class Side:
         self.laid: dict[Path, bytes] = {}
         # What was in the home from before, which is told only once a daemon changed it.
         self.had: dict[Path, bytes] = {}
-        # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
+        # Whatever GitHub would hold, such as the public catalogue, is nowhere.
         self.gits = self.config / "git/config"
         self.gits.parent.mkdir()
         self.gits.write_text(

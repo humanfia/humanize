@@ -45,7 +45,7 @@ This flow reports each round once it is done:
 
 ::: code-group
 
-```python [.hmz/flows/reported_rounds/__init__.py]
+```python [flows/reported_rounds/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -85,13 +85,12 @@ async def reported_rounds(
     return params.rounds
 ```
 
-```toml [.hmz/flows/reported_rounds/hmz.toml]
+```toml [flows/reported_rounds/hmz.toml]
 format = "0"
 type = "flow"
-id = "reported_rounds"
 name = "Reported rounds"
 
-[entries.reported_rounds]
+[entries.main]
 function = "__init__:reported_rounds"
 ```
 
@@ -107,7 +106,7 @@ Catch a leaf class for a specific failure, a branch for a category, or `FlowExce
 
 ::: code-group
 
-```python [.hmz/flows/second_try/__init__.py]
+```python [flows/second_try/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -142,13 +141,12 @@ async def second_try(
     return f"{answer} ({ctx.usage.output_tokens} output tokens)"
 ```
 
-```toml [.hmz/flows/second_try/hmz.toml]
+```toml [flows/second_try/hmz.toml]
 format = "0"
 type = "flow"
-id = "second_try"
 name = "Second try"
 
-[entries.second_try]
+[entries.main]
 function = "__init__:second_try"
 ```
 
@@ -162,7 +160,6 @@ FlowException
 │   ├── FlowNotFound
 │   ├── FlowRefError (ValueError)
 │   ├── FlowDefinitionError
-│   ├── FlowLoadConflict
 │   ├── RequirementError
 │   │   ├── MissingRole
 │   │   ├── CapabilityMissing
@@ -230,7 +227,7 @@ How the flow function exits determines the epic's final state and the exit code 
 
 *Both tries fail, so the second error leaves the flow and fails the epic.*
 
-![The app's sidebar lists three epics of @local/second_try, marked Stopped, Failed and Done](/shots/builder-context-endings.svg)
+![The app's sidebar lists three epics of ./flows/second_try, marked Stopped, Failed and Done](/shots/builder-context-endings.svg)
 
 *Three of these endings in the app.*
 
@@ -249,7 +246,7 @@ This flow writes a status file in the workspace and updates it on exit:
 
 ::: code-group
 
-```python [.hmz/flows/tidy/__init__.py]
+```python [flows/tidy/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -295,13 +292,12 @@ async def tidy(
         await workspace.write("STATUS", status)
 ```
 
-```toml [.hmz/flows/tidy/hmz.toml]
+```toml [flows/tidy/hmz.toml]
 format = "0"
 type = "flow"
-id = "tidy"
 name = "Tidy"
 
-[entries.tidy]
+[entries.main]
 function = "__init__:tidy"
 ```
 

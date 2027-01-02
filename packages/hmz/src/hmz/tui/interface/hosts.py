@@ -482,7 +482,6 @@ class _Hosts(_Prompt):
           LookupError, OSError, RuntimeError, ValueError: If the daemon was not reached.
         """
         workspace = str(Path.cwd())
-        resumes: dict[str, bool] = {}
         found: dict[str, Any] | None = None
         offset = 0
         while found is None:
@@ -498,11 +497,10 @@ class _Hosts(_Prompt):
                     None,
                     t("No flow has run here, so there is nothing to resume."),
                 )
+            # As each run recorded it: asking its flow would fetch and run the code of every
+            # flow that ever ran here, which nobody pressed for.
             for row in page:
-                flow = str(row.get("flow") or "")
-                if flow not in resumes:
-                    resumes[flow] = self._picks_up(flow)
-                if row.get("resumable") or resumes[flow]:
+                if row.get("resumable"):
                     found = row
                     break
             offset += len(page)
@@ -546,38 +544,13 @@ class _Hosts(_Prompt):
             self._draw()
 
     @staticmethod
-    def _picks_up(flow: str) -> bool:
-        """Whether one flow says now that it can be picked up, as the daemon sets it up here.
-
-        Asked of the flow rather than read off the run, as it is wherever it is said: a flow
-        is a file on disk, and one marked resumable since that run is one whose older runs
-        can be carried on now.
-
-        Args:
-          flow: The flow, as the run named it.
-
-        Returns:
-          Whether it is resumable, and False for one that will not load at all -- a flow that
-          cannot be read cannot be run, which is what carrying on would come to -- or that the
-          daemon could not be asked of.
-        """
-        try:
-            declared = _rpc(
-                LOCAL_DAEMON, "flows.get", {"workspace": str(Path.cwd()), "name": flow}
-            )
-        except _UNREACHED:
-            return False
-        return bool(declared.get("resumable"))
-
-    @staticmethod
     def _unresumable(epic: Path) -> tuple[Ran | None, str]:
         """What one run was, and what stands in the way of carrying it on, if anything does.
 
         As the daemon says it: `runs.get` for the run, whether it left anything to pick up
-        and whether it came from another machine, and `flows.get` for whether its flow can
-        be picked up now -- where its flow is on offer here, as `flows.list` says; one given
-        by its path or git ref goes by what the run recorded, and the daemon starting it
-        says the rest. Asked on a thread of its own, never the screen's.
+        and whether it came from another machine; whether its flow picks up goes by what the
+        run recorded, and the daemon starting it says the rest. Asked on a thread of its own,
+        never the screen's.
 
         Args:
           epic: The run, by the directory it is written in, whose name is the epic's.
@@ -593,31 +566,9 @@ class _Hosts(_Prompt):
                 "{name} cannot be read, so there is nothing to resume.", name=epic.name
             )
         ran = ran_of(whole)
-        workspace = str(Path.cwd())
-        try:
-            offered = {
-                str(one.get("name") or "")
-                for one in _rpc(
-                    LOCAL_DAEMON, "flows.list", {"workspace": workspace}
-                ).get("flows")
-                or ()
-            }
-            # A flow given by its path or its git ref is on offer nowhere: taken at what the
-            # run recorded of it, it is left to the daemon to load by that as it starts, and
-            # to refuse in its own words where it will not.
-            declared = (
-                _rpc(
-                    LOCAL_DAEMON,
-                    "flows.get",
-                    {"workspace": workspace, "name": ran.flow},
-                )
-                if ran.flow in offered
-                else {"resumable": ran.resumable}
-            )
-        except _UNREACHED as why:
-            # Said as the daemon says it rather than as a flow that cannot resume: one on
-            # offer that will not load is not one that changed its mind.
-            return ran, t("{name} cannot be resumed: {why}", name=ran.name, why=why)
+        # As the run recorded it: the daemon starting it loads the flow and refuses, in its own
+        # words, one that no longer picks up.
+        declared = {"resumable": ran.resumable}
         if not declared.get("resumable"):
             return ran, t(
                 "{flow} does not support resuming, so {name} cannot be resumed.",

@@ -111,7 +111,7 @@ def played(on: Side) -> None:
     client.call("epic.claim", sub=sub, role="coder", idem="k")
     client.call("epic.release", sub=sub, role="coder")
     client.call("epic.status", sub=sub)
-    client.call("epic.start", sub=sub, flow="one", task="it", idem="s")
+    client.call("epic.start", sub=sub, flow="./one", task="it", idem="s")
     client.call("epic.say", sub=sub, text="hello")
     client.call("env.read", sub=sub, env="1:local", path="a")
     client.call("chat.say", **at, text="hello")

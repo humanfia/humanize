@@ -315,12 +315,6 @@ class Epics(Sheet[Doing]):
         self._was = ""
         #: What is worth saying under the list.
         self._said = ""
-        #: Whether each flow says now that it can be picked up, by flow: reading one means
-        #: running its file, so it is asked once and only for the flows asked about.
-        self._resumes: dict[str, bool] = {}
-        #: The flows on offer here, as `flows.list` says them, once asked: only those are
-        #: asked whether they resume, and a run of any other goes by what it recorded.
-        self._offered: set[str] | None = None
         #: Whether each epic of this directory that might be picked up has a flow that says
         #: so now, by name.
         self._resumable: dict[str, bool] = {}
@@ -390,9 +384,7 @@ class Epics(Sheet[Doing]):
         if could:
             with _session(self._daemon) as client:
                 self._resumable |= {
-                    one.name: self._picks_up(one, client)
-                    for one in ran
-                    if one.name in could
+                    one.name: self._picks_up(one) for one in ran if one.name in could
                 }
                 self._picks |= {
                     name: bool(
@@ -969,50 +961,21 @@ class Epics(Sheet[Doing]):
         """
         return not chatting(ran) and ran.resumable and ran.how != "running"
 
-    def _picks_up(self, ran: Ran, client: Any = None) -> bool:
-        """Whether one run's flow says now that it can be picked up, as its daemon says it.
+    @staticmethod
+    def _picks_up(ran: Ran) -> bool:
+        """Whether one run's flow can be picked up, as the run recorded it.
 
-        Asked of the flow rather than of the run that recorded it, where the flow is on offer
-        here as `flows.list` says: a flow is a directory on disk and may have been rewritten
-        since, and what can happen next is what it says now. Asked once per flow
-        (`flows.get`), since reading one means importing it -- a call, so off the event loop.
-        A flow given by its path or its git ref is on offer nowhere: taken at what the run
-        recorded of it, it is left to the daemon to load by that as the run is picked up, and
-        to refuse in its own words where it will not.
+        Not asked of the flow: reading what it declares now means fetching and running its
+        code, which nobody pressed for by opening a list. The daemon that picks the run up
+        loads it, and refuses in its own words one that no longer resumes.
 
         Args:
           ran: The run.
-          client: A session with the daemon to ask on, or None for one of its own.
 
         Returns:
-          Whether it is resumable, and False for a flow on offer that will not load at all --
-          a flow that cannot be read cannot be run, which is what carrying on would come to --
-          as for a daemon that was not reached.
+          Whether it is resumable.
         """
-
-        def call(method: str, params: dict[str, Any]) -> dict[str, Any]:
-            said = (
-                client.call(method, params, seconds=_ASKING)
-                if client is not None
-                else _rpc(self._daemon, method, params)
-            )
-            return cast("dict[str, Any]", said or {})
-
-        if self._offered is None:
-            try:
-                listed = call("flows.list", {"workspace": self._here}).get("flows")
-            except _UNREACHED:
-                return False
-            self._offered = {str(one.get("name") or "") for one in listed or ()}
-        if ran.flow not in self._offered:
-            return ran.resumable
-        if ran.flow not in self._resumes:
-            try:
-                said = call("flows.get", {"workspace": self._here, "name": ran.flow})
-            except _UNREACHED:
-                said = {}
-            self._resumes[ran.flow] = bool(said.get("resumable"))
-        return self._resumes[ran.flow]
+        return ran.resumable
 
     @on(OptionList.OptionSelected)
     def _took(self, event: OptionList.OptionSelected) -> None:

@@ -129,9 +129,9 @@ def _staged(world: World, *, away: bool = True, chat: bool = False) -> tuple[str
     base = _remotes(world)
     _targets(world, _LAB, _OFFSITE)
     world.says(_SAID)
-    there = world.epic("goal", _OTHER)
+    there = world.epic("github.com/humanfia/basic-flows/goal", _OTHER)
     _backed(world, there)
-    here = world.epic("goal", _TASK)
+    here = world.epic("github.com/humanfia/basic-flows/goal", _TASK)
     _backed(world, here)
     if chat:
         _chatted(world, base / "epics.git")
@@ -296,7 +296,7 @@ async def test_a_flows_targets_in_the_terminal_interface(world: World) -> None:
     _staged(world, away=False)
     async with world.tui((100, 26)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow goal", "enter")
+        await pilot.press(*"/flow github.com/humanfia/basic-flows/goal", "enter")
         await on(pilot, Flows)
         await onto(pilot, "\x1ebackup")
         await pilot.press("enter")

@@ -180,7 +180,7 @@ def main() -> None:
         given = {name: run[name] for name in ("agents", "envs", "pools", "default_env")}
         # Where the flow is put, where that was said, is where its own roles are.
         given |= {name: run[name] for name in ("flow_env",) if name in run}
-        call = asks(
+        begun = answer(
             "call.begin",
             {
                 "parent": run["call"],
@@ -190,6 +190,10 @@ def main() -> None:
                 **given,
             },
         )
+        # What the call was refused for is what the flow fails with.
+        if "error" in begun:
+            return {"error": begun["error"]}
+        call = begun["result"]
         if (HERE / "places").exists():
             said = {name: call[name] for name in ("envs", "default_env")}
             (HERE / "placed.json").write_text(json.dumps(said))
@@ -231,12 +235,27 @@ def main() -> None:
             os._exit(3)
         if (HERE / "calls").exists():
             ref = (HERE / "calls").read_text()
-            found = answer("flow.resolve", {"ref": ref, "from": str(HERE)})
-            if "error" in found:
-                asks("call.end", {"call": call["call"], "ok": False})
-                return {"error": found["error"]}
+            # A path is read here; an id is fetched by the daemon.
+            if ref.startswith(("./", "../", "/", "~")):
+                at = str((HERE / Path(ref).expanduser()).resolve())
+                if not Path(at, "hmz.toml").is_file():
+                    asks("call.end", {"call": call["call"], "ok": False})
+                    why = f"there is no flow at {ref}"
+                    return {
+                        "error": {
+                            "code": 404,
+                            "message": why,
+                            "data": {"kind": "FlowNotFound"},
+                        }
+                    }
+            else:
+                found = answer("flow.fetch", {"id": ref})
+                if "error" in found:
+                    asks("call.end", {"call": call["call"], "ok": False})
+                    return {"error": found["error"]}
+                at = found["result"]["at"]
             other = {**spec, "ref": ref, "name": "other", "agents": []}
-            other["at"] = found["result"]["at"]
+            other["at"] = at
             begun = {"parent": call["call"], "flow": other, "task": "x"}
             begun |= {"agents": {}, "envs": {}, "pools": {}}
             begun["default_env"] = call["default_env"]["env"]

@@ -277,13 +277,12 @@ shows them as skipped. Review the code before running
 for all projects. It must contain no symbolic links or local dependency references.
 Reinstall after edits: what is running already goes on with the previous copy.
 
-Active drivers are found in three places, each searched for directories and archives whose `hmz.toml`
+Active drivers are found in two places, each searched for directories and archives whose `hmz.toml`
 says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
 | `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz driver harness install` of a path or URL. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/` | Not yet: flowverses do not list harness drivers. |
 | `builtin` | hmz's own, `~/.local/share/hmz/drivers/<version>/`; for a build of a checkout, its `packages/hmz-drivers/` | [Fetched by the daemon](../reference/daemon.md#flows-and-drivers) from the tag of its release. |
 
 - A name is an id or an alias. A driver naming one a nearer or earlier driver already answers

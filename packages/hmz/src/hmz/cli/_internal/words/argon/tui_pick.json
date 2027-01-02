@@ -2577,11 +2577,11 @@
    "zh-Hant": "詢問執行環境擁有的資源，並與可分配的資源對照"
   },
   {
-   "wants": "hint of the row an env driver is installed from: a directory or archive, git+<url>, an https:// archive or @<flowverse>/<id> (keep those as written)",
+   "wants": "hint of the row an env driver is installed from: a directory or archive, git+<url> or an https:// archive (keep those as written)",
    "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "a directory or archive, git+<url>, an https:// archive, or @<flowverse>/<id>",
-   "zh-Hans": "目录或压缩包、git+<url>、https:// 压缩包，或 @<flowverse>/<id>",
-   "zh-Hant": "目錄或壓縮檔、git+<url>、https:// 壓縮檔，或 @<flowverse>/<id>"
+   "text": "a directory or archive, git+<url>, or an https:// archive",
+   "zh-Hans": "目录或压缩包、git+<url>，或 https:// 压缩包",
+   "zh-Hant": "目錄或壓縮檔、git+<url>，或 https:// 壓縮檔"
   },
   {
    "wants": "row for the version of what is installed: Version",

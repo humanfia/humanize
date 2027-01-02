@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 #: What every picture of the page is named after.
 _PAGE = "user-leaving"
 
-_FLOW = "ralph_loop"
+_FLOW = "github.com/humanfia/basic-flows/ralph_loop"
 _TASK = "Add a discount code to checkout"
 
 #: What the agent says of the task, round after round, each after a while.

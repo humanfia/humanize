@@ -144,8 +144,12 @@ def _roles(
 
 
 def _start(call: Call) -> int | None:
+    from hmz.cli._internal.flowref import refused
     from hmz.sdk.frontend import parse_budget, parse_params, validate_env_spec
 
+    why = refused(call.flow)
+    if why is not None:
+        raise Unread(why)
     try:
         agents, envs = _roles(call.agents, allow_duplicates=True), _roles(call.envs)
         if envs:
@@ -599,7 +603,7 @@ COMMANDS = (
                 args=(
                     Arg(
                         ("flow",),
-                        "the flow to run: an installed flow's name, a path or a ref",
+                        "the flow to run: a path or an id, as `hmz run -f` takes one",
                     ),
                     Arg(("task",), "what the epic is to do", default=""),
                     Arg(
@@ -674,19 +678,23 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz run start goal 'fix the failing test' -a "
-                        "worker=claude/claude-haiku-4-5:low -p budget.cost=2",
-                        "start the flow `goal` in the current directory and return",
+                        "hmz run start github.com/humanfia/basic-flows/goal "
+                        "'fix the failing test' -a worker=claude/claude-haiku-4-5:low "
+                        "-p budget.cost=2",
+                        "start the flow `goal` of the public catalogue in the current "
+                        "directory and return",
                     ),
                     Example(
-                        "hmz run start goal 'fix it' -p budget.cost=2 --slot exec: "
+                        "hmz run start ./flows/goal 'fix it' -p budget.cost=2 --slot exec: "
                         "--away --follow --json",
                         "start it on a new slot beside other epics, with nobody to "
                         "ask, and write its messages as JSON lines until it ends",
                     ),
                     Example(
-                        "hmz run start stateful_ralph --resume -p budget.duration=1h",
-                        "resume `stateful_ralph` here as `hmz run --resume` would, with "
+                        "hmz run start github.com/humanfia/basic-flows/stateful_ralph "
+                        "--resume -p budget.duration=1h",
+                        "resume `stateful_ralph` of the public catalogue here as "
+                        "`hmz run --resume` would, with "
                         "an hour more",
                     ),
                 ),

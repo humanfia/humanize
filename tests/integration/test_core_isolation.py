@@ -95,7 +95,7 @@ def test_what_names_a_test_directory_in_their_home_is_found(
     from tests.support import homes
 
     theirs = tmp_path / "theirs"
-    (theirs / "flowverses").mkdir(parents=True)
+    (theirs / "envdrivers").mkdir(parents=True)
     history = theirs / "history.jsonl"
     history.write_text('{"workspace": "/their/own/project"}\n')
     (theirs / "settings.toml").write_text(QUIET + "listen = []\n")
@@ -111,9 +111,9 @@ def test_what_names_a_test_directory_in_their_home_is_found(
 
     with history.open("a") as held:
         held.write(f'{{"workspace": "{tmp_path / "mine"}"}}\n')
-    kept = theirs / "flowverses" / "scratch"
+    kept = theirs / "envdrivers" / "scratch"
     kept.mkdir()
-    (kept / "index.yaml").write_text(f"url: {tmp_path / 'mine'}\n")
+    (kept / "hmz.toml").write_text(f"url = '{tmp_path / 'mine'}'\n")
     (theirs / "web-port").write_text(f"{tmp_path / 'mine'}")
     assert homes.written_there(before, marks) == [
         str(kept),

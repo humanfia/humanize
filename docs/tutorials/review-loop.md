@@ -17,22 +17,22 @@ Write a flow with two roles: an actor that works on a goal, and a reviewer that 
 
 ## 1. Make a place for the flow
 
-Create a directory for the flow under `.hmz/flows/` and one for its tests:
+Create a directory for the flow under `flows/` and one for its tests:
 
 ```sh
 cd ~/shop
-mkdir -p .hmz/flows/review_loop .hmz/tests
+mkdir -p flows/review_loop .hmz/tests
 ```
 
-The `id` in the flow's `hmz.toml`, which you write in the next step, sets its name. You run it as `@local/review_loop`.
+The `id` in the flow's `hmz.toml`, which you write in the next step, sets its name. You run it as `./flows/review_loop`.
 
 ## 2. Declare the roles and the verdict
 
-Save this stub flow as `.hmz/flows/review_loop/__init__.py`. It declares the loop's types, and `reviewed`, the function the loop goes in, which takes a single turn for now.
+Save this stub flow as `flows/review_loop/__init__.py`. It declares the loop's types, and `reviewed`, the function the loop goes in, which takes a single turn for now.
 
 ::: code-group
 
-```python [.hmz/flows/review_loop/__init__.py]
+```python [flows/review_loop/__init__.py]
 import pydantic
 
 from hmz.flows import (
@@ -92,13 +92,12 @@ async def review_loop(
     return await reviewed(task, agents["actor"], agents["reviewer"], params.rounds)
 ```
 
-```toml [.hmz/flows/review_loop/hmz.toml]
+```toml [flows/review_loop/hmz.toml]
 format = "0"
 type = "flow"
-id = "review_loop"
 name = "Review loop"
 
-[entries.review_loop]
+[entries.main]
 function = "__init__:review_loop"
 ```
 
@@ -173,7 +172,7 @@ The first test checks that reviewer notes become the actor's next prompt and tha
 Run the tests from the project root:
 
 ```sh
-uvx --with hmz pytest -q -o pythonpath=.hmz/flows .hmz/tests
+uvx --with hmz pytest -q -o pythonpath=flows .hmz/tests
 ```
 
 `uvx` runs pytest with `hmz` without installing them in your project, and `pythonpath` lets the test import the flow by its directory's name. Both tests fail because the stub never calls the reviewer. The run ends with:
@@ -187,7 +186,7 @@ FAILED .hmz/tests/test_review_loop.py::test_it_gives_up_after_its_rounds - asser
 
 ## 5. Write the loop
 
-Replace `reviewed` in `.hmz/flows/review_loop/__init__.py` with the full loop:
+Replace `reviewed` in `flows/review_loop/__init__.py` with the full loop:
 
 ```python
 async def reviewed(task: str, actor: Actor, reviewer: Reviewer, rounds: int) -> bool:
@@ -223,7 +222,7 @@ Run the pytest command again. Both tests pass, without starting an agent:
 Run the flow with `-a` to assign each role an agent and `-p` to set the required budget:
 
 ```sh
-hmz run -f @local/review_loop \
+hmz run -f ./flows/review_loop \
     -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```

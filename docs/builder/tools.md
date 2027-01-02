@@ -16,7 +16,7 @@ A `ReflectiveTool` has one of two modes:
 
 ## Declare a tool and a command line
 
-Declare reflective tools on the agent role. Save this flow as `.hmz/flows/triage/__init__.py` to give its `triager` an `owner` tool and a `tix` program:
+Declare reflective tools on the agent role. Save this flow as `flows/triage/__init__.py` to give its `triager` an `owner` tool and a `tix` program:
 
 ```python
 import pydantic
@@ -99,15 +99,14 @@ async def triage(
     return list(tickets)
 ```
 
-Then describe it in `.hmz/flows/triage/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/triage`.
+Then describe it in `flows/triage/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `./flows/triage`.
 
 ```toml
 format = "0"
 type = "flow"
-id = "triage"
 name = "Triage"
 
-[entries.triage]
+[entries.main]
 function = "__init__:triage"
 ```
 
@@ -116,7 +115,7 @@ Set `tools` to a tuple of `ReflectiveTool`, in either mode; no mixin is needed. 
 Run the flow:
 
 ```sh
-hmz run -f @local/triage -a triager=claude/claude-haiku-4-5 \
+hmz run -f ./flows/triage -a triager=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "The build is red: find out why"
 ```
 

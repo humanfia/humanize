@@ -1,29 +1,20 @@
-"""Flows named by a `git+` ref, fetched by the git on this machine out of a repository on it.
+"""Flows named by a path, and by an id fetched by the git on this machine, run end to end.
 
-Each repository here is one in the test's own directory, reached by a `file://` URL as any
-remote is, by the git on `PATH`: one of the test's own in front of the machine's where something
-has to happen at a given moment of a fetch.
+Each repository here is one in the test's own directory, served as `https://git.test/...` by an
+`insteadOf` of the home's own (`tests.support.served`), as a user's own `insteadOf` serves any.
 """
 
 from __future__ import annotations
 
-import errno
-import os
-import re
-import shutil
-import subprocess
-import threading
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
-from hmz.sdk import Ask, Hmz, Refused
-from hmz.sdk._internal.places import machine
+from hmz.sdk import Ask, Hmz
 from tests.support.doubles_core import hmz_run, install, write_flow
-from tests.support.doubles_daemon import until
+from tests.support.served import HOST, committed, serve
 
-if TYPE_CHECKING:
-    from pathlib import Path
+pytestmark = pytest.mark.usefixtures("daemon")
 
 #: A flow that needs no agent, and adds the task it was given to a list in the workspace.
 FETCHED = """
@@ -53,6 +44,25 @@ async def asking(task, *, agents, envs, params, ctx):
     return await agents["boss"].run(f"ok {task}?", session=boss)
 """
 
+#: A flow that can be picked up, and counts how often its epic's line ran it: what it
+#: returns is also written to `counted.txt` in the workspace.
+COUNTS = """
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams, resumable=True)
+async def counts(task, *, agents, envs, params, ctx):
+    ctx.state["ran"] = ctx.state.get("ran", 0) + 1
+    said = str(ctx.state["ran"])
+    with open("counted.txt", "w") as counted:
+        counted.write(said)
+    return said
+"""
+
+#: The id the repository of flows is served as, and that of `fetched` in it.
+REPOSITORY = f"{HOST}/team/flows"
+FETCHED_ID = f"{REPOSITORY}//fetched"
+
 
 @pytest.fixture(autouse=True)
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -61,142 +71,76 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def repository(tmp_path: Path) -> Path:
-    """A repository holding the flow `fetched` in `fetched/`, with one commit."""
-    at = tmp_path / "flows.git"
+    """A repository holding `fetched/` and `asking/`, tagged `v1`, served as `REPOSITORY`."""
+    at = tmp_path / "flows"
     write_flow(at, "fetched", FETCHED)
-    git = ["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "."], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "fetched"], check=True)
+    write_flow(at, "asking", ASKING)
+    committed(at, "flows", "v1")
+    serve(at, "team/flows")
     return at
 
 
-def _commit(repository: Path) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repository), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+def test_a_flow_named_by_its_path_runs_as_it_is_there(project: Path) -> None:
+    write_flow(project / "flows", "fetched", FETCHED)
 
-
-#: A `git` that is the machine's, but whose first clone of a flow is done only once the file
-#: `landed` beside it is there, having made the file `cloned`. A daemon also clones the official
-#: flowverse as it starts, `--depth 1`, which is let through.
-_GIT = """#!/bin/sh
-{git} "$@"
-status=$?
-here=$(dirname "$0")
-case " $* " in
-  *" clone --depth "*) ;;
-  *" clone "*)
-    if mkdir "$here/first" 2>/dev/null; then
-      touch "$here/cloned"
-      while [ ! -e "$here/landed" ]; do sleep 0.02; done
-    fi ;;
-esac
-exit $status
-"""
-
-
-@pytest.mark.usefixtures("daemon")
-def test_two_runs_fetching_one_git_flow_at_once_both_get_it(
-    repository: Path, project: Path, tmp_path: Path
-) -> None:
-    ref = f"git+file://{repository}#fetched"
-    binaries = tmp_path / "bin"
-    real = shutil.which("git")
-    (binaries / "git").write_text(_GIT.format(git=real))
-    (binaries / "git").chmod(0o755)
-    slower: list[subprocess.CompletedProcess[str]] = []
-    run = threading.Thread(
-        target=lambda: slower.append(
-            hmz_run("-f", ref, "-p", "budget.cost=1", "second")
-        )
-    )
-    run.start()
-    try:
-        # The window two processes cloning one commit race in: the first has looked for a
-        # checkout of it, found none, and is about to put its own clone in place. The other
-        # run lands its checkout first.
-        assert until((binaries / "cloned").exists)
-        ran = hmz_run("-f", ref, "-p", "budget.cost=1", "first")
-    finally:
-        (binaries / "landed").touch()
-        run.join(60)
+    ran = hmz_run("-f", "./flows/fetched", "-p", "budget.cost=1", "go")
 
     assert ran.returncode == 0, ran.stderr
-    (late,) = slower
-    assert late.returncode == 0, late.stderr
-    assert (project / "fetched.txt").read_text() == "first\nsecond\n"
-    # One checkout of the commit, the one that landed first, and no clone left beside it.
-    (kept,) = (machine() / "pinned").iterdir()
-    assert [one.name for one in kept.iterdir()] == [_commit(repository)]
+    assert (project / "fetched.txt").read_text() == "go\n"
+    # Nothing was fetched for it, and nothing is said of a fetch.
+    assert "commit" not in ran.stderr
 
 
-@pytest.mark.usefixtures("daemon")
-def test_a_clone_that_cannot_be_put_in_place_is_not_fetched(
+def test_a_flow_named_by_an_id_is_fetched_and_what_was_fetched_is_said(
     repository: Path, project: Path
 ) -> None:
-    ref = f"git+file://{repository}#fetched"
-    line = ["-f", ref, "-p", "budget.cost=1", "go"]
-    Hmz(project).exec(line)
-    (project / "fetched.txt").unlink()
-    # Something other than a checkout of the commit in the way of the next run's clone.
-    (kept,) = (machine() / "pinned").iterdir()
-    at = kept / _commit(repository)
-    shutil.rmtree(at)
-    (at / "unrelated").mkdir(parents=True)
+    first = committed(repository, "again")
+    serve(repository, "team/flows")
 
-    # Either is what a file system may say of a directory with something in it (POSIX `rename`).
-    full = f"(?:{errno.ENOTEMPTY}|{errno.EEXIST})"
-    with pytest.raises(Refused, match=rf"could not be fetched: \[Errno {full}\]"):
-        Hmz(project).exec(line)
+    ran = hmz_run("-f", FETCHED_ID, "-p", "budget.cost=1", "first")
 
+    assert ran.returncode == 0, ran.stderr
+    assert (project / "fetched.txt").read_text() == "first\n"
+    assert first in ran.stderr
+    # The first of its repository on this machine: its author's code runs here, as the user.
+    assert "outside the sandbox" in ran.stderr
+
+    # Fetched again, at the commit it is at now; said to have been another the time before.
+    second = committed(repository, "once more")
+    serve(repository, "team/flows")
+    ran = hmz_run("-f", FETCHED_ID, "-p", "budget.cost=1", "second")
+
+    assert ran.returncode == 0, ran.stderr
+    assert second in ran.stderr
+    assert first in ran.stderr
+    assert "outside the sandbox" not in ran.stderr
+    assert (project / "fetched.txt").read_text() == "first\nsecond\n"
+
+    # A version is a tag of its repository.
+    ran = hmz_run("-f", f"{FETCHED_ID}@v1", "-p", "budget.cost=1", "third")
+
+    assert ran.returncode == 0, ran.stderr
+    assert "v1" in ran.stderr
+    assert (project / "fetched.txt").read_text() == "first\nsecond\nthird\n"
+
+
+def test_an_id_that_no_repository_answers_for_is_refused(project: Path) -> None:
+    ran = hmz_run("-f", f"{HOST}/team/nobody", "-p", "budget.cost=1", "go")
+
+    assert ran.returncode != 0
+    assert f"{HOST}/team/nobody" in ran.stderr
     assert not (project / "fetched.txt").exists()
-    # This run's clone is removed all the same.
-    assert [one.name for one in kept.iterdir()] == [at.name]
 
 
-@pytest.mark.usefixtures("daemon")
-def test_a_clone_kept_out_by_another_error_is_not_fetched(
-    repository: Path, project: Path, tmp_path: Path
+def test_an_entry_the_package_of_an_id_does_not_have_is_refused(
+    repository: Path, project: Path
 ) -> None:
-    if os.geteuid() == 0:
-        pytest.skip("nothing is kept from being written by its mode here")
-    ref = f"git+file://{repository}#fetched"
-    line = ["-f", ref, "-p", "budget.cost=1", "go"]
-    Hmz(project).exec(line)
-    (project / "fetched.txt").unlink()
-    (kept,) = (machine() / "pinned").iterdir()
-    shutil.rmtree(kept / _commit(repository))
-    binaries = tmp_path / "bin"
-    (binaries / "git").write_text(_GIT.format(git=shutil.which("git")))
-    (binaries / "git").chmod(0o755)
-    refused: list[Refused] = []
+    ran = hmz_run("-f", f"{FETCHED_ID}:elsewhere", "-p", "budget.cost=1", "go")
 
-    def fetches() -> None:
-        with pytest.raises(Refused) as why:
-            Hmz(project).exec(line)
-        refused.append(why.value)
-
-    run = threading.Thread(target=fetches)
-    run.start()
-    try:
-        assert until((binaries / "cloned").exists)
-        # What was cloned can be moved nowhere from here on.
-        kept.chmod(0o500)
-        (binaries / "landed").touch()
-        run.join(60)
-    finally:
-        kept.chmod(0o700)
-        (binaries / "landed").touch()
-        run.join(60)
-
-    (why,) = refused
-    assert re.search(rf"could not be fetched: \[Errno {errno.EACCES}\]", str(why))
+    assert ran.returncode != 0
+    # Its message lists the entries there are.
+    assert "main" in ran.stderr
     assert not (project / "fetched.txt").exists()
-    assert not (kept / _commit(repository)).exists()
 
 
 class _Boss:
@@ -215,21 +159,13 @@ class _Boss:
         return "yes boss"
 
 
-@pytest.mark.usefixtures("daemon")
-def test_a_git_flow_run_with_an_outworlder_has_its_questions_answered_by_it(
-    tmp_path: Path, project: Path
+def test_a_flow_of_an_id_run_with_an_outworlder_has_its_questions_answered_by_it(
+    repository: Path, project: Path
 ) -> None:
-    at = tmp_path / "asking.git"
-    write_flow(at, "asking", ASKING)
-    git = ["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "."], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "asking"], check=True)
     boss = _Boss()
 
-    # No check answers a flow not fetched yet: its roles are claimed as it starts.
     run = Hmz(project).run(
-        f"git+file://{at}#asking", "it", budget={"cost": 1}, outworlder=boss
+        f"{REPOSITORY}//asking", "it", budget={"cost": 1}, outworlder=boss
     )
     run.start()
     try:
@@ -239,4 +175,38 @@ def test_a_git_flow_run_with_an_outworlder_has_its_questions_answered_by_it(
 
     assert run.result == "yes boss"
     assert boss.asked == ["ok it?"]
-    assert (run.ref, run.budget.cost) == ("asking:asking", 1)
+    # Its place is the id without its version, and its entry the one it has.
+    assert (run.ref, run.budget.cost) == (f"{REPOSITORY}//asking:main", 1)
+
+
+def test_a_flow_named_by_a_path_whose_files_changed_is_resumed_as_they_are_now(
+    project: Path,
+) -> None:
+    at = write_flow(project / "flows", "counts", COUNTS)
+    line = ("-f", "./flows/counts", "-p", "budget.cost=1")
+    told = f"{Path(at).resolve()} changed since the epic this one resumes last ran it"
+
+    ran = hmz_run(*line, "go")
+    assert ran.returncode == 0, ran.stderr
+    assert (project / "counted.txt").read_text() == "1"
+
+    # Picked up with its files as they were: nothing is said.
+    ran = hmz_run(*line, "--resume", "go")
+    assert ran.returncode == 0, ran.stderr
+    assert (project / "counted.txt").read_text() == "2"
+    assert "changed since the epic" not in ran.stdout + ran.stderr
+
+    # Picked up after an edit: said once, and it goes on with the files as they are now.
+    source = (project / "flows" / "counts" / "__init__.py").read_text()
+    (project / "flows" / "counts" / "__init__.py").write_text(
+        source.replace(
+            'said = str(ctx.state["ran"])', "said = f\"now {ctx.state['ran']}\""
+        )
+    )
+    ran = hmz_run(*line, "--resume", "go")
+
+    assert ran.returncode == 0, ran.stderr
+    assert (project / "counted.txt").read_text() == "now 3"
+    said = ran.stdout + ran.stderr
+    assert said.count(told) == 1, said
+    assert "it goes on with its files as they are now" in said

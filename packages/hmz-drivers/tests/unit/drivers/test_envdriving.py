@@ -230,8 +230,6 @@ def test_what_signs_a_dependency_that_is_not_installed_is_not_shown(home: Path) 
 def test_each_id_is_answered_by_the_nearest_place(home: Path, tmp_path: Path) -> None:
     _package(finding.builtin() / "toy")
     _package(finding.builtin() / "docker", "docker")
-    _package(data() / "flowverses" / "team" / "envdrivers" / "toy")
-    _package(data() / "flowverses" / "team" / "envdrivers" / "e2b", "e2b")
     _package(data() / "envdrivers" / "toy")
     _package(home / ".hmz" / "envdrivers" / "mine", "toy")
 
@@ -239,18 +237,46 @@ def test_each_id_is_answered_by_the_nearest_place(home: Path, tmp_path: Path) ->
 
     assert [(one.id, one.origin) for one in found.drivers] == [
         ("docker", "builtin"),
-        ("e2b", "flowverse"),
         ("toy", "user"),
     ]
-    assert found.find("e2b") is not None
-    assert found.drivers[1].verse == "team"
-    assert [one.origin for one in found.shadowed] == ["flowverse", "builtin"]
+    assert [one.origin for one in found.shadowed] == ["builtin"]
     assert found.skipped == ()
     toy = named("toy")
     assert toy is not None
     assert toy.root == finding.user() / "toy"
     assert toy.installed is None
     assert named("nothing") is None
+
+
+def test_a_driver_left_under_flowverses_is_no_driver(home: Path) -> None:
+    del home
+    left = data() / "flowverses" / "team" / "envdrivers"
+    _package(left / "e2b", "e2b")
+    _package(left / "toy")
+    (left / "toy" / finding.RECORD).write_text(
+        json.dumps({"id": "toy", "verse": "team"})
+    )
+
+    found = drivers()
+
+    assert found == envdriving.Found()
+    assert named("e2b") is None
+    assert finding.places("env-driver", finding.builtin()) == [
+        ("user", finding.user()),
+        ("builtin", finding.builtin()),
+    ]
+    assert finding.installed("toy") == []
+
+
+def test_an_installed_driver_is_the_user_s_alone(home: Path) -> None:
+    del home
+    mine = _package(finding.user() / "toy")
+    (mine / finding.RECORD).write_text(json.dumps({"id": "toy", "url": "./toy"}))
+
+    (toy,) = drivers().drivers
+
+    assert finding.installed("toy") == [mine]
+    assert toy.installed == finding.Installed(id="toy", url="./toy")
 
 
 def test_no_place_need_be_there(

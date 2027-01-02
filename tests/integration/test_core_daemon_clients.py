@@ -244,10 +244,10 @@ def _running() -> list[dict[str, Any]]:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     at = install(tmp_path, monkeypatch)
-    write_flow(at / ".hmz" / "flows", "waits", WAITS)
-    write_flow(at / ".hmz" / "flows", "fails", FAILS)
-    write_flow(at / ".hmz" / "flows", "raises", RAISES)
-    write_flow(at / ".hmz" / "flows", "unskilled", UNSKILLED)
+    write_flow(at / "flows", "waits", WAITS)
+    write_flow(at / "flows", "fails", FAILS)
+    write_flow(at / "flows", "raises", RAISES)
+    write_flow(at / "flows", "unskilled", UNSKILLED)
     return at
 
 
@@ -257,7 +257,7 @@ def test_an_epic_of_specs_is_held_on_an_exec_slot_and_returns_what_its_end_says(
 ) -> None:
     (project / "go").touch()
 
-    assert Hmz(project).run("@local/waits:waits", "this", budget={"cost": 1}).run() == {
+    assert Hmz(project).run("./flows/waits", "this", budget={"cost": 1}).run() == {
         "asked": "this"
     }
     assert (project / "done").read_text() == "this"
@@ -266,7 +266,7 @@ def test_an_epic_of_specs_is_held_on_an_exec_slot_and_returns_what_its_end_says(
 @pytest.mark.usefixtures("daemon")
 def test_an_epic_that_fails_raises_what_its_host_said(project: Path) -> None:
     with pytest.raises(RuntimeError, match="no luck"):
-        Hmz(project).run("@local/fails:fails", "luck", budget={"cost": 1}).run()
+        Hmz(project).run("./flows/fails", "luck", budget={"cost": 1}).run()
 
 
 @pytest.mark.usefixtures("daemon")
@@ -274,7 +274,7 @@ def test_an_epic_that_fails_raises_what_its_host_said(project: Path) -> None:
     ("flow", "task", "budget", "raised", "how", "carried"),
     [
         (
-            "@local/waits:waits",
+            "./flows/waits",
             "luck",
             {"duration": 0.5, "graceful": False},
             DurationExceeded,
@@ -282,7 +282,7 @@ def test_an_epic_that_fails_raises_what_its_host_said(project: Path) -> None:
             {"own": False},
         ),
         (
-            "@local/raises:raises",
+            "./flows/raises",
             "cost",
             {"cost": 1},
             CostExceeded,
@@ -290,14 +290,14 @@ def test_an_epic_that_fails_raises_what_its_host_said(project: Path) -> None:
             {"own": True},
         ),
         (
-            "@local/raises:raises",
+            "./flows/raises",
             "make",
             {"cost": 1},
             EnvCommandFailed,
             "failed",
             {"returncode": 17},
         ),
-        ("@local/raises:raises", "luck", {"cost": 1}, HarnessThrottled, "failed", {}),
+        ("./flows/raises", "luck", {"cost": 1}, HarnessThrottled, "failed", {}),
     ],
 )
 def test_an_epic_raises_the_flow_api_class_it_ended_with_and_writes_it_down(
@@ -333,7 +333,7 @@ def test_an_epic_raises_the_flow_api_class_it_ended_with_and_writes_it_down(
     ("flow", "task", "agents", "how", "error", "fields"),
     [
         (
-            "@local/raises:raises",
+            "./flows/raises",
             "make",
             {},
             "failed",
@@ -341,20 +341,20 @@ def test_an_epic_raises_the_flow_api_class_it_ended_with_and_writes_it_down(
             {"returncode": 17},
         ),
         # A flow's own class that will not say its name nor its words: ended all the same.
-        ("@local/raises:raises", "mute", {}, "failed", "HarnessThrottled", {}),
+        ("./flows/raises", "mute", {}, "failed", "HarnessThrottled", {}),
         # Words no line can carry as they are: carried escaped.
-        ("@local/raises:raises", "undecodable", {}, "failed", "HarnessThrottled", {}),
+        ("./flows/raises", "undecodable", {}, "failed", "HarnessThrottled", {}),
         # A call that outlived its caller is a failure of the flow API, not a stop.
-        ("@local/raises:raises", "cancelled", {}, "failed", "FlowCancelled", {}),
-        ("@local/raises:raises", "interrupted", {}, "stopped", "", {}),
+        ("./flows/raises", "cancelled", {}, "failed", "FlowCancelled", {}),
+        ("./flows/raises", "interrupted", {}, "stopped", "", {}),
         # A refusal that is a spent budget too is a refusal first, everywhere it is said.
-        ("@local/raises:raises", "both", {}, "refused", "", {}),
+        ("./flows/raises", "both", {}, "refused", "", {}),
         # Refused by the flow: for a spent budget, no class a refusal is named by; for
         # another class of the flow API, that class.
-        ("@local/raises:raises", "decline", {}, "refused", "", {}),
-        ("@local/raises:raises", "wait", {}, "refused", "HarnessThrottled", {}),
+        ("./flows/raises", "decline", {}, "refused", "", {}),
+        ("./flows/raises", "wait", {}, "refused", "HarnessThrottled", {}),
         (
-            "@local/unskilled:unskilled",
+            "./flows/unskilled",
             "look",
             {"reviewer": AGENT},
             "refused",
@@ -402,7 +402,7 @@ def test_an_epic_the_engine_refused_is_refused_and_written_down_as_what_refused_
 ) -> None:
     hmz = Hmz(project)
     run = hmz.run(
-        "@local/unskilled:unskilled",
+        "./flows/unskilled",
         "look",
         agents={"reviewer": AGENT},
         budget={"cost": 1},
@@ -421,7 +421,7 @@ def test_an_epic_refused_before_it_starts_is_refused_with_the_daemons_code(
     project: Path,
 ) -> None:
     with pytest.raises(Refused, match="requires a budget") as refused:
-        Hmz(project).run("@local/waits:waits", "this")
+        Hmz(project).run("./flows/waits", "this")
     assert refused.value.code == 400
 
 
@@ -430,7 +430,7 @@ def test_hmz_run_killed_outright_leaves_its_epic_going_in_the_daemon(
     project: Path,
 ) -> None:
     going = subprocess.Popen(
-        _exec("@local/waits:waits", "killed"),
+        _exec("./flows/waits", "killed"),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -460,7 +460,7 @@ def test_hmz_run_follows_its_epic_to_the_end_and_says_what_failed(
     project: Path,
 ) -> None:
     ran = subprocess.run(
-        _exec("@local/fails:fails", "luck"),
+        _exec("./flows/fails", "luck"),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -477,7 +477,7 @@ def test_hmz_run_says_what_a_flow_api_failure_was_and_exits_one(
     project: Path,
 ) -> None:
     ran = subprocess.run(
-        _exec("@local/raises:raises", "luck"),
+        _exec("./flows/raises", "luck"),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -499,7 +499,7 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
     unwritable.chmod(0o777)
     try:
         ran = subprocess.run(
-            _exec("@local/waits:waits", "x"),
+            _exec("./flows/waits", "x"),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -517,14 +517,14 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
 def test_a_run_of_a_pooled_flow_refuses_params_that_are_not_its_own(
     project: Path,
 ) -> None:
-    write_flow(project / ".hmz" / "flows", "pooled", POOLED)
+    write_flow(project / "flows", "pooled", POOLED)
     said: dict[str, Any] = {"envs": {"boxes": f"local/{project}"}, "budget": _BUDGET}
     hmz = Hmz(project)
 
     # As the params it was given, and not its pool as an environment nobody declared.
     with pytest.raises(Refused, match="rounds"):
-        hmz.run("@local/pooled:pooled", "x", params={"rounds": "many"}, **said)
-    assert hmz.run("@local/pooled:pooled", "x", params={"rounds": 2}, **said).run() == 2
+        hmz.run("./flows/pooled", "x", params={"rounds": "many"}, **said)
+    assert hmz.run("./flows/pooled", "x", params={"rounds": 2}, **said).run() == 2
 
 
 #: A flow that asks its one `Outworlder` role for a review, which has a field with no default.
@@ -570,12 +570,12 @@ class _Reviewer:
 def test_an_outworlder_is_told_the_schema_its_answer_is_a_value_of(
     project: Path,
 ) -> None:
-    write_flow(project / ".hmz" / "flows", "reviewed", REVIEWED)
+    write_flow(project / "flows", "reviewed", REVIEWED)
     human = _Reviewer()
 
     said = (
         Hmz(project)
-        .run("@local/reviewed:reviewed", "this", outworlder=human, budget=_BUDGET)
+        .run("./flows/reviewed", "this", outworlder=human, budget=_BUDGET)
         .run()
     )
 
@@ -598,13 +598,13 @@ class _Leaves(_Reviewer):
 def test_an_outworlder_who_leaves_is_asked_once_and_named_what_was_asked(
     project: Path,
 ) -> None:
-    write_flow(project / ".hmz" / "flows", "reviewed", REVIEWED)
+    write_flow(project / "flows", "reviewed", REVIEWED)
     human = _Leaves()
 
     with pytest.raises(OutworlderAway, match="a Review"):
         (
             Hmz(project)
-            .run("@local/reviewed:reviewed", "this", outworlder=human, budget=_BUDGET)
+            .run("./flows/reviewed", "this", outworlder=human, budget=_BUDGET)
             .run()
         )
 

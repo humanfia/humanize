@@ -38,8 +38,14 @@ def _set_up(world: World) -> None:
     runs = read_back(AGENT)
     assert runs is not None
     kept = Settings(world.workspace)
-    kept.remember("rlar", {"actor": runs, "reviewer": runs}, budget={"cost": 5.0})
-    kept.remember("goal", {"worker": runs}, budget={"cost": 5.0})
+    kept.remember(
+        "github.com/humanfia/basic-flows/rlar",
+        {"actor": runs, "reviewer": runs},
+        budget={"cost": 5.0},
+    )
+    kept.remember(
+        "github.com/humanfia/basic-flows/goal", {"worker": runs}, budget={"cost": 5.0}
+    )
 
 
 async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:

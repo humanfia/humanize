@@ -223,10 +223,10 @@ Write a flow whose `coder` role only `parrot` can fill. A role typed as a `Harne
 subclass with `driver = "parrot"` takes that harness and no other:
 
 ```sh
-mkdir -p .hmz/flows/ask-parrot
+mkdir -p flows/ask-parrot
 ```
 
-```python [.hmz/flows/ask-parrot/__init__.py]
+```python [flows/ask-parrot/__init__.py]
 from hmz.flows import (
     AgentCollection,
     EnvCollection,
@@ -261,14 +261,13 @@ async def ask_parrot(
     await coder.run("Again!", session=session)
 ```
 
-```toml [.hmz/flows/ask-parrot/hmz.toml]
+```toml [flows/ask-parrot/hmz.toml]
 format = "0"
 type = "flow"
-id = "ask-parrot"
 name = "Ask the parrot"
 description = "Tell the parrot the task, twice in one session."
 
-[entries.ask-parrot]
+[entries.main]
 function = "__init__:ask_parrot"
 ```
 
@@ -276,7 +275,7 @@ Run it, filling `coder` with `parrot`. `parrot` has no real models, so any name 
 works:
 
 ```sh
-hmz run -f @local/ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m \
+hmz run -f ./flows/ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m \
     "Add a discount code to checkout"
 ```
 
@@ -302,7 +301,7 @@ it from the first turn and passed it back with `--resume`.
 The role is bound to `parrot`, so naming another harness is refused before anything starts:
 
 ```sh
-hmz run -f @local/ask-parrot -a coder=codex/gpt-5 -p budget.duration=5m "hi"
+hmz run -f ./flows/ask-parrot -a coder=codex/gpt-5 -p budget.duration=5m "hi"
 ```
 
 ```text

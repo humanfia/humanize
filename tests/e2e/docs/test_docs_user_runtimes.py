@@ -340,7 +340,7 @@ async def test_the_runtimes_in_the_terminal_interface(world: World, far: Fakes) 
 
 def test_a_role_lands_on_the_runtime_fallen_back_to(world: World, far: Fakes) -> None:
     _saved(world)
-    flow = world.workspace / ".hmz" / "flows" / "on_box"
+    flow = world.workspace / "flows" / "on_box"
     flow.mkdir(parents=True)
     write_flow(flow, _ON_BOX)
     world.says({"discount": {**_WORK, "after": 0.8}})
@@ -352,7 +352,7 @@ def test_a_role_lands_on_the_runtime_fallen_back_to(world: World, far: Fakes) ->
             "hmz",
             "run",
             "-f",
-            "@local/on_box",
+            "./flows/on_box",
             "-a",
             f"builder={AGENT}",
             "-e",

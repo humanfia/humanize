@@ -1,12 +1,14 @@
 """`hmz.tui.complete`: what the editor offers to finish a command, a flow or a path with."""
 
+# The catalogue is read off the loop: a test waits on what it keeps.
+# ruff: noqa: SLF001
+
 from __future__ import annotations
 
 import contextlib
 import os
 import time
 import types
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -18,6 +20,7 @@ from hmz.tui.complete import VIEWS, Command, hinted, offered, paths, tagged
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from pathlib import Path
 
 
 def _does(app: object, words: list[str]) -> None:
@@ -26,7 +29,7 @@ def _does(app: object, words: list[str]) -> None:
 
 COMMANDS = (
     Command("flow", "choose a flow", _does),
-    Command("flowverses", "the flowverses", _does),
+    Command("flows", "the flows page", _does),
     Command(
         "settings", "every setting", _does, offers=("accounts", "general", "runtimes")
     ),
@@ -34,28 +37,43 @@ COMMANDS = (
 )
 
 
+#: The hosts and repositories the catalogue's flows are in.
+AT = "git.test/team"
+
+
 def _daemon(listed: Callable[[], list[str]]) -> Any:
-    """This machine's daemon, answering `flows.list` with the flows `listed` names."""
+    """This machine's daemon, answering `catalog.list` with the ids `listed` names."""
     peer = mock.MagicMock()
 
     def call(method: str, params: dict[str, Any], **_: object) -> dict[str, Any]:
-        assert method == "flows.list"
-        assert params["workspace"] == str(Path.cwd())
-        return {"flows": [{"whose": "user", "name": one} for one in listed()]}
+        assert method == "catalog.list"
+        assert not params
+        return {
+            "flows": [
+                {"id": one, "description": "", "versions": []} for one in listed()
+            ]
+        }
 
     peer.call.side_effect = call
     return mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer))
 
 
+def _offered_soon(typed: str) -> list[str]:
+    """What is offered once the catalogue read off the loop has landed."""
+    deadline = time.monotonic() + 10
+    while not (said := offered(typed, COMMANDS)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return said
+
+
 @pytest.fixture(autouse=True)
 def flows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[str]]:
-    """The flows there are, as this machine's daemon would list them."""
-    names = ["chat", "rlar", "rlar2", "review"]
-    # A directory of the test's own, since a reading of the flows is kept per directory.
+    """The flows the catalogue lists, as this machine's daemon would list them, read already."""
+    names = [f"{AT}/chat", f"{AT}/rlar", f"{AT}/rlar2", f"{AT}/review"]
     monkeypatch.chdir(tmp_path)
-    with (
-        _daemon(lambda: names),
-    ):
+    monkeypatch.setattr(complete, "_HELD", [])
+    with _daemon(lambda: names):
+        complete._read(int(time.monotonic() / complete._FOR))
         yield names
 
 
@@ -75,9 +93,9 @@ def test_a_command_is_offered_in_every_view_by_default() -> None:
 @pytest.mark.parametrize(
     ("typed", "expected"),
     [
-        ("/", ["/flow", "/flowverses", "/settings", "/stop"]),
+        ("/", ["/flow", "/flows", "/settings", "/stop"]),
         ("/s", ["/settings", "/stop"]),
-        ("/fl", ["/flow", "/flowverses"]),
+        ("/fl", ["/flow", "/flows"]),
         ("/x", []),
         # Written out in full: nothing, so enter sends the line.
         ("/flow", []),
@@ -110,10 +128,10 @@ def test_after_a_command_its_own_words_are_offered(
 @pytest.mark.parametrize(
     ("typed", "expected"),
     [
-        ("/flow ", ["chat", "review", "rlar", "rlar2"]),
-        ("/flow r", ["review", "rlar", "rlar2"]),
-        ("/flow rlar", []),
-        ("/flow rlar2 more", []),
+        ("/flow ", [f"{AT}/chat", f"{AT}/review", f"{AT}/rlar", f"{AT}/rlar2"]),
+        (f"/flow {AT}/r", [f"{AT}/review", f"{AT}/rlar", f"{AT}/rlar2"]),
+        (f"/flow {AT}/rlar", []),
+        (f"/flow {AT}/rlar2 more", []),
     ],
 )
 def test_flow_offers_the_flows(typed: str, expected: list[str]) -> None:
@@ -123,10 +141,10 @@ def test_flow_offers_the_flows(typed: str, expected: list[str]) -> None:
 @pytest.mark.parametrize(
     ("typed", "expected"),
     [
-        ("$", ["$chat", "$review", "$rlar", "$rlar2"]),
-        ("$rl", ["$rlar", "$rlar2"]),
-        ("$rlar", []),
-        ("$rlar fix the bug", []),
+        ("$", [f"${AT}/chat", f"${AT}/review", f"${AT}/rlar", f"${AT}/rlar2"]),
+        (f"${AT}/rl", [f"${AT}/rlar", f"${AT}/rlar2"]),
+        (f"${AT}/rlar", []),
+        (f"${AT}/rlar fix the bug", []),
     ],
 )
 def test_a_dollar_offers_the_flows_under_the_sigil(
@@ -145,21 +163,23 @@ def test_prose_is_offered_nothing(typed: str) -> None:
     assert offered(typed, COMMANDS) == []
 
 
-def test_the_flows_are_read_once_for_a_moment_of_typing(
+def test_the_catalogue_is_read_once_for_a_while_of_typing_and_off_the_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reads: list[None] = []
 
     def listed() -> list[str]:
         reads.append(None)
-        return ["once"]
+        return [f"{AT}/once"]
 
     # One moment of the clock, so that every keystroke here falls inside it.
     monkeypatch.setattr(complete, "time", types.SimpleNamespace(monotonic=lambda: 7.0))
+    monkeypatch.setattr(complete, "_HELD", [])
 
     with _daemon(listed):
-        for typed in ("$", "$o", "$on"):
-            assert offered(typed, COMMANDS) == ["$once"]
+        assert _offered_soon("$") == [f"${AT}/once"]
+        for typed in ("$g", f"${AT}/o", f"${AT}/on"):
+            assert offered(typed, COMMANDS) == [f"${AT}/once"]
 
     assert len(reads) == 1
 
@@ -167,23 +187,26 @@ def test_the_flows_are_read_once_for_a_moment_of_typing(
 def test_a_daemon_not_reached_is_asked_again_a_moment_later_off_the_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    now = [7.0]
+    now = [7000.0]
     monkeypatch.setattr(
         complete, "time", types.SimpleNamespace(monotonic=lambda: now[0])
     )
+    monkeypatch.setattr(complete, "_HELD", [])
     with mock.patch("hmz.sdk.Client.local", side_effect=OSError("not up")) as dial:
         assert offered("$", COMMANDS) == []
+        deadline = time.monotonic() + 10
+        while (
+            dial.call_count < 1 or complete._READING.locked()
+        ) and time.monotonic() < deadline:
+            time.sleep(0.01)
         # Not at every keystroke of the same moment.
-        assert offered("$r", COMMANDS) == []
+        assert offered("$g", COMMANDS) == []
+        time.sleep(0.05)
         assert dial.call_count == 1
 
-    now[0] = 9.5
+    now[0] += complete._FOR
     # The moment has passed: asked again off the loop, the last answer standing meanwhile.
-    assert offered("$r", COMMANDS) == []
-    deadline = time.monotonic() + 10
-    while not offered("$r", COMMANDS) and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert offered("$r", COMMANDS) == ["$rlar", "$rlar2", "$review"]
+    assert _offered_soon(f"${AT}/r") == [f"${AT}/rlar", f"${AT}/rlar2", f"${AT}/review"]
 
 
 @pytest.mark.parametrize(
@@ -261,7 +284,7 @@ NATIVES = (
 def test_in_a_chat_the_harness_commands_follow_humanizes_own() -> None:
     assert offered("/", COMMANDS, natives=NATIVES) == [
         "/flow",
-        "/flowverses",
+        "/flows",
         "/settings",
         "/stop",
         "/compact",
@@ -278,8 +301,10 @@ def test_in_a_chat_the_skills_come_ahead_of_the_flows_a_name_that_is_both_once()
     assert offered("$", COMMANDS, natives=NATIVES) == [
         "$review",
         "$rlar",
-        "$chat",
-        "$rlar2",
+        f"${AT}/chat",
+        f"${AT}/rlar",
+        f"${AT}/rlar2",
+        f"${AT}/review",
     ]
 
 
@@ -324,20 +349,3 @@ def test_outside_a_chat_an_at_is_prose(tree: Path) -> None:
 )
 def test_a_chats_offer_says_whose_it_is(offer: str, prefer: str, said: str) -> None:
     assert tagged(offer, NATIVES, ["chat", "rlar", "rlar2"], prefer) == said
-
-
-@pytest.mark.parametrize(
-    ("typed", "expected"),
-    [
-        ("$@t/", ["$@t/pair:build", "$@t/pair:plan", "$@t/solo"]),
-        ("$@t/pair", ["$@t/pair:build", "$@t/pair:plan"]),
-        ("$@t/pair:p", ["$@t/pair:plan"]),
-        ("/flow @t/pair", ["@t/pair:build", "@t/pair:plan"]),
-    ],
-)
-def test_a_flow_of_several_entry_points_is_offered_as_each_of_them(
-    flows: list[str], typed: str, expected: list[str]
-) -> None:
-    flows[:] = ["@t/pair:plan", "@t/pair:build", "@t/solo"]
-
-    assert sorted(offered(typed, COMMANDS)) == expected

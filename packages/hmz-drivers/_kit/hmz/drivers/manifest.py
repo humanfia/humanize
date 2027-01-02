@@ -1,16 +1,15 @@
 """What an `hmz.toml` says, and opening the directory or archive that holds one.
 
-A flow, a flowverse, an env driver and a harness driver are each a directory, or an archive
-of one, whose root holds an `hmz.toml`. It says which of five things the directory is::
+A flow, an env driver and a harness driver are each a directory, or an archive of one, whose
+root holds an `hmz.toml`. It says which of four things the directory is::
 
     format = "0"
-    type = "flow"   # or "flowverse", "env-driver", "harness-driver", "ref"
+    type = "flow"   # or "env-driver", "harness-driver", "ref"
 
 A `flow` names itself by an `id` and declares every entry point it has under `[entries.<key>]`,
 each a `function` written `<module>:<attr>` with the module a dotted path from the flow's root
 -- `__init__` for the root's own `__init__.py`. Nothing is guessed: a function not declared is
-not an entry point. A `flowverse` names the subdirectory, `flows`, under which its flows are
-searched for.
+not an entry point.
 
 An `env-driver` is what environments of one driver -- the `docker` of `-e docker@name/...` --
 are opened by: it names itself by an `id`, the object implementing the driver under
@@ -23,15 +22,16 @@ A `harness-driver` is what drives one coding agent CLI -- the `claude` of
 is, the names it also answers to (`aliases`), what it serves a flow (`agent-mixins`,
 `reflective`, `environment`), and the PEP 508 `dependencies` installed beside it.
 
-A `ref` stands for one of the other four that is somewhere else. Its `[ref]` table says
-which type that is, `of`, and where it is, `url`::
+A `ref` stands for one of the other three that is somewhere else. Its `[ref]` table says
+which type that is, `of`; a ref to a flow names it by its `id`, with a `description` of it,
+and a ref to a driver says where that is, `url`::
 
     format = "0"
     type = "ref"
 
     [ref]
-    of = "flow"   # or "flowverse", "env-driver", "harness-driver"
-    url = "git+https://github.com/humanfia/flows#ralph_loop"
+    of = "env-driver"   # or "flow", "harness-driver"
+    url = "git+https://github.com/humanfia/drivers#toy"
 
 What a ref stands for is told by `of` alone, without fetching it; once it is fetched, its
 `hmz.toml` has to say that type, and a ref reaching another ref is not followed.
@@ -44,9 +44,9 @@ root or inside its one top-level directory. It is unpacked once per content into
 `archives/<sha256>/`, and read from there: one holding a member that would land outside it,
 a link, or more than a few GiB is refused rather than unpacked.
 
-:func:`scan` searches a directory as a flowverse's `flows` and the local and user directories
-of flows are searched: every directory holding an `hmz.toml`, and every archive holding one at
-its root or in its one directory, is an entry, and nothing under an entry is looked at.
+:func:`scan` searches a directory: every directory holding an `hmz.toml`, and every archive
+holding one at its root or in its one directory, is an entry, and nothing under an entry is
+looked at.
 Nothing here imports a flow, and nothing but :func:`opened` writes anything.
 """
 
@@ -71,7 +71,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
 from urllib.parse import unquote, urlsplit
 
 from hmz.drivers._internal.checked import Checked
-from hmz.drivers._internal.model.verses import git_parts, inside
+from hmz.drivers._internal.model.verses import git_parts
 from hmz.drivers._internal.places import MANIFEST as FILE
 
 if TYPE_CHECKING:
@@ -89,7 +89,6 @@ __all__ = [
     "Entry",
     "EnvDriver",
     "Flow",
-    "Flowverse",
     "Found",
     "HarnessDriver",
     "HarnessDriverTable",
@@ -117,13 +116,13 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 FORMAT: Literal["0"] = "0"
 
 #: What an `hmz.toml` may say it is.
-TYPES = ("flow", "flowverse", "env-driver", "harness-driver", "ref")
+TYPES = ("flow", "env-driver", "harness-driver", "ref")
 
 #: What a ref may stand for, as its `of` says: every type but `ref` itself.
-type Of = Literal["flow", "flowverse", "env-driver", "harness-driver"]
+type Of = Literal["flow", "env-driver", "harness-driver"]
 
 #: The same, as a tuple of the names.
-OF: tuple[Of, ...] = ("flow", "flowverse", "env-driver", "harness-driver")
+OF: tuple[Of, ...] = ("flow", "env-driver", "harness-driver")
 
 #: The agent mixins of `hmz.flows` a harness may serve, by the name `agent-mixins` gives each:
 #: `fork` is `ForkAgentMixin`, `ask-user-hook` is `AskUserHookAgentMixin`, and so on, each the
@@ -143,7 +142,7 @@ AGENT_MIXINS = (
     "ask-user-hook",
 )
 
-#: The archives a flow or a flowverse may come as, by the end of the file's name.
+#: The archives a flow or a driver may come as, by the end of the file's name.
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz")
 
 #: What a flow may be called: what a ref names it by, and the directory it is installed into.
@@ -316,7 +315,7 @@ class Entry:
 
 @dataclass(frozen=True, kw_only=True)
 class _Located(_Manifest):
-    """A flow or a flowverse: something with a name, and maybe a place it is published."""
+    """A flow or a driver: something with a name, and maybe a place it is published."""
 
     name: str
     description: str = ""
@@ -333,7 +332,7 @@ class Flow(_Located):
     """A flow.
 
     Attributes:
-      id: What it is called by: `[a-z][a-z0-9_-]*`, one in a flowverse.
+      id: What it is called by: `[a-z][a-z0-9_-]*`.
       name: What it is shown as.
       description: One line about it.
       url: Where it is published, or None.
@@ -343,26 +342,6 @@ class Flow(_Located):
     type: ClassVar[Literal["flow"]] = "flow"
     id: str
     entries: dict[str, Entry]
-
-
-@dataclass(frozen=True, kw_only=True)
-class Flowverse(_Located):
-    """A flowverse.
-
-    Attributes:
-      name: What it is shown as.
-      description: One line about it.
-      url: Where it is published, or None.
-      flows: The directory under its root its flows are searched in, relative and inside
-        it: `.` for the root itself.
-    """
-
-    type: ClassVar[Literal["flowverse"]] = "flowverse"
-    flows: str
-
-    def under(self, root: Path) -> Path:
-        """The directory its flows are searched in, for a flowverse whose root is `root`."""
-        return root / self.flows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -507,20 +486,24 @@ class HarnessDriver(_Packaged):
 
 @dataclass(frozen=True, kw_only=True)
 class Target:
-    """What a ref's `[ref]` says: what it stands for, and where that is.
+    """What a ref's `[ref]` says: what it stands for, and which or where that is.
 
     Attributes:
       of: The type of what it stands for: one of :data:`OF`.
-      url: Where it is.
+      url: Of a driver, where it is; "" for a flow.
+      id: Of a flow, its id; "" for a driver.
+      description: One line about it, "" for none.
     """
 
     of: Of
-    url: str
+    url: str = ""
+    id: str = ""
+    description: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
 class Ref(_Manifest):
-    """A flow, a flowverse, an env driver or a harness driver that is somewhere else.
+    """A flow, an env driver or a harness driver that is somewhere else.
 
     Attributes:
       ref: Its `[ref]`.
@@ -536,17 +519,26 @@ class Ref(_Manifest):
 
     @property
     def url(self) -> str:
-        """Where what it stands for is, as written."""
+        """Where the driver it stands for is, as written; "" for a flow."""
         return self.ref.url
 
     @property
+    def id(self) -> str:
+        """The id of the flow it stands for; "" for a driver."""
+        return self.ref.id
+
+    @property
     def source(self) -> Source:
-        """Where what it stands for is, read."""
+        """Where the driver it stands for is, read.
+
+        Raises:
+          ValueError: For a ref to a flow, which names it by its id and says no `url`.
+        """
         return source(self.ref.url, local=True)
 
 
 #: Everything an `hmz.toml` may say it is.
-type Said = Flow | Flowverse | EnvDriver | HarnessDriver | Ref
+type Said = Flow | EnvDriver | HarnessDriver | Ref
 
 
 # ------------------------------------------------------------------------ each, checked
@@ -638,12 +630,6 @@ def _flow(said: Checked) -> Flow:
     if len(said.wrong) == before:
         entries = said.passes("entries", entries, _keyed)
     return Flow(name=name, description=description, url=url, id=id_, entries=entries)
-
-
-def _flowverse(said: Checked) -> Flowverse:
-    name, description, url = _located(said)
-    flows = said.required("flows", lambda value: inside(value.strip(), value))
-    return Flowverse(name=name, description=description, url=url, flows=flows)
 
 
 def _located(said: Checked) -> tuple[str, str, str | None]:
@@ -789,9 +775,21 @@ def _harness_driver(said: Checked) -> HarnessDriver:
     return one
 
 
+def _named(value: str) -> str:
+    if not value.strip():
+        raise ValueError("String should have at least 1 character")
+    return value.strip()
+
+
 def _target(said: Checked) -> Target:
+    before = len(said.wrong)
     said.needs("of")
-    return Target(of=said.one_of("of", OF, OF[0]), url=said.required("url", _reached))
+    of = said.one_of("of", OF, OF[0])
+    # What else it holds hangs on what it stands for: an `of` that is not read says no more.
+    known = len(said.wrong) == before
+    id_ = said.required("id", _named) if known and of == "flow" else ""
+    url = said.required("url", _reached) if known and of != "flow" else ""
+    return Target(of=of, url=url, id=id_, description=said.text("description"))
 
 
 def _ref(said: Checked) -> Ref:
@@ -801,7 +799,6 @@ def _ref(said: Checked) -> Ref:
 #: What an `hmz.toml` of each type is read by.
 _SAID: dict[str, Callable[[Checked], Said]] = {
     "flow": _flow,
-    "flowverse": _flowverse,
     "env-driver": _env_driver,
     "harness-driver": _harness_driver,
     "ref": _ref,

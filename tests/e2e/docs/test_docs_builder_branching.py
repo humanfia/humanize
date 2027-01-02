@@ -130,8 +130,8 @@ _SAYS = {
 
 
 def _own(world: World) -> None:
-    """Puts the page's flow among the project's own, as `@local/two_ways`."""
-    flow = world.workspace / ".hmz" / "flows" / "two_ways"
+    """Puts the page's flow among the project's own, as `./flows/two_ways`."""
+    flow = world.workspace / "flows" / "two_ways"
     flow.mkdir(parents=True)
     write_flow(flow, _TWO_WAYS)
 
@@ -144,7 +144,7 @@ def test_one_reading_is_carried_two_ways_on_the_command_line(world: World) -> No
             "hmz",
             "run",
             "-f",
-            "@local/two_ways",
+            "./flows/two_ways",
             "-a",
             f"coder={AGENT}",
             "-p",
@@ -158,7 +158,7 @@ def test_one_reading_is_carried_two_ways_on_the_command_line(world: World) -> No
 def test_the_forks_are_sessions_of_their_own_in_the_app(world: World) -> None:
     _own(world)
     world.says(_SAYS)
-    name = world.epic("@local/two_ways", _TASK)
+    name = world.epic("./flows/two_ways", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         sessions = page.locator("[data-hmz=graph-session]")

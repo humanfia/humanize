@@ -7,7 +7,6 @@ import contextlib
 import contextvars
 import json
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.flows.wire import INTERNAL, METHOD_NOT_FOUND, Fault
@@ -17,7 +16,7 @@ from .calling import top_called
 from .client import LostError
 from .faults import fault_of, words
 from .firing import checked, fired, ran, used
-from .modules import module_of
+from .modules import top
 from .nodes import CALLING, Run
 from .sampling import Sampler
 from .specs import spec_of
@@ -253,9 +252,11 @@ class Worker:
 
 
 def _flow(said: Mapping[str, Any]) -> FlowImpl:
-    """The flow a call names, by its directory and the key of its entry point."""
+    """The flow a call names: by its directory and entry, and its place and checkout for an id."""
     at, entry = said["at"], said["entry"]
-    return module_of(Path(at)).pick(entry, f"{at}:{entry}", assumed=True)
+    place, root = said.get("place"), said.get("root")
+    package = top(at, place, root)
+    return package.pick(entry, f"{package.place}:{entry}", assumed=True)
 
 
 def _json(value: object) -> Any:

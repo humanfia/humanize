@@ -3,7 +3,7 @@
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 
-use super::flowverses::{catalog, is_going, skipped, unmade};
+use super::catalog::{catalog, is_going, skipped, unmade};
 use super::{Ask, DaemonApp};
 use crate::catalog::names::plain;
 use crate::catalog::scan::Skipped;
@@ -154,16 +154,12 @@ pub async fn installed(ask: &Ask, kind: Kind) -> RpcResult {
     let wanted = Wanted {
         kind,
         source: ask.text("source").to_owned(),
-        version: ask.text("version").to_owned(),
         catalog: catalog(ask)?,
     };
     let done = installing::install(&ask.app, wanted, &ask.cancelled).await;
     let one = done.map_err(|why| unmade(ask, why))?;
     let mut said = listed(ask, kind).await?;
-    let called = match one.verse.as_str() {
-        "" => one.id().to_owned(),
-        verse => format!("@{verse}/{}", one.id()),
-    };
+    let called = one.id();
     let version = one.installed.as_ref().map_or("", |kept| &kept.version);
     said.insert(
         "said".into(),
@@ -225,7 +221,6 @@ fn declared(places: &Places, one: &Driver, python: Option<&Python>) -> Value {
         "name": manifest.name,
         "description": manifest.description,
         "origin": one.plugin.origin,
-        "verse": one.verse,
         "at": one.at.to_string_lossy(),
         "object": manifest.object(),
     });

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from sides import REPO
 
 from . import case
-from .broken import Held, settles
+from .broken import Held
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -218,11 +218,9 @@ def answered(said: dict[str, Any]) -> object:
 
 def asks(on: Side, asked: str) -> None:
     """Makes every call there is of the methods of a case."""
-    # What a call changed is told by what is in the home before and after it: the clone of
-    # Humanize's own flowverse, which no call asks for, is over by then.
+    # What a call changed is told by what is in the home before and after it.
     Held(on, ("git",))
     client = on.start()
-    settles(on)
     sub = client.call("epic.attach", workspace=str(on.project), slot="")["sub"]
     client.call("workspaces.forget", workspace=str(on.root / "gone"), idem=ANOTHERS)
     everything: dict[str, dict[str, object]] = {}

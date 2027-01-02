@@ -36,7 +36,7 @@ _PAGE = "tutorials-first-task-terminal"
 
 
 #: The flow the page installs and runs, the question it asks first, and the task it sets.
-_FLOW = "ralph_loop"
+_FLOW = "github.com/humanfia/basic-flows/ralph_loop"
 _QUESTION = "Where is checkout handled?"
 _TASK = "Add a discount code to checkout"
 
@@ -66,9 +66,9 @@ def test_the_version_is_printed(world: World) -> None:
 async def test_a_first_task_from_a_chat_to_its_result(
     world: World, tmp_path: Path
 ) -> None:
-    official(world, tmp_path, installed=())
+    official(world, tmp_path)
     # A project with no flow of its own: nothing is there to run until one is installed.
-    shutil.rmtree(world.workspace / ".hmz" / "flows")
+    shutil.rmtree(world.workspace / "flows")
     world.says(
         {
             "Where is checkout": {
@@ -123,35 +123,6 @@ async def test_a_first_task_from_a_chat_to_its_result(
         reel.tui(app, hold=3.5, poster=True)
         reel.save()
 
-        # -- a flow, installed out of the official flowverse ------------------------
-        reel = shots.Reel(f"{_PAGE}-install")
-        await _types(pilot, reel, "/flow", per=2)
-        await pilot.press("enter")
-        await on(pilot, Flows)
-        await shows(pilot, "No flows installed yet.")
-        reel.tui(app, hold=1.6, keys="enter", caption="nothing installed yet")
-        await pilot.press("enter")
-        await shows(pilot, "humanfia/flowverse")
-        reel.tui(app, hold=1.4, keys="enter", caption="on Browse Flowverses")
-        await pilot.press("enter")
-        await shows(pilot, "stateful_ralph")
-        reel.tui(app, hold=1.2, keys="enter", caption="on official")
-        await onto(pilot, _FLOW)
-        await pilot.pause()
-        reel.tui(app, hold=1.2, keys="down down down", caption="to ralph_loop")
-        await pilot.press("enter")
-        await shows(pilot, "Versions of ralph_loop")
-        reel.tui(app, hold=1.2, keys="enter", caption="on ralph_loop")
-        await pilot.press("enter")
-        await shows(pilot, "ralph_loop v1.0.0 is installed")
-        await _settled(pilot)
-        reel.tui(app, hold=3.5, keys="enter", caption="on v1.0.0", poster=True)
-        reel.save()
-        for _ in range(4):
-            await pilot.press("escape")
-            await pilot.pause(0.3)
-        await until(pilot, lambda: len(app.screen_stack) == 1, "the menu to close")
-
         # -- its budget, and saving it ----------------------------------------------
         reel = shots.Reel(f"{_PAGE}-budget")
         await pilot.press(*f"/flow {_FLOW}", "enter")
@@ -182,7 +153,10 @@ async def test_a_first_task_from_a_chat_to_its_result(
         await on(pilot, Confirms)
         reel.tui(app, hold=1.6, keys="esc", caption="it asks before leaving")
         await pilot.press("enter")
-        await shows(pilot, "Flow set up; `/flow ralph_loop <task>` starts it.")
+        await shows(
+            pilot,
+            "Flow set up; `/flow github.com/humanfia/basic-flows/ralph_loop <task>` starts it.",
+        )
         await _settled(pilot)
         reel.tui(app, hold=3.5, keys="enter", caption="saved", poster=True)
         reel.save()

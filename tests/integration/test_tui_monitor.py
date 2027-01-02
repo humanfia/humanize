@@ -315,7 +315,7 @@ class _Holding(App[None]):
         self.state = "stopping"
 
     def epic(self) -> dict[str, object]:
-        return {"run": 1, "flow": "@local/writes", "state": self.state}
+        return {"run": 1, "flow": "./flows/writes", "state": self.state}
 
     def stops(self, force: bool) -> None:
         self.forced.append(force)

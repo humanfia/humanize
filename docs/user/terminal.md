@@ -42,7 +42,7 @@ Humanize checks each line you send in this order and applies the first rule that
 1. In btw mode, a line without a leading `/` asks a side question. See [Ask a side question](side-questions.md).
 2. A `/` line that names a Humanize command runs that command.
 3. In a chat, a line starting with `$`, `/`, `!` or `@` goes to the chat's harness. See [Commands, skills and files in a chat](chat-input.md).
-4. `$<flow> <task>` starts that flow on the task, such as `$ralph_loop fix the build`. If the flow is not set up here yet, `/flow` opens on it first, holding the task. See [Start an epic](epics.md). If a question is waiting, the line answers it instead.
+4. `$<flow> <task>` starts that flow on the task, such as `$github.com/humanfia/basic-flows/ralph_loop fix the build`. If the flow is not set up here yet, `/flow` opens on it first, holding the task. See [Start an epic](epics.md). If a question is waiting, the line answers it instead.
 5. Any other `/` line fails with ``hmz: No such command: `/<name>`.``
 6. Anything else goes to the agent: it starts or continues the chat, steers the running flow, or answers a waiting question. See [Chat with an agent](chat.md), [Talk to a running flow](steering.md) and [Answer a flow's questions](questions.md).
 
@@ -68,7 +68,7 @@ The list also completes arguments: flows after `/flow` and `$`, the eleven pages
 
 | Command | What it does | More |
 | --- | --- | --- |
-| `/flow [flow] [task]` | Set up a flow, or start one on a task. | [Find and install flows](flows.md), [Start an epic](epics.md) |
+| `/flow [flow] [task]` | Set up a flow, or start one on a task. | [Find and name flows](flows.md), [Start an epic](epics.md) |
 | `/epics [@daemon]` | View and manage the epics here, or those of another daemon. | [History and search](history.md) |
 | `/resume` | Resume the last epic here; in a chat, pick an earlier chat. | [Resume a run](resuming.md), [Organise chats](manage-chats.md) |
 | `/unsay [n]` | Withdraw a queued line back into the editor. | [Talk to a running flow](steering.md) |
@@ -167,7 +167,7 @@ To search instead, press <kbd>ctrl+k</kbd> and type. <kbd>tab</kbd> switches bet
 
 ## Flows page
 
-Press <kbd>ctrl+l</kbd> to open the Flows page over the whole screen. **Installed** lists the flows you can run, with any that has a newer release first and marked `↑`. **Flowverses** lists the indexes more flows are installed from, with when each was fetched. <kbd>tab</kbd> turns from one to the other, the bottom line lists the keys of the list you are in, and <kbd>esc</kbd> goes back one list and then closes the page. See [Find and install flows](flows.md#the-flows-page).
+Press <kbd>ctrl+l</kbd> to open the Flows page over the whole screen: the flows of the catalogue, and a path or an id you type. A flow is shown from its `hmz.toml` until you press to load it. The bottom line lists the keys, and <kbd>esc</kbd> closes the page. See [Find and name flows](flows.md#the-flows-page).
 
 The Download, Import and Export pages move epics between machines. A transfer goes on when you close its page with <kbd>esc</kbd>; open any of the three again to see where it stands. See [Export and import a run](export.md) and [Back up to git](backups.md).
 
@@ -200,9 +200,8 @@ See [Watch a run](watch-a-run.md) and [Trace a run with Exomyth](tracing.md).
 
 ## Good to know
 
-- The interface draws without waiting for the network. In the background, it refreshes model lists, flowverse indexes and prices, and checks for new releases.
+- The interface draws without waiting for the network. In the background, it refreshes model lists and prices, and checks for new releases.
 - When a new release is out, the transcript prints ``hmz <version> is out; run `hmz update` to update.`` once. See [Install and update](install.md).
-- When installed flows have updates, the transcript prints ``Flow updates available: …; install them from `/flow`.``
 - On first start, Humanize asks `Send error reports to Humanize?`. See [Report a problem](reporting.md).
 - When a background run finishes or asks a question, a card appears in the corner. See [Notifications](notifications.md).
 - Type `/` for all commands.

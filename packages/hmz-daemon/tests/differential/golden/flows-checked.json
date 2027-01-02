@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -27,7 +27,7 @@
    },
    "method": "flows.check",
    "params": {
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "task": "t",
     "workspace": "<root>/project"
    },
@@ -36,11 +36,11 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one needs an agent for 'worker'; specify each with -a ROLE=CLI/MODEL:EFFORT"
+    "message": "./flows/one needs an agent for 'worker'; specify each with -a ROLE=CLI/MODEL:EFFORT"
    },
    "method": "flows.check",
    "params": {
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -48,14 +48,14 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one requires a budget: specify with -p budget.cost=...,budget.duration=...,budget.output_tokens=..."
+    "message": "./flows/one requires a budget: specify with -p budget.cost=...,budget.duration=...,budget.output_tokens=..."
    },
    "method": "flows.check",
    "params": {
     "agents": {
      "worker": "dsh/deepseek-v4-pro:max"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -69,7 +69,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -101,6 +101,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -122,7 +129,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -141,7 +148,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -155,7 +162,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -167,7 +174,7 @@
     "names": {
      "worker": "<agent 1>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -180,7 +187,7 @@
   {
    "error": {
     "code": 400,
-    "message": "one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1"
+    "message": "<root>/project/flows/one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1"
    },
    "method": "flows.check",
    "params": {
@@ -190,7 +197,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "params": {
      "rounds": 0
     },
@@ -214,7 +221,7 @@
     "envs": {
      "repo": "local"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "params": {
      "rounds": 2
     },
@@ -225,7 +232,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one does not support resuming, so there is no run to resume"
+    "message": "./flows/one does not support resuming, so there is no run to resume"
    },
    "method": "flows.check",
    "params": {
@@ -235,7 +242,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "resume": true,
     "workspace": "<root>/project"
    },
@@ -250,7 +257,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "result": {
@@ -282,6 +289,13 @@
       }
      ],
      "description": "all of one",
+     "entries": [
+      {
+       "description": "",
+       "key": "main",
+       "name": ""
+      }
+     ],
      "envs": [
       {
        "auto": true,
@@ -303,7 +317,7 @@
        "required": true
       }
      ],
-     "name": "@local/one",
+     "name": "one",
      "params": {
       "additionalProperties": false,
       "description": "What it takes.",
@@ -322,7 +336,7 @@
       "title": "Params",
       "type": "object"
      },
-     "ref": "one:main",
+     "ref": "<root>/project/flows/one:main",
      "remembered": {
       "agents": {},
       "backup": null,
@@ -336,7 +350,7 @@
      "resumed": "",
      "resumes": false
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "holders": {
      "worker": [
       {
@@ -348,7 +362,7 @@
     "names": {
      "worker": "<agent 2>"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "strict_cost_caps": {
      "accounted": false,
      "by": "default",
@@ -361,7 +375,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one has no agent role 'nobody'; available roles are 'worker'"
+    "message": "./flows/one has no agent role 'nobody'; available roles are 'worker'"
    },
    "method": "flows.check",
    "params": {
@@ -371,7 +385,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -379,7 +393,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one: 'worker' names no dsh account called 'work'; make it on the accounts page of /settings"
+    "message": "./flows/one: 'worker' names no dsh account called 'work'; make it on the accounts page of /settings"
    },
    "method": "flows.check",
    "params": {
@@ -389,7 +403,7 @@
     "budget": {
      "duration": "<int>"
     },
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"

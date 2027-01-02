@@ -20,9 +20,8 @@ __all__ = ["HELD", "asks", "calls", "daemon", "found", "joined", "linked", "tell
 #: The exceptions this process raised that the daemon may name again.
 HELD = Held()
 
-#: Where the daemon found each flow it was asked for, and its entry, by the ref and the directory
-#: of the flow asking: a ref is answered alike for a whole epic.
-found: dict[tuple[str, str | None], tuple[str, str]] = {}
+#: The package of each id `flow.fetch` answered, by the id: one fetch of each in a worker.
+found: dict[str, Any] = {}
 
 _daemon: Daemon | None = None
 

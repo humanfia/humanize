@@ -173,18 +173,3 @@ export function effortName(id) {
   const rung = id.startsWith(SWARM) ? id.slice(SWARM.length) : ''
   return Object.hasOwn(EFFORTS, rung) ? t('{effort} swarm', { effort: EFFORTS[rung] }) : id
 }
-
-/** A flowverse as the page names it: Humanize's own with a capital, another as it was called. */
-export const verseName = (name) => (name === 'official' ? t('Official') : name)
-
-/**
- * A flow's name without the entry point it names, as a flowverse installs and updates it:
- * `@theirs/demo:x` is `@theirs/demo`, and one with no `:<key>` is itself.
- */
-export const flowOf = (name) => String(name || '').replace(/:[^/:]*$/, '')
-
-/** The entry point a flow's name names, '' for one that names none: `@theirs/demo:x` is `x`. */
-export const entryOf = (name) => /:([^/:]*)$/.exec(String(name || ''))?.[1] ?? ''
-
-/** A version as the page says it: a prerelease marked so. */
-export const versionName = (one) => (one.prerelease ? t('{version} (pre)', { version: one.version }) : one.version)

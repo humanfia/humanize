@@ -36,7 +36,7 @@ pub mod method {
     pub const BLOB_WRITE: &str = "blob.write";
     pub const BLOB_READ: &str = "blob.read";
     pub const BLOB_CLOSE: &str = "blob.close";
-    pub const FLOW_RESOLVE: &str = "flow.resolve";
+    pub const FLOW_FETCH: &str = "flow.fetch";
     pub const DRIVER_GET: &str = "driver.get";
     pub const CALL_BEGIN: &str = "call.begin";
     pub const CALL_END: &str = "call.end";
@@ -133,7 +133,7 @@ read_unless!(is_array: Verdict CallbackHelloParams RpcCancelParams);
 read_unless!(is_array: WorkerTakeParams WorkerTakeResult HandedOut Done);
 read_unless!(is_array: DoneError BlobCreateParams BlobCreateResult);
 read_unless!(is_array: BlobWriteParams BlobReadParams BlobReadResult);
-read_unless!(is_array: BlobCloseParams FlowResolveParams FlowResolveResult);
+read_unless!(is_array: BlobCloseParams FlowFetchParams FlowFetchResult);
 read_unless!(is_array: DriverGetParams DriverGetResult CallBeginParams);
 read_unless!(is_array: CallBeginResult CallEndParams CallStatusParams);
 read_unless!(is_array: CallStatusResult CallCheckParams CallProgressParams);
@@ -234,7 +234,6 @@ kinds! {
     Conflict = code::CONFLICT,
     FlowException = code::CONFLICT,
     FlowRuntimeError = code::CONFLICT,
-    FlowLoadConflict = code::CONFLICT,
     RequirementError = code::CONFLICT,
     MissingRole = code::CONFLICT,
     CapabilityMissing = code::CONFLICT,
@@ -753,7 +752,7 @@ pub struct PoolRole {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct FlowSpec {
-    /// `<id>:<KEY>`, or its name for a flow no `hmz.toml` describes.
+    /// Its place, `:` and its entry.
     pub r#ref: String,
     pub name: String,
     pub description: String,
@@ -768,6 +767,10 @@ pub struct FlowSpec {
     #[serde(default, deserialize_with = "present")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flow_env: Option<EnvRole>,
+    /// The digest of the files of a package named by a path, as this load found them.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<String>,
 }
 
 /// An agent handed to one call.
@@ -1243,19 +1246,20 @@ pub struct BlobCloseParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
-pub struct FlowResolveParams {
-    pub r#ref: String,
-    /// The directory of the calling flow, None for none.
-    #[serde(deserialize_with = "nullable")]
-    pub from: Option<String>,
+pub struct FlowFetchParams {
+    /// An id, with its version where it has one and without an entry.
+    pub id: String,
 }
 
-/// Where a flow is on the worker's machine.
+/// Where the files of a flow named by an id are on the worker's machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
-pub struct FlowResolveResult {
+pub struct FlowFetchResult {
+    /// The directory of its package.
     pub at: String,
-    pub entry: String,
+    /// That of its checkout, or of the copy its setup ran in.
+    pub root: String,
+    pub commit: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1819,6 +1823,14 @@ pub struct FlowDescribeParams {
     /// The directory of the flow's `hmz.toml` on the worker's machine.
     pub at: String,
     pub entry: String,
+    /// The id without its version and entry, for a flow named by an id.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// The directory of its checkout, for a flow named by an id.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1826,6 +1838,14 @@ pub struct FlowDescribeParams {
 pub struct FlowParamsParams {
     pub at: String,
     pub entry: String,
+    /// The id without its version and entry, for a flow named by an id.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// The directory of its checkout, for a flow named by an id.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
     pub params: Map<String, Value>,
 }
 
@@ -1841,6 +1861,14 @@ pub struct FlowParamsResult {
 pub struct FlowRunParams {
     pub at: String,
     pub entry: String,
+    /// The id without its version and entry, for a flow named by an id.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// The directory of its checkout, for a flow named by an id.
+    #[serde(default, deserialize_with = "present")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
     /// The parent the top call names.
     pub call: Id,
     pub attempt: String,

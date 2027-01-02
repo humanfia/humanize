@@ -238,6 +238,45 @@ pub fn events(at: &Path) -> Vec<Event> {
     std::fs::read(at).map_or_else(|_| Vec::new(), |data| framed(&data).0)
 }
 
+/// What the last call of a flow, by its ref, found its files to be in an epic's directory: the
+/// `files` of the latest `began` of it there. None where none says.
+pub fn files_of(epic: &Path, reference: &str) -> Option<String> {
+    let all = std::fs::read_dir(epic).ok()?.flatten();
+    let mut last: Option<(String, String)> = None;
+    for one in all {
+        let name = one.file_name().to_string_lossy().into_owned();
+        if !(name.starts_with("epic") && name.ends_with(".jsonl")) {
+            continue;
+        }
+        let events = events(&one.path());
+        let Some(began) = events
+            .first()
+            .filter(|one| one.get("event") == Some(&json!("began")))
+        else {
+            continue;
+        };
+        // The epic's own names it as it was given, and says its ref beside; a call's, by its ref.
+        let named = if name == super::JOURNAL {
+            "ref"
+        } else {
+            "flow"
+        };
+        let (Some(files), Some(at)) = (began.get("files"), began.get("at")) else {
+            continue;
+        };
+        if began.get(named).and_then(Value::as_str) != Some(reference) {
+            continue;
+        }
+        let (Some(files), Some(at)) = (files.as_str(), at.as_str()) else {
+            continue;
+        };
+        if last.as_ref().is_none_or(|(when, _)| at >= when.as_str()) {
+            last = Some((at.to_owned(), files.to_owned()));
+        }
+    }
+    last.map(|(_, files)| files)
+}
+
 /// An error whose words are those a client is told.
 fn told(why: &io::Error) -> io::Error {
     io::Error::new(why.kind(), strerror(why))

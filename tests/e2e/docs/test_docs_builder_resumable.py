@@ -88,12 +88,12 @@ _CARRY_ON = """
 from hmz.sdk import Hmz
 
 hmz = Hmz()
-epic = hmz.epics.resumed("@local/in_rounds")
+epic = hmz.epics.resumed("./flows/in_rounds")
 print("picks up:", epic)
 print("rounds done:", hmz.epics.state(epic)["done"])
 
 run = hmz.run(
-    "@local/in_rounds",
+    "./flows/in_rounds",
     "Add a discount code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -105,7 +105,7 @@ print("returned:", run.run())
 
 def _staged(world: World) -> None:
     """The flow where the page says to put it, and what its agent says round by round."""
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     shutil.rmtree(flows)
     (flows / "in_rounds").mkdir(parents=True)
     write_flow(flows / "in_rounds", _IN_ROUNDS.lstrip())
@@ -117,7 +117,7 @@ def _exec(budget: str, *more: str) -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/in_rounds",
+        "./flows/in_rounds",
         *more,
         "-a",
         f"coder={AGENT}",
@@ -158,6 +158,6 @@ def test_a_stopped_run_is_picked_up_at_its_round(world: World) -> None:
 
 def test_a_program_reads_the_state_and_picks_the_epic_up(world: World) -> None:
     _staged(world)
-    world.epic("@local/in_rounds", _TASK, budget={"output_tokens": 160})
+    world.epic("./flows/in_rounds", _TASK, budget={"output_tokens": 160})
     (world.workspace / "carry_on.py").write_text(_CARRY_ON.lstrip())
     shots.cli(["python", "carry_on.py"], f"{_PAGE}-python")

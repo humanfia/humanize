@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -195,7 +195,7 @@
   {
    "method": "settings.set",
    "params": {
-    "flow": "git+https://h/x#y",
+    "flow": "h.example/x//y",
     "remembered": {
      "agents": {
       "b": "codex/a/b:c:low",
@@ -245,9 +245,9 @@
     "chat": "",
     "details": false,
     "every_epic": false,
-    "flow": "git+https://h/x#y",
+    "flow": "h.example/x//y",
     "flows": [
-     "git+https://h/x#y"
+     "h.example/x//y"
     ],
     "harness_sessions": false,
     "ice_servers": [],
@@ -289,7 +289,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n"
   },
   {
    "method": "workspaces.add",
@@ -316,7 +316,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n"
   },
   {
    "method": "workspaces.forget",
@@ -342,7 +342,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n"
   },
   {
    "method": "settings.forget",
@@ -415,7 +415,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n"
   },
   {
    "method": "settings.set",
@@ -492,7 +492,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"native\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   },
   {
    "method": "settings.set",
@@ -538,9 +538,9 @@
     "chat": "",
     "details": false,
     "every_epic": false,
-    "flow": "git+https://h/x#y",
+    "flow": "h.example/x//y",
     "flows": [
-     "git+https://h/x#y"
+     "h.example/x//y"
     ],
     "harness_sessions": true,
     "ice_servers": [],
@@ -568,7 +568,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
   },
   {
    "method": "settings.set",
@@ -644,7 +644,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
   },
   {
    "method": "workspaces.forget",
@@ -670,7 +670,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
   },
   {
    "method": "settings.forget",
@@ -743,7 +743,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = true\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
   },
   {
    "method": "settings.set",
@@ -818,7 +818,7 @@
   },
   {
    "case": "settings.toml",
-   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = false\ndetails = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = false\ndetails = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
   }
  ],
  "files": {
@@ -828,7 +828,7 @@
   },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = false\ndetails = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"git+https://h/x#y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
+   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nai_chan = \"claude/opus:max\"\nevery_epic = false\nice_servers = []\nharness_sessions = false\ndetails = false\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[backup]\ndefaults = []\n[[backup.targets]]\nname = \"two\"\nurl = \"a \\\"b\\\"\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"one\"\nurl = \"back\\\\slash\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[[backup.targets]]\nname = \"box\"\nurl = \"é\"\nbranch = \"main\"\npolicies = [\"end\"]\nevery = 30\n\n[workspaces.\"<root>/project/d e\"]\nflow = \"h.example/x//y\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\"]\nprofile_flow = true\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".agents]\nb = \"codex/a/b:c:low\"\nc = \"council\"\n\n[workspaces.\"<root>/project/d e\".flows.\"h.example/x//y\".envs]\nbox = \"local/y\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
   }
  },
  "told": []

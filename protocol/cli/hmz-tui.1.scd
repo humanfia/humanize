@@ -15,6 +15,13 @@ process, attached to the workspace *-w*/*--workspace* (the current directory by
 default) on the controller *-t*/*--target* (*local* by default, starting the
 local controller where none runs). It starts no epic on its own.
 
+A flow picked or typed in it, by a path or an id, is shown from what its
+*hmz.toml* says: no code of it is fetched or run until the person presses to
+load it or to start an epic of it. Beside that key the interface says the path,
+or the host, repository, directory and version, the machine, and that the
+flow's code runs there as the user, outside the sandbox. What an answer says
+was fetched is shown, that of the check before the start.
+
 # OPTIONS
 
 *-t*, *--target* _NAME_

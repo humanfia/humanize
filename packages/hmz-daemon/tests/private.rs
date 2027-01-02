@@ -128,18 +128,14 @@ fn masked(env: &IsolatedEnv, umask: u32) -> DaemonGuard {
     env.spawns(command)
 }
 
-/// An archive of an empty flowverse called `theirs`.
+/// An env driver called `theirs`, in a directory, which is never started.
 fn theirs(env: &IsolatedEnv) -> PathBuf {
-    let packed = env.tmp.path().join("theirs.tar");
-    let mut tar = tar::Builder::new(std::fs::File::create(&packed).unwrap());
-    let text = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
-    let mut head = tar::Header::new_gnu();
-    head.set_size(text.len() as u64);
-    head.set_mode(0o644);
-    head.set_cksum();
-    let put = tar.append_data(&mut head, "hmz.toml", text.as_bytes());
-    put.and_then(|()| tar.finish()).unwrap();
-    packed
+    let at = env.tmp.path().join("theirs");
+    std::fs::create_dir_all(&at).unwrap();
+    let text = "format = \"1\"\ntype = \"env-driver\"\nid = \"theirs\"\nname = \"Theirs\"\n\
+                [exec]\ncommand = [\"x\"]\n";
+    std::fs::write(at.join("hmz.toml"), text).unwrap();
+    at
 }
 
 /// Has a daemon write in each directory of its home, and answers the folderless workspace it made.
@@ -149,7 +145,7 @@ fn writes(env: &IsolatedEnv, client: &mut RpcClient) -> PathBuf {
     let key = json!({"cli": "one", "name": "key", "way": "key", "answers": {"ONE_KEY": "sk-1"}});
     client.does("accounts.create", key);
     client.does("files.create", json!({"name": "sent", "size": 1}));
-    client.does("flowverses.add", json!({"url": theirs(env)}));
+    client.does("envdrivers.install", json!({"source": theirs(env)}));
     let attached = client.does("epic.attach", json!({"slot": "chat:", "scratch": true}));
     PathBuf::from(attached["workspace"].as_str().unwrap())
 }
@@ -192,7 +188,7 @@ fn a_data_directory_made_new_is_private() {
     assert!(!data.exists());
     let _daemon = masked(&env, 0o022);
     let mut client = client(&env);
-    client.does("flowverses.add", json!({"url": theirs(&env)}));
+    client.does("envdrivers.install", json!({"source": theirs(&env)}));
     assert_eq!(mode(&data), 0o700);
 
     std::fs::remove_dir_all(&data).unwrap();
@@ -219,7 +215,7 @@ fn what_is_private_is_so_by_its_own_mode() {
         ("data/hmz/secrets.json", 0o600),
         ("data/hmz/providers/one/key", 0o700),
         ("data/hmz/providers/one/key/provider.json", 0o600),
-        ("data/hmz/flows/theirs", 0o700),
+        ("data/hmz/envdrivers/theirs", 0o700),
         ("state/hmz/nofolder", 0o700),
         ("cache/hmz/files", 0o700),
         (&sent, 0o700),

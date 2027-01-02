@@ -366,7 +366,10 @@ def heard(tmp_path: Path) -> list[dict[str, Any]]:
 
 
 def write_flow(under: Path, name: str, source: str) -> str:
-    """Writes one flow out as a directory and answers with the path a line names it by."""
+    """Writes one flow out as a directory and answers with the path a line names it by.
+
+    Its entry point is `main` where it has one alone (:func:`declare`).
+    """
     at = under / name
     at.mkdir(parents=True)
     (at / "__init__.py").write_text(source)
@@ -374,12 +377,13 @@ def write_flow(under: Path, name: str, source: str) -> str:
     return str(at)
 
 
-def declare(at: Path, source: str, id_: str = "") -> None:
+def declare(at: Path, source: str, name: str = "") -> None:
     """Writes the `hmz.toml` of a flow whose `__init__.py` is `source`.
 
     One entry point per function `source` decorates with `@flow`, keyed by the name `@flow`
-    gives it and described by the first line of its docstring; the flow's id is its
-    directory's name unless one is given.
+    gives it and described by the first line of its docstring; where there is one alone, it
+    is keyed `main`, which a path names without a key. The flow is shown as its directory's
+    name unless one is given.
     """
     import ast
 
@@ -400,10 +404,9 @@ def declare(at: Path, source: str, id_: str = "") -> None:
             keys.append((str(named[0]) if named else node.name, node.name))
             doc = (ast.get_docstring(node) or "").strip().splitlines()
             lines.append(doc[0].strip() if doc else "")
-    said = (
-        f'format = "0"\ntype = "flow"\nid = "{id_ or at.name}"\n'
-        f'name = "{id_ or at.name}"\n'
-    )
+    if len(keys) == 1:
+        keys = [("main", keys[0][1])]
+    said = f'format = "0"\ntype = "flow"\nname = "{name or at.name}"\n'
     said += "".join(
         f'\n[entries."{key}"]\nfunction = "__init__:{attr}"\n'
         + (f"description = {json.dumps(line)}\n" if line else "")

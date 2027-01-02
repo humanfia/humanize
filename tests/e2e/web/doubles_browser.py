@@ -97,7 +97,8 @@ def opened(
         chosen: American English, whatever the machine the test runs on speaks.
       user_agent: What the browser says it is, where not its own: as the macOS app's window.
       init: A script run in the page before any of its own.
-      routed: Told the page before it is opened, to answer some of its requests itself.
+      routed: Told the page before it is opened, to answer some of its requests itself; where
+        none is, a `Wire` carries its `/rpc`, which answers `catalog.list` itself.
       refuses: What the browser says of something it is given to refuse, which is no failure.
 
     Yields:
@@ -129,8 +130,9 @@ def opened(
             if init:
                 context.add_init_script(init)
             page = context.new_page()
-            if routed:
-                routed(page)
+            # Nothing is fetched here: the public catalogue is answered on the wire, never by
+            # Local, which would fetch its repository.
+            (routed or Wire().routes)(page)
             failed: list[str] = []
             # Bar the browser's word that a resize took more than one frame to settle: a
             # notice, not a failure, which WebKit raises as an error on a busy machine.
@@ -213,6 +215,18 @@ def go(page: Page, address: str) -> None:
         address,
     )
     _drawn(page)
+
+
+def loaded(page: Page) -> None:
+    """Presses Load on a new epic's flow, and waits until what it is set up with is drawn.
+
+    A flow picked is read from its `hmz.toml` alone; nothing of it is fetched or run, and no
+    set-up is drawn, until it is loaded.
+    """
+    from playwright.sync_api import expect
+
+    page.locator("[data-hmz=new-epic] [data-hmz=flow-load]").click()
+    expect(page.locator("[data-hmz=new-load]")).to_be_hidden()
 
 
 def _drawn(page: Page) -> None:
@@ -366,6 +380,8 @@ class Wire:
     with what it gives -- `{"result": ...}` or `{"error": {"code": ..., "message": ...}}` --
     for the params it was called with, or None to be answered later by `answer`; and a
     notice is told the page as Local's, on the notices subscription the page opened.
+    `catalog.list`, where `faked` names it not, is answered as a catalogue that lists nothing:
+    nothing is fetched here.
 
     Attributes:
       faked: What answers each method faked, by name.
@@ -398,6 +414,10 @@ class Wire:
     _later: list[tuple[str, Any]] = dataclasses.field(
         default_factory=list[tuple[str, Any]]
     )
+
+    def __post_init__(self) -> None:
+        for method, answers in catalogue().items():
+            self.faked.setdefault(method, answers)
 
     def routes(self, page: Page) -> None:
         """Carries the page's `/rpc` from here on."""
@@ -493,6 +513,20 @@ class Wire:
 
         ws.on_message(from_page)
         server.on_message(from_server)
+
+
+#: The public catalogue's id: what `catalog.list` reads where it is given none.
+CATALOG = "github.com/humanfia/flowverse"
+
+
+def catalogue(*flows: dict[str, Any]) -> dict[str, _Answers]:
+    """`catalog.list` answered on the wire with `flows`, for a `Wire`'s `faked`.
+
+    Nothing is fetched here: the page is never let ask Local for the public catalogue, whose
+    repository Local would fetch.
+    """
+    listed = {"catalog": CATALOG, "flows": list(flows), "skipped": []}
+    return {"catalog.list": lambda _: {"result": listed}}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -640,11 +674,18 @@ def chatted(page: Session, workspace: Path, task: str, *, stopped: bool = True) 
     return chat
 
 
-def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+def backed_up_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, goal: Path
+) -> str:
     """An epic run here and backed up to `t`, then this machine made one that has not got it.
 
     Another machine is a home of its own, sharing the workspace and the repository: what it
     has is a target `t` in its settings and nothing else.
+
+    Args:
+      tmp_path: Where both homes are.
+      monkeypatch: What moves this process into the other home.
+      goal: The path of the flow the epic runs.
 
     Returns:
       The epic's name.
@@ -669,7 +710,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     targets()
     ran = hmz_run(
         "-f",
-        "goal",
+        str(goal),
         "-a",
         f"worker={AGENT}",
         "-p",

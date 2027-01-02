@@ -36,7 +36,6 @@ def _one(id_: str, origin: str, **said: Any) -> Said:
         "name": id_.title(),
         "description": "",
         "origin": origin,
-        "verse": "",
         "at": f"/srv/{id_}",
         "object": "x:Y",
         "env_mixins": (),
@@ -66,13 +65,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
     drivers.list.return_value = _kept(
         drivers=(
             _one("docker", "builtin"),
-            _one(
-                "e2b",
-                "flowverse",
-                verse="team",
-                installed=Said(version="v1.0.0"),
-                ready=False,
-            ),
+            _one("e2b", "user", installed=Said(version="v1.0.0"), ready=False),
         ),
         shadowed=(_one("docker", "user"),),
         skipped=(Said(at="/w/.hmz/envdrivers/x", why="it is not TOML"),),
@@ -83,7 +76,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
     assert capsys.readouterr().out.splitlines() == [
         "Env drivers",
         "  docker  builtin",
-        "  e2b     flowverse @team  v1.0.0  Dependencies not installed yet.",
+        "  e2b     user     v1.0.0  Dependencies not installed yet.",
         "Shadowed",
         "  docker  user  /srv/docker",
         "1 skipped",
@@ -147,16 +140,28 @@ def test_a_path_written_from_here_is_installed_whole(
     drivers.install.return_value = _kept(said="installed toy current")
 
     assert main(["driver", "env", "install", "./toy"]) == 0
-    assert main(["driver", "env", "install", "@team/e2b", "--version", "v1"]) == 0
+    assert main(["driver", "env", "install", "git+https://example.com/e2b"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "installed toy current",
         "installed toy current",
     ]
     assert drivers.install.call_args_list == [
-        mock.call(str(Path("./toy").absolute()), None, workspace=str(Path.cwd())),
-        mock.call("@team/e2b", "v1", workspace=str(Path.cwd())),
+        mock.call(str(Path("./toy").absolute()), workspace=str(Path.cwd())),
+        mock.call("git+https://example.com/e2b", workspace=str(Path.cwd())),
     ]
+
+
+def test_no_version_is_taken_of_what_is_installed(
+    drivers: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A driver is installed from a folder, an archive or a git URL, and no flowverse."""
+    with pytest.raises(SystemExit) as raised:
+        main(["driver", "env", "install", "./toy", "--version", "v1"])
+
+    assert raised.value.code == 2
+    assert "unrecognized arguments: --version v1" in capsys.readouterr().err
+    drivers.install.assert_not_called()
 
 
 def test_remove_asks_first(

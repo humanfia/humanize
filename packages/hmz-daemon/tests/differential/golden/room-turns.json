@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -68,7 +68,8 @@
        "id": 1,
        "name": "keeps",
        "parent": null,
-       "ref": "keeps:keeps",
+       "ref": "<root>/project/keeps:keeps",
+       "resumable": true,
        "since": "<float>",
        "total": null
       }
@@ -144,7 +145,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "keeps:keeps",
+     "ref": "<root>/project/keeps:keeps",
      "resume": "",
      "roles": [
       "worker"
@@ -179,7 +180,8 @@
       "id": 1,
       "name": "keeps",
       "parent": null,
-      "ref": "keeps:keeps",
+      "ref": "<root>/project/keeps:keeps",
+      "resumable": true,
       "seconds": "<float>",
       "total": null
      }
@@ -199,7 +201,7 @@
     "epic_kind": "flow",
     "flow": "./keeps:keeps",
     "flows": [
-     "keeps:keeps"
+     "<root>/project/keeps:keeps"
     ],
     "pending": [],
     "run": 1,
@@ -323,7 +325,7 @@
     "picks_up": true,
     "profile_environment": false,
     "profile_flow": false,
-    "ref": "keeps:keeps",
+    "ref": "<root>/project/keeps:keeps",
     "resumable": true,
     "sessions": [
      {
@@ -387,7 +389,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./keeps:keeps\", \"task\": \"t\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"keeps:keeps\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"what\": \"turn\"}, \"budget\": {\"duration\": null, \"cost\": 1.0, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./keeps:keeps\", \"task\": \"t\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/keeps:keeps\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"what\": \"turn\"}, \"budget\": {\"duration\": null, \"cost\": 1.0, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
    "mode": "0o600",
@@ -395,7 +397,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
    "mode": "0o644",
-   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"keeps:keeps\"}\n{\"t\":\"session\",\"id\":1,\"role\":\"worker\",\"harness\":\"claude\",\"model\":\"claude-haiku-4-5\",\"session\":\"<uuid 1>\"}\n"
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"<root>/project/keeps:keeps\"}\n{\"t\":\"session\",\"id\":1,\"role\":\"worker\",\"harness\":\"claude\",\"model\":\"claude-haiku-4-5\",\"session\":\"<uuid 1>\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
@@ -445,7 +447,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -478,7 +480,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "keeps:keeps",
+     "ref": "<root>/project/keeps:keeps",
      "resume": "",
      "roles": [
       "worker"
@@ -664,8 +666,8 @@
      "mono": "<float>",
      "result": [
       "before",
-      "FlowRuntimeError: keeps:keeps: what the run spent could not be written down, so it takes no further turn",
-      "FlowRuntimeError: keeps:keeps: what the run spent could not be written down, so it takes no further turn"
+      "FlowRuntimeError: <root>/project/keeps:keeps: what the run spent could not be written down, so it takes no further turn",
+      "FlowRuntimeError: <root>/project/keeps:keeps: what the run spent could not be written down, so it takes no further turn"
      ],
      "run": 1,
      "seq": 10,
@@ -779,7 +781,7 @@
      },
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "keeps:keeps",
+     "ref": "<root>/project/keeps:keeps",
      "resume": "",
      "roles": [
       "worker"

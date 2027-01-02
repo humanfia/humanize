@@ -238,7 +238,8 @@ def test_a_run_whose_flow_env_may_hold_it_starts(tmp_path: Path, opened: Path) -
         budget={"cost": 1},
     )
 
-    assert run.holders == {"worker": (Predicted(f"{AGENT} (via worker)", "placement"),)}
+    # Its driver makes what it opens: nothing of the flow is told before the start.
+    assert run.holders == {}
     # Started, and its environment asked for: nothing refused it before.
     run.start()
     try:
@@ -263,7 +264,9 @@ def test_a_run_neither_here_nor_its_flow_env_holds_is_refused(
         budget={"cost": 1},
     )
 
-    assert run.holders == {"worker": (Predicted(f"{AGENT} (via worker)", "start"),)}
+    # Its driver makes what it opens: nothing of the flow is told before the start, which
+    # refuses it.
+    assert run.holders == {}
     with pytest.raises(Refused) as refused:
         run.start()
 

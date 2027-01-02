@@ -194,15 +194,15 @@ _WORK = {
 
 
 def _own(world: World) -> None:
-    """Commits the page's flows into the project, as `@local/approve` and `@local/judged`.
+    """Commits the page's flows into the project, as `./flows/approve` and `./flows/judged`.
 
     Committed, so that the diff the person is shown is of what the agent changed alone.
     """
     world.committed(
         "Add the approve and judged flows",
         {
-            **flow_files(".hmz/flows/approve", _APPROVE),
-            **flow_files(".hmz/flows/judged", _JUDGED),
+            **flow_files("flows/approve", _APPROVE),
+            **flow_files("flows/judged", _JUDGED),
             ".gitignore": "__pycache__/\n",
         },
     )
@@ -219,7 +219,7 @@ def _exec(flow: str, roles: tuple[str, ...], name: str) -> None:
 
 def test_the_person_is_asked_in_the_app(world: World) -> None:
     _own(world)
-    name = world.epic("@local/approve", _TASK, until="asked")
+    name = world.epic("./flows/approve", _TASK, until="asked")
     with world.page(desktop=True, height=1040) as page:
         go(page, f"/epics/{name}")
         card = page.locator('[data-hmz="question"]').first
@@ -240,7 +240,7 @@ def test_the_person_is_asked_in_the_app(world: World) -> None:
 
 async def test_the_person_is_asked_in_the_terminal(world: World) -> None:
     _own(world)
-    world.epic("@local/approve", _TASK, until="asked")
+    world.epic("./flows/approve", _TASK, until="asked")
     async with world.tui(size=(100, 40)) as (app, pilot):
         await shows(pilot, "Enter opens it")
         await pilot.pause(1.0)
@@ -250,9 +250,9 @@ async def test_the_person_is_asked_in_the_terminal(world: World) -> None:
 
 def test_nobody_is_there_from_the_command_line(world: World) -> None:
     _own(world)
-    _exec("@local/approve", ("coder",), f"{_PAGE}-exec-away")
+    _exec("./flows/approve", ("coder",), f"{_PAGE}-exec-away")
 
 
 def test_an_agent_answers_for_the_person(world: World) -> None:
     _own(world)
-    _exec("@local/judged", ("coder", "judge"), f"{_PAGE}-exec-judged")
+    _exec("./flows/judged", ("coder", "judge"), f"{_PAGE}-exec-judged")

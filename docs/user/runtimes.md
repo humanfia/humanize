@@ -77,7 +77,7 @@ Click **Batch apply** to copy the runtimes on this page to other daemons. See [S
 
 ### Env drivers
 
-The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz driver env` does the same from the command line; see [Env drivers](../builder/env-drivers.md) to write one.
+The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in** or **Installed**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz driver env` does the same from the command line; see [Env drivers](../builder/env-drivers.md) to write one.
 
 ### Browse server directories
 
@@ -92,7 +92,7 @@ Run `/settings runtimes` (or `/settings environments`) to list saved runtimes gr
 - Press <kbd>enter</kbd> on a runtime to `Edit`, `Check`, or **Remove** it.
 - Select **Add runtime…** to pick a driver and fill out its form. Humanize checks the runtime as soon as you save it.
 - Select **Import** to save what a driver finds set up already, such as the hosts of your SSH config. Leave **Source** blank for where the driver looks by default, or name another file, such as another SSH config.
-- Select **Env drivers** to list the drivers a runtime can be saved for, install one from a folder, an archive, `git+<url>` or `@<flowverse>/<id>`, or remove one you installed.
+- Select **Env drivers** to list the drivers a runtime can be saved for, install one from a folder, an archive or `git+<url>`, or remove one you installed.
 
 Every driver's form is drawn from the fields its `Config` declares, so an env driver you install gets one too. The driver checks what you type when you save it; if it refuses, the form says why and stays open.
 
@@ -111,7 +111,7 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are unless `-e` names them, and `-e SPEC` with `hmz chat`.
 
 ```sh
-hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f ./flows/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
 hmz chat start -e ssh@gpu-box/~/shop "Add a discount code to checkout"
 ```
 
@@ -165,12 +165,11 @@ an SSH host), and you can add others, such as one for a cloud sandbox service:
 ```sh
 hmz driver env list
 hmz driver env install ./e2b-driver
-hmz driver env install @team/e2b
 hmz driver env rm e2b
 ```
 
 `hmz driver env list` shows Humanize's own as `builtin`; `docker` is one of them. For the
-same id, a user driver takes precedence over a flowverse driver, then a built-in. Project
+same id, a user driver takes precedence over a built-in. Project
 sources are listed as skipped. Run `hmz driver env install ./.hmz/envdrivers/ID` before
 asking for a schema or adding a runtime. Reinstall after editing the source. `hmz driver env install` also installs the
 Python packages the driver depends on, with `uv`, or with `pip` without it. See

@@ -18,7 +18,7 @@ use super::mixins;
 use super::pools::{Pool, PoolView};
 use super::roles::{self, Grant, agent_fills, env_fills, meets, outworlder_fills, serves, shown};
 use super::sessions::Line;
-use super::skills::{Brought, brought};
+use super::skills::{Brought, brought, carried};
 use super::tree::{Call, DEPTH, Flow, Live, Writes};
 use crate::plugins::is_of_a_machine;
 use crate::seam::Failure;
@@ -114,6 +114,7 @@ impl Epic {
         }
         // The run may have ended while they were brought, and its journal with it.
         parent.goes_on_for(canonical)?;
+        self.tells_of_files(canonical, spec.files.as_deref());
 
         let (journaled, resumed, kept) = self.journals(&parent, &said);
         let writes = match (self.record.get(), &parent.flow) {
@@ -121,7 +122,9 @@ impl Epic {
             (_, None) | (None, _) => Writes::Around,
             (Some(_), Some(_)) => {
                 let above = self.written_in(&parent);
-                let called = above.map(|one| one.called(canonical, &said.task, spec.resumable));
+                let files = spec.files.as_deref();
+                let called =
+                    above.map(|one| one.called(canonical, &said.task, spec.resumable, files));
                 let called = called.transpose().map_err(|why| {
                     failure(ErrorKind::FlowRuntimeError, format!("{canonical}: {why}"))
                 })?;
@@ -365,6 +368,24 @@ impl Epic {
         Ok(given.pool.clone())
     }
 
+    /// Says, once for each, that the files of a flow named by a path are not those the last call
+    /// of it found in the epic this one resumes: they are used as they are.
+    fn tells_of_files(&self, canonical: &str, files: Option<&str>) {
+        let (Some(files), Some(resumed)) = (files, &self.launch.resume) else {
+            return;
+        };
+        let Some(before) = crate::epic::reading::files_of(resumed, canonical) else {
+            return;
+        };
+        if before != files && lock(&self.changed).insert(canonical.to_owned()) {
+            let (place, _) = canonical.rsplit_once(':').unwrap_or((canonical, ""));
+            self.notices(&format!(
+                "{place} changed since the epic this one resumes last ran it: it goes on with \
+                 its files as they are now"
+            ));
+        }
+    }
+
     /// The skills one role of a flow names, found or fetched once.
     async fn brings(
         &self,
@@ -376,11 +397,21 @@ impl Epic {
         let bringing: Bringing = lock(&self.skills).entry(key).or_default().clone();
         let me = self.own();
         let (canonical, role) = (canonical.to_owned(), role.clone());
-        let home = self.installed.home(at);
+        let home = std::path::PathBuf::from(at);
+        let at = at.to_owned();
         // Whoever asked first giving up does not have the next ask again.
         let brings = tokio::spawn(async move {
             let brings = bringing.get_or_init(|| async {
-                let cache = me.installed.places.machine.join("skills");
+                let places = &me.installed.places;
+                // A flow whose files are on another machine has its own skills read there.
+                let home = match me.installed.far.get() {
+                    Some(far) => {
+                        let kept = places.machine.join("carried-skills");
+                        carried(&canonical, &far.env, &at, &kept).await?
+                    }
+                    None => home,
+                };
+                let cache = places.machine.join("skills");
                 brought(&canonical, &home, &role, &cache)
                     .await
                     .map(Arc::new)

@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, kept, opened, stop
+from tests.e2e.web.doubles_browser import (
+    ENGINES,
+    Wire,
+    catalogue,
+    go,
+    kept,
+    opened,
+    stop,
+)
 from tests.support.doubles_core import install
 from tests.support.doubles_web import served
 
@@ -23,8 +31,15 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.parametrize("engine", ENGINES),
-    pytest.mark.usefixtures("daemon", "loops"),
+    pytest.mark.usefixtures("daemon"),
 ]
+
+#: The catalogue as the wire answers it: one flow, by its id. Nothing is fetched here.
+_LISTED = {
+    "id": "github.com/humanfia/basic-flows/goal",
+    "description": "Works to a goal",
+    "versions": ["v1.0.0"],
+}
 
 #: A daemon named `other`, which is Local reached under another name, over `/rpc` too.
 _OTHER = {"name": "other", "id": "", "routes": ["unix:"]}
@@ -42,7 +57,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_an_address_naming_local_draws_every_view_and_keeps_naming_it(
     project: Path, engine: str
 ) -> None:
-    wire = Wire()
+    wire = Wire(faked=catalogue(_LISTED))
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/@local/new")
         expect(page.locator("[data-hmz=flow] b")).to_be_visible()
@@ -91,7 +106,7 @@ def test_an_address_naming_local_draws_every_view_and_keeps_naming_it(
         assert page.evaluate("location.hash").startswith("#/@local/flows")
 
         # Asked of Local, over its one session.
-        assert "flows.list" in [method for method, _ in wire.calls]
+        assert "catalog.list" in [method for method, _ in wire.calls]
         assert set(wire.over) == {1}, wire.over
 
 
@@ -116,7 +131,7 @@ def test_an_epic_started_on_a_daemon_stays_on_it(project: Path, engine: str) -> 
 
 
 def test_another_daemon_is_switched_to_and_back(project: Path, engine: str) -> None:
-    wire = Wire()
+    wire = Wire(faked=catalogue(_LISTED))
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         kept(page, _OTHER)
         # A workspace `other` knows of its own, as `hmz-web` started there would offer it.
@@ -154,7 +169,7 @@ def test_another_daemon_is_switched_to_and_back(project: Path, engine: str) -> N
             for (method, _), on in zip(
                 wire.calls[since:], wire.over[since:], strict=True
             )
-            if method == "flows.list"
+            if method == "machines.list"
         ]
         assert later
         assert local not in later, wire.over

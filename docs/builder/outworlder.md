@@ -15,7 +15,7 @@ Type a role as `Outworlder` in the flow's `AgentCollection`. Humanize fills it a
 
 ::: code-group
 
-```python [.hmz/flows/approve/__init__.py]
+```python [flows/approve/__init__.py]
 """Approve: an agent does the task, and a person decides whether to keep it."""
 
 from pydantic import BaseModel, Field
@@ -90,13 +90,12 @@ async def approve(
     return review.keep
 ```
 
-```toml [.hmz/flows/approve/hmz.toml]
+```toml [flows/approve/hmz.toml]
 format = "0"
 type = "flow"
-id = "approve"
 name = "Approve"
 
-[entries.approve]
+[entries.main]
 function = "__init__:approve"
 ```
 
@@ -178,7 +177,7 @@ While the role is away, `show` does nothing. If the person goes away while a que
 Give every field a safe default for unattended runs. In `approve`, `keep` defaults to `False`, so an unattended run undoes the change:
 
 ```sh
-hmz run -f @local/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz run -f ./flows/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
 ![hmz run of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
@@ -216,7 +215,7 @@ This flow calls `approve` and uses a second agent to answer the form:
 
 ::: code-group
 
-```python [.hmz/flows/judged/__init__.py]
+```python [flows/judged/__init__.py]
 """Judged: run approve, with an agent answering in the person's place."""
 
 from hmz.flows import (
@@ -235,7 +234,7 @@ from hmz.flows import (
     load,
 )
 
-approve = load("approve")
+approve = load("../approve")
 
 
 class Agents(AgentCollection):
@@ -279,20 +278,19 @@ async def judged(
     )
 ```
 
-```toml [.hmz/flows/judged/hmz.toml]
+```toml [flows/judged/hmz.toml]
 format = "0"
 type = "flow"
-id = "judged"
 name = "Judged"
 
-[entries.judged]
+[entries.main]
 function = "__init__:judged"
 ```
 
 :::
 
 ```sh
-hmz run -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
+hmz run -f ./flows/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
     -p budget.duration=10m "Add a discount code"
 ```
 

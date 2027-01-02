@@ -381,7 +381,7 @@ class Described:
         `agent-mixins` gives them.
       reflective: The modes of a reflective tool it takes: `cli`, `mcp`.
       environment: Whether its turns work in an environment.
-      origin: The place it was found in: `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user` or `builtin`.
       at: Its directory, or the archive holding it.
       order: Where it is offered among the harnesses, lower first; those of one order by id.
     """

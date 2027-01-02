@@ -1,14 +1,12 @@
-"""`load` in a process that is no flow's worker, over flows kept in a machine of the test's own."""
+"""`load` in a process that is no flow's worker."""
 
 from __future__ import annotations
 
 import asyncio
-import io
+import os
 import sys
-import tarfile
-import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 
@@ -22,35 +20,19 @@ from hmz.flows import (
     load,
 )
 from hmz.flows._internal import link
-from hmz.flows._internal.refs import parse
+from hmz.flows._internal.flowrefs import parse
 from tests.support.core.doubles_callback import package
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-
-class Kept:
-    """The places flows are kept in: the workspace, which is the working directory, and the data."""
-
-    def __init__(self, root: Path) -> None:
-        self.project = root / "project"
-        self.own = self.project / ".hmz/flows"
-        self.user = root / "data/hmz/flows"
-        self.verses = root / "data/hmz/flowverses"
-        self.project.mkdir()
-
-    def installed(self, verse: str) -> Path:
-        return self.verses / verse / "installed"
 
 
 @pytest.fixture
-def kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Kept:
-    kept = Kept(tmp_path)
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The working directory of a script, and a home of its own, with no daemon to ask."""
+    at = tmp_path / "project"
+    at.mkdir()
     link.joined(None)
-    monkeypatch.chdir(kept.project)
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.chdir(at)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    return kept
+    return at
 
 
 #: Two flows, the first of which says where it is by the default of its param.
@@ -69,7 +51,7 @@ async def other(task, *, agents: AgentCollection, envs: EnvCollection, params: F
 
 
 def kept_at(at: Path, *, said: str = "", both: bool = False) -> Path:
-    """A flow in a directory of its id, of one entry point or of two."""
+    """A package of one entry, `main`, or of two."""
     entries: dict[str, Any] = {"main": "__init__:main"}
     if both:
         entries["other"] = "__init__:other"
@@ -77,23 +59,18 @@ def kept_at(at: Path, *, said: str = "", both: bool = False) -> Path:
 
 
 def said(ref: str) -> str:
-    """What the flow a ref names says of itself."""
+    """What the flow a reference names says of itself."""
     return load(ref).expected_params().model_dump()["at"]
 
 
-def refers(at: Path) -> None:
-    """Writes a ref to a flowverse, which is what names one."""
-    at.mkdir(parents=True)
-    of = 'ref = {of = "flowverse", url = "git+https://example.com/flows"}'
-    (at / "hmz.toml").write_text(f'format = "0"\ntype = "ref"\n{of}\n', "utf-8")
-
-
-def test_what_is_loaded_holds_its_ref_and_nothing_is_looked_for(kept: Kept) -> None:
-    for ref in ("@local/none", "none:main", "git+https://example.com/flows#check"):
+def test_an_id_is_held_as_it_is_written_and_nothing_is_looked_for(
+    project: Path,
+) -> None:
+    for ref in ("github.com/o/r/goal@v1:main", "git.test/team/flows//check"):
         loaded: Any = load(f" {ref} ")
         assert loaded.asked_as == ref
         assert repr(loaded) == f"<flow {ref}>"
-    assert not (kept.verses).exists()
+    assert list(project.iterdir()) == []
 
 
 @pytest.mark.parametrize(
@@ -110,46 +87,53 @@ def test_what_is_loaded_holds_its_ref_and_nothing_is_looked_for(kept: Kept) -> N
         ("./a b/@x/git+y", "{project}/a b/@x/git+y"),
     ],
 )
-def test_a_path_is_made_whole_where_it_is_loaded(
-    kept: Kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str, held: str
+def test_a_path_is_made_absolute_where_it_is_loaded(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str, held: str
 ) -> None:
     """What it is relative to may change before the flow is run."""
     loaded: Any = load(ref)
     monkeypatch.chdir(tmp_path)
     home = tmp_path / "home"
-    assert loaded.asked_as == held.format(project=kept.project, home=home)
+    assert loaded.asked_as == held.format(project=project, home=home)
 
 
 @pytest.mark.parametrize("above", ["c#", "of:two", "@at", "git+x", "spaced "])
 @pytest.mark.parametrize("name", ["goal", "goal#1", "goal:1", "goal@v1", "goal "])
-def test_a_path_that_was_made_whole_names_the_same_flow(
-    kept: Kept, monkeypatch: pytest.MonkeyPatch, above: str, name: str
+def test_a_path_made_absolute_names_the_same_flow(
+    project: Path, monkeypatch: pytest.MonkeyPatch, above: str, name: str
 ) -> None:
-    """Whatever the directories are called."""
-    at = kept_at(kept.project / above / "made", said="that one")
+    """Whatever the directories are called, the reference it is held as reads back to it."""
+    at = kept_at(project / above / "made", said="that one")
     at = at.rename(at.with_name(name))
     monkeypatch.chdir(at.parent)
     held: Any = load(f"./{name}/")
-    monkeypatch.chdir(kept.project)
+    monkeypatch.chdir(project)
     read = parse(held.asked_as)
-    assert (read.url, Path(read.where), read.sub) == (None, at, "")
+    assert (read.kind, Path(read.path or ""), read.entry) == ("path", at, None)
     assert held.expected_params().at == "that one"
 
 
-def test_a_ref_that_is_none_is_refused_at_once(kept: Kept) -> None:
-    del kept
-    for ref in ("@local/", "", "a/b", "git+ftp://example.com/x", ":main"):
-        with pytest.raises(FlowRefError):
-            load(ref)
-
-
 @pytest.mark.parametrize(
-    "ref", ["@local/uncalled", "@local/none", "git+https://example.com/x"]
+    "ref",
+    ["@local/x", "", "a/b", "git+https://example.com/x", "goal", "~"],
 )
-def test_one_that_is_called_with_no_run_is_refused_and_not_imported(
-    kept: Kept, ref: str
+def test_text_that_is_no_reference_is_refused_at_once(project: Path, ref: str) -> None:
+    del project
+    with pytest.raises(FlowRefError, match=r"write a path"):
+        load(ref)
+
+
+def test_an_entry_alone_is_refused_in_a_script(project: Path) -> None:
+    del project
+    with pytest.raises(FlowRefError, match="of no loaded package"):
+        load(":main")
+
+
+@pytest.mark.parametrize("ref", ["./uncalled", "git.test/team/flows"])
+def test_one_called_with_no_run_is_refused_and_not_imported(
+    project: Path, ref: str
 ) -> None:
-    at = kept_at(kept.own / "uncalled")
+    at = kept_at(project / "uncalled")
     (at / "__init__.py").write_text("raise SystemExit('imported')", "utf-8")
     called = load(ref)("task", agents={}, envs={}, params=FlowParams())
     with pytest.raises(FlowRuntimeError, match="called from inside a run") as refused:
@@ -157,147 +141,61 @@ def test_one_that_is_called_with_no_run_is_refused_and_not_imported(
     assert type(refused.value) is FlowRuntimeError
 
 
-def test_what_it_declares_is_read_of_the_flow_imported_once(kept: Kept) -> None:
-    kept_at(kept.installed("official") / "deep/declared", both=True)
-    loaded = load("declared:main")
+def test_what_a_path_declares_is_read_of_this_machine(
+    project: Path,
+) -> None:
+    kept_at(project / "deep" / "declared", both=True)
+    loaded = load("./deep/declared:main")
     params = loaded.expected_params
     assert issubclass(params, FlowParams)
     assert params().model_dump() == {"at": "declared"}
     assert loaded.expected_params is params
-    assert load("declared:main").expected_params is params
     assert loaded.description == "What it does."
     assert loaded.expected_agents is AgentCollection
     assert loaded.expected_pools is None
     assert loaded.resumable is False
-    assert load("declared:other").expected_params is FlowParams
+    assert load("./deep/declared:other").expected_params is FlowParams
+    # With no entry named, it is `main`.
+    assert said("./deep/declared") == "declared"
 
 
-def test_a_name_is_looked_for_in_the_order_load_states(kept: Kept) -> None:
-    """The user's own, then `official`, then those a ref names, then others."""
-    refers(kept.own / "zeta")
-    places = {
-        "user": kept.user,
-        "official": kept.installed("official"),
-        "zeta": kept.installed("zeta"),
-        "alpha": kept.installed("alpha"),
-        "beta": kept.installed("beta"),
-    }
-    for n, name in enumerate(places):
-        for m in range(n + 1):
-            kept_at(places[name] / f"order{m}", said=name)
-    kept_at(kept.own / "order4", said="local")
-    assert [said(f"order{n}") for n in range(5)] == [
-        "user",
-        *("official", "zeta", "alpha", "beta"),
-    ]
-
-
-def test_a_flowverse_that_is_named_is_the_one_looked_in(kept: Kept) -> None:
-    for verse in ("user", "local", "theirs"):
-        at = {"user": kept.user, "local": kept.own}.get(verse, kept.installed(verse))
-        # One module of each name a process: they are ids of their own.
-        kept_at(at / f"named-{verse}")
-        assert said(f"@{verse}/named-{verse}") == f"named-{verse}"
-    for ref in ("@local/named-user", "@none/named-user", "named-local"):
-        with pytest.raises(FlowNotFound, match="no flow is called"):
-            _ = load(ref).expected_params
-    with pytest.raises(FlowNotFound, match="the workspace's own is @local/named-local"):
-        _ = load("named-local").description
-
-
-def test_what_is_kept_is_found_as_the_daemon_finds_it(
-    kept: Kept, tmp_path: Path
-) -> None:
-    """At any depth, no further than a flow, and past what is hidden or none."""
-    kept_at(kept.own / "a/b/deepest")
-    kept_at(kept.own / "a/b/deepest/below")
-    kept_at(kept.own / "_private/unseen")
-    kept_at(kept.own / ".hidden/unseen")
-    kept_at(tmp_path / "out/linked")
-    kept_at(tmp_path / "out/apart")
-    (kept.own / "a/link").symlink_to(tmp_path / "out/linked")
-    (kept.own / "a/out").symlink_to(tmp_path / "out")
-    (kept.own / "a/loop").symlink_to(kept.own)
-    broken = kept_at(kept.own / "a/a")
-    (broken / "hmz.toml").write_text("id = 1", "utf-8")
-    assert said("@local/deepest") == "deepest"
-    assert said("@local/linked") == "linked"
-    for ref in ("@local/below", "@local/unseen", "@local/a", "@local/apart"):
-        with pytest.raises(FlowNotFound):
-            _ = load(ref).expected_params
-
-
-def test_a_path_is_read_where_it_leads(kept: Kept) -> None:
-    kept_at(kept.project / "flows/pathed", both=True)
+def test_a_path_is_read_where_it_leads(project: Path) -> None:
+    kept_at(project / "flows" / "pathed", both=True)
     assert said("./flows/pathed:main") == "pathed"
-    with pytest.raises(
-        FlowNotFound, match="2 entry points, main, other; name one as pathed:<key>"
-    ):
-        _ = load("./flows/pathed").expected_params
-    with pytest.raises(FlowNotFound, match="no entry point 'none'"):
+    with pytest.raises(FlowNotFound, match="has main, other"):
         _ = load("./flows/pathed:none").expected_params
-    with pytest.raises(FlowNotFound, match="there is no flow at"):
+    with pytest.raises(FlowNotFound, match="there is no flow package"):
         _ = load("./flows/none").expected_params
-    with pytest.raises(FlowDefinitionError, match=r"has no hmz\.toml"):
+    with pytest.raises(FlowNotFound, match="there is no flow package"):
         _ = load("./flows").expected_params
 
 
-def test_a_flow_of_a_repository_is_not_fetched(kept: Kept) -> None:
-    del kept
-    with pytest.raises(RuntimeError, match="only the daemon fetches") as refused:
-        _ = load("git+https://me:secret@example.com/flows#check").expected_params
-    assert "secret" not in str(refused.value)
+def test_a_flow_of_an_id_is_not_fetched(project: Path) -> None:
+    del project
+    with pytest.raises(RuntimeError, match="only the daemon fetches"):
+        _ = load("git.test/team/flows//check").expected_params
 
 
-def zipped(at: Path, held: dict[str, bytes]) -> None:
-    with zipfile.ZipFile(at, "w") as into:
-        for name, data in held.items():
-            into.writestr(name, data)
-
-
-def tarred(at: Path, held: dict[str, bytes]) -> None:
-    with tarfile.open(at, "w:gz") as into:
-        for name, data in held.items():
-            member = tarfile.TarInfo(name)
-            member.size = len(data)
-            into.addfile(member, io.BytesIO(data))
-
-
-@pytest.mark.parametrize(("name", "packs"), [("a.zip", zipped), ("a.TGZ", tarred)])
-@pytest.mark.parametrize("top", ["", "packed-1/"])
-def test_a_flow_in_an_archive_is_found_and_not_unpacked(
-    kept: Kept, name: str, packs: Callable[[Path, dict[str, bytes]], None], top: str
+def test_a_package_loads_a_path_from_its_own_directory(
+    project: Path,
 ) -> None:
-    """One further on that has its id is no answer for it."""
-    at = kept_at(kept.installed("official") / "packed")
-    kept.user.mkdir(parents=True)
-    held = {
-        f"{top}{one.name}": one.read_bytes() for one in at.iterdir() if one.is_file()
-    }
-    packs(kept.user / name, {"__MACOSX/x": b"", **held})
-    (kept.user / "0.zip").write_bytes(b"no archive")
-    for ref in ("packed", "@user/packed", str(kept.user / name)):
-        with pytest.raises(RuntimeError, match="which only the daemon unpacks"):
-            _ = load(ref).expected_params
-    assert sorted(one.name for one in kept.user.iterdir()) == ["0.zip", name]
+    kept_at(project / "flows" / "beside", said="near")
+    kept_at(project / "beside", said="far")
+    at = kept_at(project / "flows" / "asks") / "__init__.py"
+    at.write_text(at.read_text("utf-8") + "\nNEAR = load('../beside')\n", "utf-8")
+    module = sys.modules[load("./flows/asks").expected_params.__module__]
+    assert module.NEAR.expected_params().model_dump()["at"] == "near"
+    assert module.NEAR.asked_as == os.fspath(
+        project / "flows" / "asks" / ".." / "beside"
+    )
 
 
-@pytest.mark.parametrize("asking", ["own/asks-own", "loose/asks-loose"])
-def test_a_flow_that_asks_finds_the_one_beside_it_first(
-    kept: Kept, asking: str
-) -> None:
-    """In the place it is kept in, or in the directory of one kept in none."""
-    place, _, name = asking.partition("/")
-    under = kept.own if place == "own" else kept.project / place
-    kept_at(kept.user / f"beside-{place}", said="user")
-    kept_at(under / f"beside-{place}", said="near")
-    kept_at(kept.user / f"apart-{place}", said="user")
-    at = kept_at(under / name) / "__init__.py"
-    asks = f"\nNEAR = load('beside-{place}')\nFAR = load('apart-{place}')\n"
-    at.write_text(at.read_text("utf-8") + asks, "utf-8")
-
-    module = sys.modules[load(str(at.parent)).expected_params.__module__]
-    found = [
-        one.expected_params().model_dump()["at"] for one in (module.NEAR, module.FAR)
-    ]
-    assert found == ["near", "user"]
+def test_a_ref_is_refused_where_a_script_reads_it(project: Path) -> None:
+    at = project / "ref"
+    at.mkdir()
+    (at / "hmz.toml").write_text(
+        'format = "1"\ntype = "ref"\n[ref]\nof = "flow"\nid = "github.com/o/r/goal"\n',
+        "utf-8",
+    )
+    with pytest.raises(FlowDefinitionError, match=r"github\.com/o/r/goal"):
+        _ = load("./ref").expected_params

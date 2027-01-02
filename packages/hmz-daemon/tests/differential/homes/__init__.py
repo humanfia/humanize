@@ -19,7 +19,7 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cases.flowverses import commit
+from cases.repos import commit
 from sides import PYTHON
 
 if TYPE_CHECKING:

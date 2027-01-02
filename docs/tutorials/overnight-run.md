@@ -26,7 +26,7 @@ cd ~/shop
 hmz tui
 ```
 
-1. Type `/flow stateful_ralph` and press <kbd>enter</kbd>.
+1. Type `/flow github.com/humanfia/basic-flows/stateful_ralph` and press <kbd>enter</kbd>.
 2. Select `Budget` and press <kbd>enter</kbd>.
 3. Select `duration`, press <kbd>enter</kbd>, type `8h`, and press <kbd>enter</kbd>.
 4. Select `cost`, press <kbd>enter</kbd>, type `20`, and press <kbd>enter</kbd>.
@@ -46,7 +46,7 @@ In the app, click **New epic**, pick the flow, and fill in `Cost, $` and `Time, 
 Run the flow with your prompt:
 
 ```text
-/flow stateful_ralph Add a discount code to checkout
+/flow github.com/humanfia/basic-flows/stateful_ralph Add a discount code to checkout
 ```
 
 Each round appears as the agent finishes it. In the app, type the task in the box under the form and press <kbd>enter</kbd>.
@@ -105,7 +105,7 @@ The transcript ends with `its budget's cost is spent`. The status line still sho
 The cost limit covers the whole chain of resumed epics. Once the chain has spent $20, `/resume` cannot continue with the same limit. Exit the terminal interface and raise the total to $30 from the same directory:
 
 ```sh
-hmz run -f stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.cost=30 --resume "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.cost=30 --resume "Add a discount code to checkout"
 ```
 
 ![The command resumes the latest stateful_ralph epic with a higher cost limit](/shots/tutorials-overnight-run-resumed.svg)

@@ -52,7 +52,7 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 
 The driver is any there is: the six above, and any other one installed as a package (see `hmz driver env`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
 
-Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
+Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker./flows/x`, and an unsaved ssh host written without brackets.
 
 A `LocalEnv` role given no `-e` works where the flow runs: the directory where the run started, or the environment `--flow-env` names. Given one, it works there, held to what it declares as any other role is, and nothing else of the flow moves. A run picked up with `--resume` takes the `-e` of its own line, not those of the run it goes on from. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 

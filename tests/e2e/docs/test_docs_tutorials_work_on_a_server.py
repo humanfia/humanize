@@ -400,12 +400,12 @@ def test_a_flow_with_a_role_for_another_machine_is_started_there(
     world: World, far: Fakes
 ) -> None:
     _saved(world)
-    flow = world.workspace / ".hmz" / "flows" / "on_box"
+    flow = world.workspace / "flows" / "on_box"
     flow.mkdir(parents=True)
     write_flow(flow, _ON_BOX)
     world.says({"discount": {**_WORK, "after": 0.8}})
     with world.page(desktop=True) as page:
-        go(page, "/new?flow=%40local%2Fon_box")
+        go(page, "/new?flow=.%2Fflows%2Fon_box")
         row = page.locator("[data-hmz=env][data-role=box]")
         expect(row).to_be_visible()
         row.locator("[data-hmz=pick-driver]").select_option("ssh")
@@ -420,7 +420,7 @@ def test_a_flow_with_a_role_for_another_machine_is_started_there(
             "hmz",
             "run",
             "-f",
-            "@local/on_box",
+            "./flows/on_box",
             "-a",
             f"builder={AGENT}",
             "-e",

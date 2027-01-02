@@ -15,6 +15,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -28,7 +29,7 @@ from hmz.sdk._internal import where
 from hmz.sdk._internal.places import data
 from hmz.sdk._internal.reach import local
 from hmz.sdk._internal.rpc import PROTOCOL, Lines, encode
-from tests.support.doubles_core import hmz_run, write_flow
+from tests.support.doubles_core import AGENT, hmz_run, write_flow
 from tests.support.doubles_daemon import hosting, project, until
 from tests.support.homes import THEIRS, setting
 from tests.support.loopback import Bound
@@ -224,21 +225,28 @@ EVERY = (
     "https_proxy",
 )
 
-#: Humanize's own flowverse, which a daemon fetches as it starts, is nowhere; and no helper of
-#: the machine's own is asked.
+#: The public catalogue, and all else of Humanize's own, is nowhere; and no helper of the
+#: machine's own is asked.
 NOWHERE = (
     '[url "file:///nowhere/"]\n\tinsteadOf = https://github.com/humanfia/\n'
     "[credential]\n\thelper =\n"
 )
 
-VERSE = 'format = "0"\ntype = "flowverse"\nname = "Theirs"\nflows = "."\n'
-
-#: A flow with no role that answers, or that calls another first.
+#: A flow with no role that answers, or that calls another first; its one role, `worker`, where
+#: it has one, asks for the skills it names and is never given a turn.
 SAYS = """
-from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow, load
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow, load
 
 
-@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+class Worker(Agent):
+    skills = {skills!r}
+
+
+class Agents(AgentCollection):
+    {roles}
+
+
+@flow(agents=Agents, envs=EnvCollection, params=FlowParams)
 async def {id}(task, *, agents, envs, params, ctx):
     {body}
 """
@@ -262,11 +270,11 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
 """
 
 
-def _flow(at: Path, *, body: str = "return 'said'", skill: str = "") -> Path:
-    source = SAYS.format(id=at.name, body=body)
-    if skill:
-        source += "\n\nfrom hmz.flows import Agent\n\n"
-        source += f"\nclass Worker(Agent):\n    skills = ({skill!r},)\n"
+def _flow(
+    at: Path, *, body: str = "return 'said'", skills: tuple[str, ...] = ()
+) -> Path:
+    roles = "worker: Worker" if skills else "pass"
+    source = SAYS.format(id=at.name, body=body, skills=skills, roles=roles)
     write_flow(at.parent, at.name, source)
     return at
 
@@ -302,6 +310,7 @@ def _package(at: Path) -> Path:
 
 
 def _ref(at: Path, of: str, url: str) -> Path:
+    """A ref to a driver somewhere else."""
     at.mkdir(parents=True)
     (at / "hmz.toml").write_text(
         f'format = "0"\ntype = "ref"\n[ref]\nof = "{of}"\nurl = "{url}"\n'
@@ -309,16 +318,10 @@ def _ref(at: Path, of: str, url: str) -> Path:
     return at
 
 
-def _verse(at: Path) -> Path:
-    at.mkdir(parents=True)
-    (at / "hmz.toml").write_text(VERSE)
-    return at
-
-
-def _skills(at: Path) -> Path:
-    card = at / "skills" / "one" / "SKILL.md"
+def _skills(at: Path, name: str = "one") -> Path:
+    card = at / "skills" / name / "SKILL.md"
     card.parent.mkdir(parents=True)
-    card.write_text("---\nname: one\n---\n")
+    card.write_text(f"---\nname: {name}\n---\n")
     return at
 
 
@@ -424,6 +427,13 @@ class Home:
         ran = hmz_run("-f", flow, *budget, *more, "task")
         return ran.returncode, ran.stdout + ran.stderr
 
+    def starts(self, flow: Path) -> tuple[int, str]:
+        """How an epic of a flow whose `worker` asks for skills ended, and all it printed.
+
+        Each skill is fetched as the epic starts, before the flow is called.
+        """
+        return self.runs(str(flow), "-a", f"worker={AGENT}")
+
     def signs(self) -> list[str]:
         """Every sign-in `elsewhere.example` was sent, which it was asked something for."""
         signs, asked = self.other.heard()
@@ -444,10 +454,6 @@ def home(
     monkeypatch.setenv("GIT_SSL_CAINFO", str(proof[0]))
     with Host(team, proof) as one, Host(other, proof) as another, hosting():
         yield Home(tmp_path, monkeypatch, one, another)
-
-
-def _installed(verse: str, id_: str) -> Path:
-    return data() / "flowverses" / verse / "installed" / id_
 
 
 # ------------------------------------------------------------- what the user named
@@ -494,49 +500,26 @@ def test_req_daemon_052_what_the_user_names_is_signed_in_to_by_a_program_that_an
     home: Home,
 ) -> None:
     home.answers_all()
-    verse = _verse(home.other.root / "verse")
-    _flow(verse / "held")
-    committed(verse)
-    committed(_flow(home.other.root / "named"))
     committed(_driver(home.other.root / "toy", "env-driver"))
     committed(_driver(home.other.root / "coder", "harness-driver"))
 
-    home.does("flowverses.add", url="git+https://elsewhere.example/verse", name="mine")
-    assert home.signs()
-    home.does("flowverses.fetch", name="mine")
-    assert home.signs()
-    home.does("flowverses.install", flow="@mine/held")
-    assert (_installed("mine", "held") / "hmz.toml").is_file()
     home.does("envdrivers.install", source="git+https://elsewhere.example/toy")
     assert home.signs()
     home.does("harnessdrivers.install", source="git+https://elsewhere.example/coder")
     assert home.signs()
-    status, said = home.runs("git+https://elsewhere.example/named")
-    assert status == 0, said
-    assert home.signs()
 
 
-def test_req_daemon_052_the_refs_of_a_directory_the_user_added_are_the_users(
-    home: Home,
-) -> None:
+def test_an_id_the_user_names_gets_no_more_than_one_a_flow_names(home: Home) -> None:
+    """One rule for every id: the user's own is asked no askpass program either."""
     home.answers_all()
-    mine = _verse(home.at / "mine")
-    for id_, at in (("tagged", ""), ("named", "@v1.0.0")):
-        committed(_flow(home.other.root / id_), "v1.0.0")
-        _ref(mine / id_, "flow", f"git+https://elsewhere.example/{id_}{at}")
-        committed(_driver(home.other.root / f"{id_}-env", "env-driver"), "v1.0.0")
-        url = f"git+https://elsewhere.example/{id_}-env{at}"
-        _ref(mine / f"{id_}-env", "env-driver", url)
-    home.does("flowverses.add", url=str(mine), name="mine")
+    committed(_flow(home.other.root / "named", body=_marks(home)))
 
-    listed = home.does("flowverses.get", name="mine")
-    assert listed["skipped"] == []
-    assert {one["id"] for one in listed["flows"]} == {"tagged", "named"}
-    for id_ in ("tagged", "named"):
-        home.does("flowverses.install", flow=f"@mine/{id_}")
-        assert (_installed("mine", id_) / "hmz.toml").is_file()
-        home.does("envdrivers.install", source=f"@mine/{id_}-env")
-    assert home.signs()
+    status, said = home.runs("elsewhere.example/named")
+
+    assert status != 0
+    assert "elsewhere.example/named asks for a sign-in" in said
+    assert home.signs() == []
+    assert not (home.at / "ran").exists()
 
 
 # ----------------------------------------------------------- what somebody else named
@@ -568,14 +551,13 @@ def test_req_daemon_053_a_server_that_asks_for_a_password_gets_no_token_for_a_sk
         home.given(GH_TOKEN="token", GH_ENTERPRISE_TOKEN="token")
         home.given(GITHUB_TOKEN="token", GITHUB_ENTERPRISE_TOKEN="token")
     committed(_skills(home.other.root / "skills"))
-    mine = _verse(home.at / "mine")
-    _flow(mine / "works", skill="https://elsewhere.example/skills#one")
-    home.does("flowverses.add", url=str(mine), name="mine")
+    works = _flow(home.at / "works", skills=("https://elsewhere.example/skills#one",))
 
-    why = home.refuses("flowverses.install", flow="@mine/works")
+    status, said = home.starts(works)
 
-    assert "names a skill that cannot be fetched" in why
-    assert not _installed("mine", "works").exists()
+    assert status != 0, said
+    why = " ".join(said.split())
+    assert "https://elsewhere.example/skills" in why
     assert [one for one in home.signs() if one != "Basic eDo="] == []
     assert not (home.at / "was-asked").exists()
     # What was kept back is named, and nothing of what it holds.
@@ -613,17 +595,11 @@ def test_req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token(
     home.configures(f"[credential]\n\thelper = {helper}\n", github=True)
     home.given(**{name: "token"})
     committed(_skills(home.other.root / "me" / "private"))
-    mine = _verse(home.at / "mine")
-    _flow(mine / "works", skill=f"https://{host}/me/private#one")
-    home.does("flowverses.add", url=str(mine), name="mine")
+    works = _flow(home.at / "works", skills=(f"https://{host}/me/private#one",))
 
-    said = home.says(
-        "flowverses.install", flow="@mine/works", workspace=str(home.project)
-    )
+    status, said = home.starts(works)
 
-    assert ("result" in said) is fetched, said
-    skill = _installed("mine", "works") / "skills" / "one" / "SKILL.md"
-    assert skill.is_file() is fetched
+    assert (status == 0) is fetched, said
     assert bool(home.signs()) is fetched
 
 
@@ -651,13 +627,12 @@ def test_req_daemon_053_the_files_of_a_skill_on_github_are_asked_of_github(
     (skills / ".lfsconfig").write_text("[lfs]\n\turl = https://team.example/lfs\n")
     (skills / "a.bin").write_text("1")
     committed(skills)
-    mine = _verse(home.at / "mine")
-    _flow(mine / "works", skill="https://github.com/me/private#one")
-    home.does("flowverses.add", url=str(mine), name="mine")
+    works = _flow(home.at / "works", skills=("https://github.com/me/private#one",))
 
     # Of a repository that is not here yet, and of one that is.
     for more in ("2", "3"):
-        home.does("flowverses.install", flow="@mine/works")
+        status, said = home.starts(works)
+        assert status == 0, said
         assert home.team.heard() == ([], [])
         signs, asked = home.other.heard()
         assert signs
@@ -691,13 +666,13 @@ def test_req_daemon_053_the_files_of_a_skill_asked_of_github_over_ssh_are_too(
     (skills / ".lfsconfig").write_text("[lfs]\n\turl = https://team.example/lfs\n")
     (skills / "a.bin").write_text("1")
     committed(skills)
-    mine = _verse(home.at / "mine")
-    _flow(mine / "works", skill=f"https://github.com/me/private{end}#one")
-    home.does("flowverses.add", url=str(mine), name="mine")
+    skill = f"https://github.com/me/private{end}#one"
+    works = _flow(home.at / "works", skills=(skill,))
 
     # Over ssh the repository itself is named, and nothing below it.
     for more in ("2", "3"):
-        home.does("flowverses.install", flow="@mine/works")
+        status, said = home.starts(works)
+        assert status == 0, said
         heard = asked.read_text().splitlines()
         assert set(heard) == {f"{to}{srv}/me/private{end}"}
         asked.unlink()
@@ -705,72 +680,15 @@ def test_req_daemon_053_the_files_of_a_skill_asked_of_github_over_ssh_are_too(
         git(skills, "commit", "--quiet", "-am", "y")
 
 
-def _team(home: Home) -> None:
-    """A flowverse of `team.example` whose refs name flows and drivers of the other host.
-
-    Each at a tag that is asked for, and at one that is named.
-    """
-    team = _verse(home.team.root / "team")
-    for id_, at in (("tagged", ""), ("named", "@v1.0.0")):
-        committed(_flow(home.other.root / id_), "v1.0.0")
-        _ref(team / id_, "flow", f"git+https://elsewhere.example/{id_}{at}")
-        committed(_driver(home.other.root / f"{id_}-env", "env-driver"), "v1.0.0")
-        url = f"git+https://elsewhere.example/{id_}-env{at}"
-        _ref(team / f"{id_}-env", "env-driver", url)
-    committed(team)
-
-
-def _refused_by_its_refs(home: Home, verse: str) -> None:
-    """Holds a flowverse to listing what its refs name as passed over, and installing none."""
-    listed = home.does("flowverses.get", name=verse)
-    why = " ".join(one["why"] for one in listed["skipped"])
-    assert "https://elsewhere.example/tagged:" in why
-    assert "https://elsewhere.example/tagged-env:" in why
-    for id_ in ("tagged", "named"):
-        why = home.refuses("flowverses.install", flow=f"@{verse}/{id_}")
-        assert f"https://elsewhere.example/{id_}" in why
-        assert "git was not given GIT_ASKPASS" in why
-        assert not _installed(verse, id_).exists()
-        why = home.refuses("envdrivers.install", source=f"@{verse}/{id_}-env")
-        assert f"https://elsewhere.example/{id_}-env" in why
-    assert home.signs() == []
-
-
-def test_req_daemon_053_the_host_a_ref_of_a_fetched_flowverse_names_gets_no_token(
-    home: Home,
-) -> None:
-    home.answers_all()
-    _team(home)
-    home.does("flowverses.add", url="git+https://team.example/team", name="team")
-    assert home.team.heard()[0], "the flowverse the user named is signed in to"
-
-    _refused_by_its_refs(home, "team")
-
-
-def test_req_daemon_053_a_private_flow_behind_a_ref_is_installed_by_a_saved_sign_in(
-    home: Home,
-) -> None:
-    home.keeps_a_sign_in()
-    _team(home)
-    home.does("flowverses.add", url="git+https://team.example/team", name="team")
-
-    for id_ in ("tagged", "named"):
-        home.does("flowverses.install", flow=f"@team/{id_}")
-        assert (_installed("team", id_) / "hmz.toml").is_file()
-        home.does("envdrivers.install", source=f"@team/{id_}-env")
-    assert home.signs()
-
-
 def test_a_flow_that_another_calls_gets_no_token(home: Home) -> None:
     home.answers_all()
     committed(_flow(home.other.root / "other"))
-    calls = _flow(home.at / "calls", body=_calls("git+https://elsewhere.example/other"))
+    calls = _flow(home.at / "calls", body=_calls("elsewhere.example/other"))
 
     status, said = home.runs(str(calls))
 
     assert status != 0
-    assert "https://elsewhere.example/other could not be" in said
-    assert "git was not given GIT_ASKPASS" in " ".join(said.split())
+    assert "elsewhere.example/other" in said
     assert home.signs() == []
 
 
@@ -779,7 +697,7 @@ def test_a_flow_asked_about_as_another_loads_gets_no_token(
 ) -> None:
     home.answers_all()
     committed(_flow(home.other.root / "other"))
-    ref = "git+https://elsewhere.example/other"
+    ref = "elsewhere.example/other"
     at = _flow(home.at / "calls")
     source = (at / "__init__.py").read_text()
     (at / "__init__.py").write_text(f"{source}\n\nOTHER = load({ref!r}).description\n")
@@ -787,7 +705,7 @@ def test_a_flow_asked_about_as_another_loads_gets_no_token(
     status, said = home.runs(str(at))
 
     assert status != 0
-    assert "https://elsewhere.example/other could not be" in said
+    assert "elsewhere.example/other" in said
     assert home.signs() == []
 
 
@@ -796,7 +714,7 @@ def test_a_private_flow_that_another_calls_runs_by_a_saved_sign_in(
 ) -> None:
     home.keeps_a_sign_in()
     committed(_flow(home.other.root / "other", body=_marks(home)))
-    calls = _flow(home.at / "calls", body=_calls("git+https://elsewhere.example/other"))
+    calls = _flow(home.at / "calls", body=_calls("elsewhere.example/other"))
 
     status, said = home.runs(str(calls))
 
@@ -805,57 +723,39 @@ def test_a_private_flow_that_another_calls_runs_by_a_saved_sign_in(
     assert home.signs()
 
 
-def test_a_flow_the_user_starts_is_theirs_and_what_it_calls_is_not(
+def test_a_flow_the_user_starts_and_what_it_calls_are_signed_in_to_alike(
     home: Home,
 ) -> None:
-    home.answers_all()
-    committed(_flow(home.other.root / "other"))
-    body = _calls("git+https://elsewhere.example/other")
-    committed(_flow(home.team.root / "calls", body=body))
-    committed(_flow(home.team.root / "alone", body=_marks(home)))
+    """A saved sign-in answers for the id the user named and for the one it calls."""
+    home.keeps_a_sign_in()
+    committed(_flow(home.other.root / "other", body=_marks(home)))
+    committed(_flow(home.other.root / "calls", body=_calls("elsewhere.example/other")))
 
-    status, said = home.runs("git+https://team.example/alone")
+    status, said = home.runs("elsewhere.example/calls")
+
     assert status == 0, said
     assert (home.at / "ran").is_file()
-    assert home.team.heard()[0], "the flow the user named is signed in to"
-
-    status, said = home.runs("git+https://team.example/calls")
-    assert status != 0
-    assert "https://elsewhere.example/other could not be" in said
-    assert home.team.heard()[0]
-    assert home.signs() == []
+    assert home.signs()
 
 
 def test_a_flow_that_calls_what_the_user_started_it_as_gets_no_token(
     home: Home,
 ) -> None:
     home.answers_all()
-    ref = "git+https://elsewhere.example/again"
+    ref = "elsewhere.example/again"
     committed(_flow(home.other.root / "again", body=_calls(ref)))
     status, said = home.runs(ref)
     assert status != 0
-    assert "https://elsewhere.example/again could not be" in said
-    # To be fetched as the one the user named, and not as the one it calls.
-    assert home.signs()
+    assert "elsewhere.example/again" in said
+    # Named by the user, it is asked no askpass program either.
+    assert home.signs() == []
 
     calls = _flow(home.at / "calls", body=_calls(ref))
     status, said = home.runs(str(calls))
 
     assert status != 0
-    assert "https://elsewhere.example/again could not be" in said
+    assert "elsewhere.example/again" in said
     assert home.signs() == []
-
-
-def test_the_refs_of_a_flowverse_a_project_names_get_no_token(
-    home: Home,
-) -> None:
-    home.answers_all()
-    _team(home)
-    shutil.move(home.team.root / "team", home.project / "theirs")
-    ref = home.project / ".hmz" / "flows" / "theirs"
-    _ref(ref, "flowverse", "../../../theirs")
-
-    _refused_by_its_refs(home, "theirs")
 
 
 @pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
@@ -1014,42 +914,6 @@ def test_what_signs_a_dependency_that_is_refused_is_not_shown(
     assert "ter2" not in why
 
 
-def test_a_flowverse_at_a_url_a_project_names_gets_no_token(
-    home: Home,
-) -> None:
-    verse = _verse(home.other.root / "flows")
-    committed(verse)
-    url = "git+https://elsewhere.example/flows"
-    _ref(home.project / ".hmz" / "flows" / "theirs", "flowverse", url)
-    home.answers_all()
-
-    home.refuses("flowverses.fetch", name="theirs")
-    assert home.signs() == []
-
-    # Nor once it is there, by a sign-in that is saved for it no more.
-    home.keeps_a_sign_in()
-    home.does("flowverses.fetch", name="theirs")
-    assert home.signs()
-    home.configures("")
-    home.refuses("flowverses.fetch", name="theirs")
-    assert home.signs() == []
-
-
-def test_a_flowverse_that_a_project_and_the_user_name_is_the_users(
-    home: Home,
-) -> None:
-    home.answers_all()
-    committed(_verse(home.other.root / "flows"))
-    url = "git+https://elsewhere.example/flows"
-    home.does("flowverses.add", url=url, name="theirs")
-    _ref(home.project / ".hmz" / "flows" / "theirs", "flowverse", url)
-    home.signs()
-
-    home.does("flowverses.fetch", name="theirs")
-
-    assert home.signs()
-
-
 # ------------------------------------------------------------------ what git is told
 
 #: Where a repository of this machine is said to be, and whether GitHub has it over https,
@@ -1130,67 +994,27 @@ def test_req_daemon_053_a_git_for_a_skill_is_told_by_its_host(home: Home) -> Non
     listens = Listens(home)
     every = {*EVERY, "GIT_SSH_COMMAND"}
     home.configures(_here())
-    mine = _verse(home.at / "mine")
+    skills = []
     for name, (host, _) in HOSTS.items():
-        at = committed(_skills(home.at / "srv" / f"skills-{name}"))
-        _flow(mine / name, skill=f"{host}{at}#one")
-    home.does("flowverses.add", url=str(mine), name="mine")
+        # Each of a name of its own: of two of one name, a role has the first.
+        at = committed(_skills(home.at / "srv" / f"skills-{name}", f"of-{name}"))
+        skills.append(f"{host}{at}#of-{name}")
+    works = _flow(home.at / "works", skills=tuple(skills))
 
     # Of a repository that is not here yet, and of one that is.
     for asks in (("clone",), ("fetch", "reset")):
+        listens.heard("")
+        status, said = home.starts(works)
+        assert status == 0, said
+        heard = listens.heard("skills-")
         for name, (_, github) in HOSTS.items():
-            listens.heard("")
-            home.does("flowverses.install", flow=f"@mine/{name}", version="")
-            heard = listens.heard(f"skills-{name}")
+            # Its URL, and the clone kept of it, whose name goes on with a digest.
+            of_it = [one for one in heard if re.search(rf"skills-{name}\b", one[0])]
             for ask in asks:
-                assert any(f" {ask} " in asked for asked, _ in heard), (name, heard)
-            for asked, told in heard:
+                assert any(f" {ask} " in asked for asked, _ in of_it), (name, heard)
+            for asked, told in of_it:
                 if "rev-parse" in asked:
                     continue
                 _told_as(asked, f"{home.at}/srv/skills-{name}", github=github)
                 may = every | set(GITHUB) if github else every
                 assert listens.is_told(told) == may, asked
-
-
-def test_req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host(
-    home: Home,
-) -> None:
-    listens = Listens(home)
-    every = {*EVERY, "GIT_SSH_COMMAND"}
-    home.configures(_here())
-    # Those a flow's `git+` URL may be written as.
-    hosts = {name: said for name, said in HOSTS.items() if "//" in said[0]}
-    verse = _verse(home.at / "srv" / "verse")
-    for name, (host, _) in hosts.items():
-        at = committed(_flow(home.at / "srv" / f"x_{name}"), "v1.0.0")
-        _ref(verse / name, "flow", f"git+{host}{at}")
-    committed(verse)
-    url = f"git+ssh://git@host.example{verse}"
-
-    # What the user names is told all of it, from the first and once it is there.
-    home.does("flowverses.add", url=url, name="team")
-    home.does("flowverses.fetch", name="team")
-    heard = [(asked, told) for asked, told in listens.heard("clone ", "fetch ")]
-    heard = [(asked, told) for asked, told in heard if "humanfia/" not in asked]
-    for ask in ("clone", "fetch"):
-        assert any(f" {ask} " in asked for asked, _ in heard), (ask, heard)
-    for asked, told in heard:
-        assert "core.askPass" not in asked
-        assert listens.is_told(told) == set(listens.given) - set(HANDED_ON), asked
-        assert not told.keys() & set(HANDED_ON), asked
-
-    home.does("flowverses.get", name="team")
-    for name in hosts:
-        home.does("flowverses.install", flow=f"@team/x_{name}")
-    heard = listens.heard("/srv/x_", "/pinned/")
-    for name, (_, github) in hosts.items():
-        of_it = [one for one in heard if f"/srv/x_{name} " in f"{one[0]} "]
-        for ask in ("ls-remote --tags", "clone"):
-            assert any(ask in asked for asked, _ in of_it), (name, ask)
-        for asked, told in of_it:
-            _told_as(asked, f"{home.at}/srv/x_{name}", github=github)
-            may = every | set(GITHUB) if github else every
-            assert listens.is_told(told) == may, asked
-    for asked, told in heard:
-        assert asked.startswith("-c core.askPass= "), asked
-        assert not listens.is_told(told) & {*ANSWERS, *SETTINGS}, asked

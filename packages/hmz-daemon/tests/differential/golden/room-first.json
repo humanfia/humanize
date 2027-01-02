@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -366,7 +366,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 2>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -713,7 +713,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -744,7 +744,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "keeps:keeps",
+     "ref": "<root>/project/keeps:keeps",
      "resume": "",
      "roles": [
       "worker"
@@ -841,7 +841,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "keeps:keeps",
+     "ref": "<root>/project/keeps:keeps",
      "resume": "",
      "roles": [
       "worker"
@@ -892,7 +892,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 3>",
      "type": "welcome",
      "workspace": "<root>/project"

@@ -328,8 +328,8 @@ def _script(world: World, *, after: float) -> None:
 
 
 def _own(world: World) -> None:
-    """Puts the page's flow among the project's own, as `@local/best_of`."""
-    flow = world.workspace / ".hmz" / "flows" / "best_of"
+    """Puts the page's flow among the project's own, as `./flows/best_of`."""
+    flow = world.workspace / "flows" / "best_of"
     flow.mkdir(parents=True)
     write_flow(flow, _FLOW)
 
@@ -338,7 +338,7 @@ _EXEC = [
     "hmz",
     "run",
     "-f",
-    "@local/best_of",
+    "./flows/best_of",
     "-a",
     f"coder={AGENT}",
     "-p",
@@ -382,7 +382,7 @@ def _running(world: World) -> str:
 
     try:
         return world.epic(
-            "@local/best_of", _TASK, budget={"output_tokens": 200_000}, until=None
+            "./flows/best_of", _TASK, budget={"output_tokens": 200_000}, until=None
         )
     except StopIteration:
         pass
@@ -422,19 +422,19 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     _script(world, after=60)
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
-        # Set up as its `/flow @local/best_of` page would leave it: an agent for `coder`, a budget.
+        # Set up as its `/flow ./flows/best_of` page would leave it: an agent for `coder`, a budget.
         from pathlib import Path
 
         from tests.support.kept import Settings
 
         Settings(Path.cwd()).remember(
-            "@local/best_of",
+            "./flows/best_of",
             {"coder": Runs(AGENT)},
             {},
             None,
             {"output_tokens": 200_000},
         )
-        await pilot.press(*f"/flow @local/best_of {_TASK}", "enter")
+        await pilot.press(*f"/flow ./flows/best_of {_TASK}", "enter")
         await shows(pilot, "conversation 3 of 3")
         await _settled(pilot)
         reel = shots.Reel(f"{_PAGE}-monitor")

@@ -167,21 +167,12 @@ The daemon SHALL answer the value of an account's variable to no call but `accou
 
 ### Requirement: REQ-DAEMON-042 An install that fails
 
-IF installing or updating a flow or a driver fails, THEN the daemon SHALL leave what was installed before in place and usable.
+IF installing or updating a driver fails, THEN the daemon SHALL leave what was installed before in place and usable.
 
 #### Scenario: Updating fails
 - **GIVEN** an installed driver of one version
 - **WHEN** an update to another fails to install its dependencies
 - **THEN** the call fails saying why, and the first version is still installed and usable
-
-### Requirement: REQ-DAEMON-045 A flowverse a person changed
-
-WHEN the daemon fetches flowverses unasked as it starts, the daemon SHALL leave one whose files a person has changed as it is.
-
-#### Scenario: A flowverse somebody edited
-- **GIVEN** a fetched flowverse whose files a person has changed
-- **WHEN** the daemon starts
-- **THEN** its files are as that person left them
 
 ### Requirement: REQ-DAEMON-046 Setup command of a package
 
@@ -194,7 +185,7 @@ WHEN the daemon runs the `[exec].setup` of a package, the daemon SHALL hand it n
 
 ### Requirement: REQ-DAEMON-047 Repositories over protected connections only
 
-IF a flow, flowverse, driver, skill or backup target is named by a URL whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git` for it.
+IF a driver, skill or backup target is named by a URL whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git` for it.
 
 #### Scenario: Plain http
 - **WHEN** a client calls `envdrivers.install` with the source `git+http://example.com/driver`
@@ -202,36 +193,36 @@ IF a flow, flowverse, driver, skill or backup target is named by a URL whose sch
 
 #### Scenario: A skill over plain http
 - **GIVEN** a flow with a role that names the skill `http://example.com/skills#one`
-- **WHEN** a client installs that flow, or starts an epic of it where it is not installed
+- **WHEN** a client starts an epic of that flow
 - **THEN** it is refused naming `http`, and no `git` is started for it
 
 ### Requirement: REQ-DAEMON-052 A saved sign-in of the user's for git
 
-WHEN it starts `git` for a repository the user named, the daemon SHALL hand it the user's sign-ins for git as it has them, and no other credential of its environment.
+WHEN it starts `git` for a backup target, the daemon SHALL hand it the user's sign-ins for git as it has them, and no other credential of its environment.
 
 #### Scenario: A program that answers for the password
-- **GIVEN** a private repository over `https` with a flow, and `GIT_ASKPASS` naming a program that answers with its password
-- **WHEN** a client installs that flow
-- **THEN** it is installed
+- **GIVEN** a backup target, a private repository over `https`, and `GIT_ASKPASS` naming a program that answers with its password
+- **WHEN** an epic is backed up to it
+- **THEN** the backup is pushed there
 
 #### Scenario: What is no part of a sign-in
 - **GIVEN** a daemon with `AWS_SECRET_ACCESS_KEY` and `OPENAI_API_KEY` in its environment
 - **WHEN** it starts `git` for a backup
 - **THEN** that `git` has neither
 
-### Requirement: REQ-DAEMON-053 Sign-ins kept from what somebody else names
+### Requirement: REQ-DAEMON-053 No sign-in that answers any host
 
 IF somebody else than the user named a repository, THEN the daemon SHALL hand its `git` no askpass program, a configured one included, and no token but GitHub's, for GitHub's hosts alone.
 
 #### Scenario: A server that asks for a password
 - **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
-- **WHEN** a client installs that flow
+- **WHEN** a client starts an epic of that flow
 - **THEN** it is refused, and that server got no token
 
 #### Scenario: A private repository on GitHub
 - **GIVEN** `GH_TOKEN` set, `gh` as the user's credential helper for `https://github.com`, and a flow that names a skill in a private repository there which that token may read
-- **WHEN** a client installs that flow
-- **THEN** it is installed with that skill
+- **WHEN** a client starts an epic of that flow
+- **THEN** the epic has that skill
 
 ### Requirement: REQ-DAEMON-055 No credential in what a CLI wrote
 

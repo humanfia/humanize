@@ -76,7 +76,7 @@ The new effort takes effect on the next turn and persists for the rest of the ch
 Add the effort after the last colon of the agent spec in `hmz run` and `hmz chat`:
 
 ```sh
-hmz run -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
 hmz chat start -a claude/claude-haiku-4-5:low "Add a discount code to checkout"
 ```
 
@@ -89,7 +89,7 @@ If you pass an effort the harness does not support, the command exits immediatel
 Set a separate effort for each role by specifying each role's agent:
 
 ```sh
-hmz run -f rlar -p budget.cost=10 -a actor=claude/claude-haiku-4-5:low -a reviewer=claude/claude-opus-4-1:high "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/rlar -p budget.cost=10 -a actor=claude/claude-haiku-4-5:low -a reviewer=claude/claude-opus-4-1:high "Add a discount code to checkout"
 ```
 
 ## Run a turn in swarm mode
@@ -109,7 +109,7 @@ The model list marks capable models with `swarms`:
 On the command line, prefix the effort with `swarm`:
 
 ```sh
-hmz run -f goal -a worker=kimi/kimi-code/k3:swarmmax -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/goal -a worker=kimi/kimi-code/k3:swarmmax -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 Harnesses without swarm mode reject the value like any other unknown effort:

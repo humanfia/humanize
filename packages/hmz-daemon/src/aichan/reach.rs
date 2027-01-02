@@ -11,9 +11,7 @@ use super::{READ_ONLY, kept};
 use crate::api::DaemonApp;
 use crate::api::workspace::{absolute, resolved};
 use crate::chat::shelf::{Shelf, ran_in};
-use crate::flow_ids;
-use crate::flow_names::naming::{LOCAL, is_path, split};
-use crate::flow_names::refs::Ref;
+use crate::flow_names::finding::CATALOGUE;
 use crate::hosts::Hosted;
 use crate::rpc::{RpcError, catalog};
 use crate::session::{Session, lock};
@@ -72,21 +70,6 @@ fn whole(named: &str) -> String {
     absolute(named).map_or_else(|_| named.to_owned(), |at| resolved(&at))
 }
 
-/// Whether what a call names a flow with has this daemon import code that is not of a flowverse
-/// fetched: a repository's, an id's, a path's, or a flow of the workspace itself.
-fn imports(flow: &str) -> bool {
-    // An id is fetched, and what it sets up is run, as it is read.
-    if flow_ids::read(flow).is_some() {
-        return true;
-    }
-    // As what loads it reads it, or it could be read as another. One that is none is refused.
-    let Ok(read) = Ref::read(flow) else {
-        return false;
-    };
-    let local = |place: &str| split(place).is_ok_and(|one| one.0 == LOCAL);
-    read.url.is_some() || is_path(&read.place) || local(&read.place)
-}
-
 /// Whether a call changes something beyond what its method says it does.
 fn writes(method: &str, params: &Params) -> bool {
     let text = |name: &str| params.get(name).and_then(Value::as_str).unwrap_or("");
@@ -98,8 +81,11 @@ fn writes(method: &str, params: &Params) -> bool {
         // A machine reached as it is described runs what it says, as an ssh option or a docker
         // image, which only a write could have saved for it to be reached by.
         "machines.check" => params.get("config").is_some_and(|one| !one.is_null()),
-        "flows.get" => imports(text("name")),
-        "flows.check" | "flows.params" => imports(text("flow")),
+        // What a flow declares is read by running its code, or by fetching it: always a write.
+        "flows.get" | "flows.check" | "flows.params" => true,
+        // Another catalogue than the public one is fetched from whatever host it names, and
+        // every host it lists is asked for the versions of its repositories.
+        "catalog.list" => !matches!(text("catalog").trim(), "" | CATALOGUE),
         _ => false,
     }
 }
@@ -340,37 +326,40 @@ impl<'a> Held<'a> {
 mod tests {
     use super::*;
 
+    /// Whatever names a flow is a path or an id, whose code is read, fetched or run.
     #[test]
-    fn a_flow_named_by_where_it_is_has_code_imported() {
-        for flow in [
-            "./x",
-            " ./x:main",
-            "/a/b",
-            "~/x",
-            ".",
-            "git+https://example.com/x",
-            "@local/x:key",
-            "~",
-            "\u{1c}/a/b",
-            "\u{1f}@local/x",
-            "\u{1d}git+https://example.com/x",
-            "github.com/someone/flows/goal@main",
-            "git.example/team/flows//goal:main",
-            "git.example:99999/a/b",
-        ] {
-            assert!(imports(flow), "{flow}");
+    fn a_question_of_a_flow_is_a_write() {
+        let of = |said: Value| said.as_object().cloned().unwrap();
+        for method in ["flows.get", "flows.check", "flows.params"] {
+            for flow in ["./x", "github.com/o/r/goal@v1", "goal", ""] {
+                assert!(
+                    writes(method, &of(json!({"flow": flow}))),
+                    "{method} {flow}"
+                );
+            }
         }
-        for flow in [
-            "goal",
-            "goal:main",
-            "@theirs/x",
-            "@user/x",
-            "",
-            ":main",
-            "a#b",
-            "@localx/y",
+    }
+
+    #[test]
+    fn a_catalogue_of_another_is_a_write() {
+        let of = |said: Value| said.as_object().cloned().unwrap();
+        for other in [
+            "evil.example/c",
+            "github.com/o/c",
+            " github.com/o/c@main ",
+            "x",
         ] {
-            assert!(!imports(flow), "{flow}");
+            assert!(
+                writes("catalog.list", &of(json!({"catalog": other}))),
+                "{other}"
+            );
+        }
+        for public in [
+            json!({}),
+            json!({"catalog": ""}),
+            json!({"catalog": CATALOGUE}),
+        ] {
+            assert!(!writes("catalog.list", &of(public.clone())), "{public}");
         }
     }
 
@@ -382,8 +371,7 @@ mod tests {
         assert!(!writes("epic.attach", &of(json!({"slot": "exec:0a"}))));
         assert!(writes("machines.check", &of(json!({"config": {}}))));
         assert!(!writes("machines.check", &of(json!({"config": null}))));
-        assert!(writes("flows.get", &of(json!({"name": "./x"}))));
-        assert!(!writes("flows.params", &of(json!({"flow": "goal"}))));
+        assert!(writes("flows.get", &of(json!({"flow": "./x"}))));
         assert!(!given(Some(&json!([]))) && !given(None) && given(Some(&json!(["x"]))));
     }
 }

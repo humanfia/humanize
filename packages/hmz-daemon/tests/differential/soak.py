@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 sys.path.insert(0, str(Path(__file__).parent))
 
 import sides
-from cases import backups, chat, epic, flowverses
+from cases import backups, chat, epic, repos
 from sides import UMASK, Session, Side
 
 if TYPE_CHECKING:
@@ -69,6 +69,9 @@ PLACES = {
 
 #: The file in the project once there is which a stand-in told to `crash` does.
 DIES = "dies"
+
+#: The catalogue a round lists, which is a repository of this machine's own.
+THEIRS = "git.example/theirs"
 
 #: A flow that asks its agent something, and is backed up as it goes.
 BACKED = {"flow": "./asked:works", "agents": {"worker": chat.AGENT}}
@@ -284,28 +287,21 @@ def asides(on: Side, client: Session, n: int) -> None:
     ends_chat(client, at)
 
 
-def verses(on: Side, client: Session, n: int) -> None:
-    """A flowverse added, fetched as it moves on, installed from, updated and removed."""
+def catalogs(on: Side, client: Session, n: int) -> None:
+    """A catalogue that moves on, listed as it does, and what a flow of it and one here declare."""
     theirs = on.root / "srv/theirs"
-    flowverses.put(theirs / "flows/inner/version", str(n))
-    flowverses.commit(theirs)
-    client.call("flowverses.add", url=f"git+file://{theirs}")
-    client.call("flowverses.install", flow="@theirs/inner")
-    flowverses.put(theirs / "flows/inner/version", f"{n}, later")
-    flowverses.commit(theirs)
-    client.call("flowverses.fetch", name="theirs")
-    client.call("flowverses.install", flow="@theirs/inner")
-    client.call("flows.list", workspace=str(on.project))
-    client.call("flows.get", workspace=str(on.project), name="./works:works")
-    client.call("flowverses.uninstall", flow="@theirs/inner")
-    client.call("flowverses.remove", name="theirs")
+    repos.put(theirs / "inner/version", str(n))
+    repos.commit(theirs, f"v1.{n}.0")
+    client.call("catalog.list", catalog=THEIRS)
+    client.call("flows.get", workspace=str(on.project), flow=f"{THEIRS}//inner:one")
+    client.call("flows.get", workspace=str(on.project), flow="./works:works", load=True)
 
 
 def looks(on: Side, client: Session, n: int) -> None:
     """What a page asks as it is opened, and what a settings page writes."""
     where = str(on.project)
     for method in (
-        "hosts.running", "workspaces.list", "flowverses.list", "envdrivers.list",
+        "hosts.running", "workspaces.list", "envdrivers.list",
         "harnessdrivers.list", "accounts.list", "nous.list", "machines.list",
         "notices.list", "secrets.list", "aichan.list", "settings.get", "rpc.discover",
     ):  # fmt: skip
@@ -353,7 +349,7 @@ def clients(on: Side, client: Session, n: int) -> None:
         leaves(one)
     for _ in range(6):
         one = on.session("asks and is gone")
-        for number, method in enumerate(("chat.list", "flows.list", "runs.list")):
+        for number, method in enumerate(("chat.list", "flows.backends", "runs.list")):
             params = {"workspace": where}
             one.says(
                 {
@@ -376,7 +372,7 @@ def clients(on: Side, client: Session, n: int) -> None:
 #: Each row by somebody of its own, all at once, as the pages and terminals of one user are.
 AT_ONCE = (
     (chats,),
-    (epics, killed, verses),
+    (epics, killed, catalogs),
     (backed, terminals, looks),
     (asides, clients),
 )
@@ -659,9 +655,16 @@ def lays(on: Side) -> None:
     asked.mkdir()
     (asked / "__init__.py").write_text(backups.WORKS)
     (asked / "hmz.toml").write_text(backups.MANIFEST)
-    flowverses.flow(
-        flowverses.verse(on.root / "srv/theirs") / "inner", "inner", "one", "two"
+    theirs = on.root / "srv/theirs"
+    repos.put(
+        repos.verse(theirs) / "inner/hmz.toml",
+        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "flow"\nid = "{THEIRS}//inner"\n',
     )
+    repos.flow(theirs / "inner", "inner", "one", "two")
+    with on.gits.open("a") as gits:
+        gits.write(
+            f'[url "file://{on.root}/srv/"]\n\tinsteadOf = https://git.example/\n'
+        )
 
 
 def clears(on: Side, client: Session, slot: str) -> None:

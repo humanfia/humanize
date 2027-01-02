@@ -57,7 +57,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 def test_an_aside_is_asked_of_one_session_of_a_running_epic(world: World) -> None:
     world.says({**_ASIDES, "discount": {"text": _DONE, "after": 90}})
-    name = world.epic("rlar", _TASK, until=None)
+    name = world.epic("github.com/humanfia/basic-flows/rlar", _TASK, until=None)
     try:
         with world.page(desktop=True) as page:
             go(page, f"/epics/{name}")
@@ -122,7 +122,7 @@ def test_a_chat_is_asked_on_the_side(world: World) -> None:
 
 async def test_btw_mode_in_the_terminal(world: World) -> None:
     world.says({**_ASIDES, "discount": {"text": _DONE, "after": 90}})
-    world.epic("rlar", _TASK, until=None)
+    world.epic("github.com/humanfia/basic-flows/rlar", _TASK, until=None)
     async with world.tui((96, 24)) as (app, pilot):
         await shows(pilot, "is working")
         await _settled(pilot)

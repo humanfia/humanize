@@ -11,7 +11,7 @@ When an epic stops before the work is done—because you stopped it, its budget 
 
 ## Check if you can resume
 
-You can resume an epic if it uses a resumable flow, saved state, is not currently running, and no epic resumed it yet. An epic is resumed once: the epics resumed one after another make a line, and you resume its newest. A resumable flow saves progress as it runs, so you can pick up even a killed run. In the official [catalogue](https://humanfia.ai/flows/), `stateful_ralph` and `rlar` are resumable, for example; the one-turn `goal` is not. On the [Flows](flows.md) page, click an installed flow's card: its **Resumable** row says yes or no. If a flow is not resumable, [start it again](epics.md).
+You can resume an epic if it uses a resumable flow, saved state, is not currently running, and no epic resumed it yet. An epic is resumed once: the epics resumed one after another make a line, and you resume its newest. A resumable flow saves progress as it runs, so you can pick up even a killed run. In the public [catalogue](https://humanfia.ai/flows/), `github.com/humanfia/basic-flows/stateful_ralph` and `.../rlar` are resumable, for example; the one-turn `.../goal` is not. On the [Flows](flows.md) page, open the flow and load it: its **Resumable** row says yes or no. If a flow is not resumable, [start it again](epics.md).
 
 ## In the app
 
@@ -55,7 +55,7 @@ When the screen shows a chat, as it does when `hmz` opens with no flow on it, `/
 Add `--resume` to `hmz run` in the directory where the earlier epic ran:
 
 ```sh
-hmz run -f stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.output_tokens=300 --resume "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.output_tokens=300 --resume "Add a discount code to checkout"
 ```
 
 ![hmz run --resume carrying on until its new budget is spent](/shots/user-resuming-exec.svg)

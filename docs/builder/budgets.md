@@ -46,7 +46,7 @@ This flow sets a time limit on each turn and stops early when few tokens remain:
 
 ::: code-group
 
-```python [.hmz/flows/capped/__init__.py]
+```python [flows/capped/__init__.py]
 import datetime
 
 from hmz.flows import (
@@ -101,13 +101,12 @@ async def capped(
     return f"{cut} turns cut off, {ctx.usage.output_tokens} output tokens written"
 ```
 
-```toml [.hmz/flows/capped/hmz.toml]
+```toml [flows/capped/hmz.toml]
 format = "0"
 type = "flow"
-id = "capped"
 name = "Capped"
 
-[entries.capped]
+[entries.main]
 function = "__init__:capped"
 ```
 
@@ -118,7 +117,7 @@ When a turn passes its own limit, it stops at once and `run` raises `BudgetExcee
 Run the flow with a two-second turn limit to see a turn cut off:
 
 ```sh
-hmz run -f @local/capped -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/capped -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 -p seconds=2 "Add a discount code to checkout"
 ```
 
@@ -132,7 +131,7 @@ Pass `budget=` when you call a flow. The called flow runs under the tighter of t
 
 ::: code-group
 
-```python [.hmz/flows/drafted/__init__.py]
+```python [flows/drafted/__init__.py]
 @flow(agents=Agents, envs=Envs, params=FlowParams)
 async def polish(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
@@ -165,13 +164,12 @@ async def drafted(
     return await coder.run("Summarise the change.", session=session)
 ```
 
-```toml [.hmz/flows/drafted/hmz.toml]
+```toml [flows/drafted/hmz.toml]
 format = "0"
 type = "flow"
-id = "drafted"
 name = "Drafted"
 
-[entries.drafted]
+[entries.main]
 function = "__init__:drafted"
 ```
 
@@ -247,7 +245,7 @@ CODER = {"coder": "claude/claude-haiku-4-5"}
 
 
 def test_it_stops_before_the_tokens_run_out() -> None:
-    run = Hmz().run("@local/capped", "add a coupon", agents=CODER, budget={"output_tokens": 400})
+    run = Hmz().run("./flows/capped", "add a coupon", agents=CODER, budget={"output_tokens": 400})
 
     # Under 500 tokens are left from the start, so no turn is taken.
     assert run.run() == "0 turns cut off, 0 output tokens written"
@@ -255,7 +253,7 @@ def test_it_stops_before_the_tokens_run_out() -> None:
 
 def test_a_spent_epic_budget_ends_the_flow() -> None:
     run = Hmz().run(
-        "@local/capped",
+        "./flows/capped",
         "add a coupon",
         agents=CODER,
         budget={"duration": 1, "graceful": False},

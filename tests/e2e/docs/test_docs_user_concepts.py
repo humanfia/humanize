@@ -16,11 +16,13 @@ from hmz.tui.flows.menu import Flows
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import AGENT, MODEL
 from tests.e2e.web.doubles_browser import go
-from tests.support.doubles_tui import on, onto, shows
+from tests.support.doubles_tui import on, shows
 
 if TYPE_CHECKING:
     from tests.e2e.docs.conftest import World
 
+#: The flow the page runs, as the catalogue names it.
+_FLOW = "github.com/humanfia/basic-flows/rlar"
 _TASK = "Add a discount code to checkout"
 
 _ANSWER = (
@@ -32,9 +34,9 @@ _ANSWER = (
 def test_a_flow_is_set_up_in_the_app(world: World) -> None:
     world.account("work")
     with world.page(desktop=True) as page:
-        go(page, "/new?flow=rlar")
+        go(page, f"/new?flow={_FLOW}")
         view = page.locator("[data-hmz=new-epic]")
-        expect(view.locator("[data-hmz=start] [data-hmz=flow] b")).to_have_text("rlar")
+        expect(view.locator("[data-hmz=start] [data-hmz=flow] b")).to_have_text(_FLOW)
         expect(view.get_by_text("reviewer", exact=True)).to_be_visible()
         expect(view.get_by_text("Asking…")).to_have_count(0)
         view.get_by_label("Most it may cost, in dollars").fill("5")
@@ -49,10 +51,8 @@ def test_a_flow_is_set_up_in_the_app(world: World) -> None:
 async def test_a_flow_is_set_up_in_the_terminal(world: World) -> None:
     async with world.tui((96, 28)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow", "enter")
+        await pilot.press(*f"/flow {_FLOW}", "enter")
         await on(pilot, Flows)
-        await onto(pilot, "rlar")
-        await pilot.press("enter")
         await shows(pilot, "an epic needs one")
         shots.tui(app, "user-concepts-terminal")
 
@@ -65,7 +65,7 @@ def test_a_flow_is_run_from_the_command_line(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "rlar",
+            _FLOW,
             "-a",
             f"actor={AGENT}:high",
             "-a",

@@ -15,7 +15,7 @@ Subclass `EnvCollection` with one key per role. Type each role as `Env` or `Loca
 
 ::: code-group
 
-```python [.hmz/flows/tested/__init__.py]
+```python [flows/tested/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -62,13 +62,12 @@ async def tested(
     return "tests pass" if code == 0 else "tests fail"
 ```
 
-```toml [.hmz/flows/tested/hmz.toml]
+```toml [flows/tested/hmz.toml]
 format = "0"
 type = "flow"
-id = "tested"
 name = "Tested"
 
-[entries.tested]
+[entries.main]
 function = "__init__:tested"
 ```
 
@@ -216,7 +215,7 @@ While the epic runs, open the **Epic** panel and click **Open its 3 environments
 
 ### In the terminal
 
-In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
+In `hmz`, run `/flow ./flows/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
 
 ![The terminal's sheet for the tested flow: a coder row with its agent, and a reports row marked environment and not set](/shots/builder-environments-terminal.svg)
 
@@ -225,7 +224,7 @@ In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per a
 Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz run` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
-hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -234,7 +233,7 @@ hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
 Provide the `reports` directory to run the flow. Add `-e workspace=…` to put the `LocalEnv` role `workspace` somewhere else, such as `-e workspace=ssh@gpu-box/srv/shop`:
 
 ```sh
-hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
+hmz run -f ./flows/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

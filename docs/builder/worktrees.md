@@ -94,7 +94,7 @@ This flow snapshots the project, runs the agent, and rewinds if the tests fail.
 
 ::: code-group
 
-```python [.hmz/flows/guarded/__init__.py]
+```python [flows/guarded/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -139,13 +139,12 @@ async def guarded(
     return False
 ```
 
-```toml [.hmz/flows/guarded/hmz.toml]
+```toml [flows/guarded/hmz.toml]
 format = "0"
 type = "flow"
-id = "guarded"
 name = "Guarded"
 
-[entries.guarded]
+[entries.main]
 function = "__init__:guarded"
 ```
 
@@ -154,7 +153,7 @@ function = "__init__:guarded"
 Run the flow on a task where the agent's edit breaks a test:
 
 ```sh
-hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f ./flows/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
 ![hmz run running the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and which snapshot it rewound to](/shots/builder-worktrees-rewound.svg)

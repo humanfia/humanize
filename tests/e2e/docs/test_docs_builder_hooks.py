@@ -94,8 +94,8 @@ _LINES = {
 
 
 def _own(world: World, name: str, source: str) -> None:
-    """Puts a flow among the project's own, as `@local/<name>`."""
-    flow = world.workspace / ".hmz" / "flows" / name
+    """Puts a flow among the project's own, as `./flows/<name>`."""
+    flow = world.workspace / "flows" / name
     flow.mkdir(parents=True)
     write_flow(flow, source)
 
@@ -108,7 +108,7 @@ def test_a_stop_hook_keeps_the_turn_going(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/tested",
+            "./flows/tested",
             "-a",
             f"coder={AGENT}",
             "-p",
@@ -122,7 +122,7 @@ def test_a_stop_hook_keeps_the_turn_going(world: World) -> None:
 def test_the_same_turn_in_the_app(world: World) -> None:
     _own(world, "tested", _TESTED)
     world.says(_LINES)
-    name = world.epic("@local/tested", _TASK)
+    name = world.epic("./flows/tested", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         page.get_by_text("every session").first.click()

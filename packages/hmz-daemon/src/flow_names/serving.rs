@@ -1,4 +1,4 @@
-//! What a client is told of the flows of a workspace, and what it sets one up with.
+//! What a client is told of a flow, what it declares, and what one is set up with.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,22 +8,19 @@ use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
-use super::finding::{Place, about};
-use super::forking;
 use super::given::{parse_agents, parse_envs};
 use super::known::{HERE, Here, Known};
-use super::naming::{plain, stripped};
-use super::package::{self, Kind};
-use super::refs::unprotected;
+use super::naming::plain;
+use super::reading::{Reach, reach};
 use super::roles::{agent_role, env_role, pool_role, set_agents};
 use super::setups::{self, Setup};
-use crate::catalog::Catalog;
 use crate::epic;
+use crate::flow::Far;
 use crate::placement::{Nous, holds_flow_env, read_flow_env};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Flows, Found, NamedBy};
+use crate::seam::flow::{Declares, Flows, Found, Machine};
 use crate::store::settings::read_settings_json;
 
 /// The coding agents of this machine.
@@ -63,26 +60,50 @@ pub struct Serving {
     pub installed: Arc<dyn Installed>,
 }
 
-/// What asks the flows a workspace may use what they declare.
-pub type Loads = Arc<dyn Fn(&Path) -> Arc<dyn Declares> + Send + Sync>;
+/// What asks flows what they declare, for a workspace: on the machine of a flow_env where that is
+/// another.
+pub type Loads = Arc<dyn Fn(&Path, Option<Arc<Far>>) -> Arc<dyn Declares> + Send + Sync>;
 
-/// The workspace a call is about, and whether its own flows are on offer in it.
+/// What a call about a flow names it by, and where it is read.
 #[derive(Debug, Clone)]
-pub struct Whose {
+pub struct Asked {
+    /// The workspace: a relative path is taken from it where no flow_env is given.
     pub workspace: PathBuf,
-    pub own: bool,
+    pub flow: String,
+    pub flow_env: Option<String>,
+}
+
+/// A flow found, or told of, where it was read.
+struct Read {
+    found: Found,
+    reach: Reach,
+}
+
+fn cannot(name: &str, why: &Failure) -> RpcError {
+    let shown = plain(name);
+    // What already begins with the reference is not told of it twice.
+    let told = if why.message.starts_with(&format!("{shown}: ")) {
+        why.message.clone()
+    } else {
+        format!("{shown}: {}", why.message)
+    };
+    match why.kind.as_str() {
+        "FlowNotFound" => RpcError::not_found(told),
+        _ => RpcError::bad_request(told),
+    }
+}
+
+/// What `fetched` of an answer says: what the flow, named by an id, was fetched as, or nothing.
+fn fetched(found: &Found) -> Option<Value> {
+    let pinned = found.pinned.as_ref()?;
+    Some(json!([pinned.fetched.said()]))
 }
 
 impl Serving {
     /// Reads files away from whatever waits on nothing.
-    async fn reads<T: Send + 'static>(
-        &self,
-        workspace: &Path,
-        what: impl FnOnce(&Self, Place<'_>) -> T + Send + 'static,
-    ) -> T {
+    async fn reads<T: Send + 'static>(&self, what: impl FnOnce(&Self) -> T + Send + 'static) -> T {
         let serving = self.clone();
-        let catalog = Catalog::new(&self.places, Some(workspace.to_owned()));
-        let read = spawn_blocking(move || what(&serving, Place { catalog: &catalog }));
+        let read = spawn_blocking(move || what(&serving));
         read.await.expect("reading of flows does not panic")
     }
 
@@ -91,99 +112,153 @@ impl Serving {
         read_settings_json(&self.places.settings_toml()).unwrap_or_default()
     }
 
-    /// The flows on offer, those passed over, and the one last set up. No flow is a call of this
-    /// process, which is what `running` tells of.
-    pub async fn listed(&self, whose: Whose) -> Value {
-        let own = whose.own;
-        self.reads(&whose.workspace, move |serving, place| {
-            let flows = place.offers(own).into_iter();
-            let flows =
-                flows.map(|one| json!({"whose": one.whose, "name": one.name, "about": one.about}));
-            let skipped = place.skipped(own).into_iter();
-            let skipped = skipped.map(|(whose, one)| {
-                json!({"whose": whose, "at": one.at.to_string_lossy(), "why": one.why})
-            });
-            json!({
-                "flows": flows.collect::<Vec<_>>(),
-                "flow": setups::flow(&serving.settings(), &place.catalog.workspace),
-                "skipped": skipped.collect::<Vec<_>>(),
-                "running": [],
-            })
-        })
-        .await
-    }
-
-    /// What a flow on offer declares. One a client names by path or repository is never loaded.
-    pub async fn got(&self, whose: Whose, name: &str) -> Result<Value, RpcError> {
-        self.is_offered(&whose, name).await?;
-        let loaded = self.loaded(&whose.workspace, name).await?;
-        Ok(self.declared(&whose.workspace, name, &loaded).await)
-    }
-
-    async fn is_offered(&self, whose: &Whose, name: &str) -> Result<(), RpcError> {
-        let (said, own) = (name.to_owned(), whose.own);
-        let offered = self.reads(&whose.workspace, move |_, place| {
-            place.is_offered(&said, own)
-        });
-        offered.await.map_err(RpcError::not_found)
-    }
-
-    /// The flow of a name, and what it declares: 404 where it is not there or will not load.
-    async fn loaded(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), RpcError> {
-        let described = async {
-            let found = self.flows.find(workspace, name, NamedBy::User).await?;
-            let spec = (self.declares)(workspace).describe(&found).await?;
-            Ok((found, spec))
-        };
-        described.await.map_err(|why| cannot(name, &why))
-    }
-
-    async fn declared(
+    /// Where a flow is read for a call: on the machine of its flow_env, and None where that is made
+    /// for the epic alone.
+    async fn reached(
         &self,
-        workspace: &Path,
-        name: &str,
-        (found, spec): &(Found, FlowSpec),
-    ) -> Value {
-        let mut clis = self.installed.clis(workspace).await;
+        asked: &Asked,
+        refused: &impl Fn(Failure) -> RpcError,
+    ) -> Result<Reach, RpcError> {
+        let said = asked.flow_env.as_deref();
+        let reached = reach(&self.places, &asked.workspace, said).await;
+        reached.map_err(|why| match why.code {
+            Some(400) => RpcError::bad_request(why.message),
+            _ => refused(why),
+        })
+    }
+
+    /// The flow a call names: read where its flow_env is, fetched and set up where `load` is true;
+    /// where that flow_env is made for the epic alone, looked at on this machine.
+    async fn read(&self, asked: &Asked, load: bool) -> Result<Read, RpcError> {
+        self.read_as(asked, load, &|why| cannot(&asked.flow, &why))
+            .await
+    }
+
+    /// [`Self::read`], refused as `refused` has it.
+    async fn read_as(
+        &self,
+        asked: &Asked,
+        load: bool,
+        refused: &impl Fn(Failure) -> RpcError,
+    ) -> Result<Read, RpcError> {
+        let reach = self.reached(asked, refused).await?;
+        let found = match (reach.machine(), load) {
+            (Some(machine), true) => {
+                self.flows
+                    .find(reach.from(), &asked.flow, &machine, None)
+                    .await
+            }
+            (Some(machine), false) => self.flows.look(reach.from(), &asked.flow, &machine).await,
+            (None, _) => {
+                let from = &asked.workspace;
+                self.flows.look(from, &asked.flow, &Machine::Here).await
+            }
+        };
+        match found {
+            Ok(found) => Ok(Read { found, reach }),
+            Err(why) => {
+                reach.close().await;
+                Err(refused(why))
+            }
+        }
+    }
+
+    fn declares(&self, asked: &Asked, reach: &Reach) -> Arc<dyn Declares> {
+        (self.declares)(&asked.workspace, reach.far())
+    }
+
+    /// What a flow declares: from its `hmz.toml` alone without `load`; with it, its code run in a
+    /// worker where its flow_env is, or nothing run where that is made for the epic alone.
+    pub async fn got(&self, asked: Asked, load: bool) -> Result<Value, RpcError> {
+        let Read { found, reach } = self.read(&asked, load).await?;
+        let answered = match (load, &reach) {
+            (true, Reach::Unknown) | (false, _) => Ok(self.looked(&asked, &found, &reach)),
+            (true, _) => {
+                let described = self.declares(&asked, &reach).describe(&found).await;
+                match described {
+                    Ok(spec) => Ok(self.declared(&asked, &found, &spec).await),
+                    Err(why) => Err(cannot(&asked.flow, &why)),
+                }
+            }
+        };
+        reach.close().await;
+        answered
+    }
+
+    /// What a client is told of a flow whose code is not run: from its `hmz.toml`.
+    fn looked(&self, asked: &Asked, found: &Found, reach: &Reach) -> Value {
+        let mut said = self.heads(asked, found);
+        for one in ["resumable", "resumes", "agents", "envs", "params"] {
+            said.insert(one.into(), Value::Null);
+        }
+        said.insert("resumed".into(), json!(""));
+        if matches!(reach, Reach::Unknown) {
+            said.insert("unknown".into(), json!(true));
+        }
+        Value::Object(said)
+    }
+
+    /// What is said of a flow whether or not its code was run.
+    fn heads(&self, asked: &Asked, found: &Found) -> Map<String, Value> {
+        let known = Here::new(&self.places, &asked.workspace);
+        let settings = self.settings();
+        let remembered = setups::remembered(&known, &settings, &asked.workspace, &asked.flow);
+        let entries = found.entries.iter().map(|(key, name, description)| {
+            json!({"key": key, "name": name, "description": description})
+        });
+        let mut said = Map::new();
+        said.insert("name".into(), json!(found.name));
+        said.insert("description".into(), json!(found.description));
+        said.insert("ref".into(), json!(found.reference()));
+        said.insert("entries".into(), entries.collect());
+        said.insert("remembered".into(), remembered);
+        if let Some(fetched) = fetched(found) {
+            said.insert("fetched".into(), fetched);
+        }
+        said
+    }
+
+    async fn declared(&self, asked: &Asked, found: &Found, spec: &FlowSpec) -> Value {
+        let mut clis = self.installed.clis(&asked.workspace).await;
         clis.sort_by(|one, other| one.0.cmp(&other.0));
         let picked = spec.resumable.then(|| spec.r#ref.clone());
-        let (said, at, entry) = (name.to_owned(), found.at.clone(), found.entry.clone());
-        let read = self.reads(workspace, move |serving, place| {
-            let line = match package::read(&at) {
-                Ok(Kind::Flow(flow)) => about(&flow, &entry).to_owned(),
-                _ => String::new(),
-            };
-            let (places, workspace) = (&serving.places, &place.catalog.workspace);
-            let known = Here::new(places, workspace);
-            let settings = serving.settings();
-            let remembered = setups::remembered(&known, &settings, workspace, &said);
-            let picked = picked.and_then(|flow| epic::resumed(places, &flow, workspace));
-            let picks_up = picked
-                .as_ref()
-                .is_some_and(|one| epic::picks_up(places, one));
-            let picked = picked.map_or_else(String::new, |one| epic::name_of(&one));
-            (line, remembered, picked, picks_up)
-        });
-        let (line, remembered, resumed, resumes) = read.await;
+        let workspace = asked.workspace.clone();
+        let (resumed, resumes) = self
+            .reads(move |serving| {
+                let places = &serving.places;
+                let picked = picked.and_then(|flow| epic::resumed(places, &flow, &workspace));
+                let picks_up = picked
+                    .as_ref()
+                    .is_some_and(|one| epic::picks_up(places, one));
+                let picked = picked.map_or_else(String::new, |one| epic::name_of(&one));
+                (picked, picks_up)
+            })
+            .await;
         let agents = spec.agents.iter().map(|role| agent_role(role, &clis));
         let envs = spec
             .envs
             .iter()
             .map(env_role)
             .chain(spec.pools.iter().map(pool_role));
-        json!({
-            "name": name,
-            "ref": spec.r#ref,
-            // The flow's own line only where its `hmz.toml` gives none.
-            "description": if line.is_empty() { &spec.description } else { &line },
-            "resumable": spec.resumable,
-            "resumes": resumes,
-            "resumed": resumed,
-            "agents": agents.collect::<Vec<_>>(),
-            "envs": envs.collect::<Vec<_>>(),
-            "params": spec.params,
-            "remembered": remembered,
-        })
+        let mut said = self.heads(asked, found);
+        // The entry's own name and line where its `hmz.toml` gives them, else the function's.
+        if found.name.is_empty() || found.name == found.place {
+            said.insert("name".into(), json!(spec.name));
+        }
+        if found.description.is_empty() {
+            said.insert("description".into(), json!(spec.description));
+        }
+        said.insert("ref".into(), json!(spec.r#ref));
+        said.insert("resumable".into(), json!(spec.resumable));
+        said.insert("resumes".into(), json!(resumes));
+        said.insert("resumed".into(), json!(resumed));
+        said.insert("agents".into(), agents.collect());
+        said.insert("envs".into(), envs.collect());
+        said.insert(
+            "params".into(),
+            serde_json::to_value(&spec.params).unwrap_or_default(),
+        );
+        Value::Object(said)
     }
 
     /// Checks what a workspace is to run a flow with. Nothing is written before
@@ -206,15 +281,6 @@ impl Serving {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let named = flow.clone();
-        let offered = self.reads(workspace, move |_, place| {
-            let mut offers = place.offers(true).into_iter();
-            match offers.any(|one| one.name == named) {
-                true => Ok(()),
-                false => Err(place.not_offered(&named, true)),
-            }
-        });
-        offered.await.map_err(RpcError::not_found)?;
         let given = match said.get("agents") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(given)) => given.clone(),
@@ -223,11 +289,22 @@ impl Serving {
                 return Err(RpcError::bad_request(why));
             }
         };
-        let loaded = self.loaded(workspace, &flow).await?;
+        let asked = Asked {
+            workspace: workspace.to_owned(),
+            flow: flow.clone(),
+            flow_env: None,
+        };
+        let Read { found, reach } = self.read(&asked, true).await?;
+        let described = self.declares(&asked, &reach).describe(&found).await;
+        reach.close().await;
+        let spec = described.map_err(|why| cannot(&flow, &why))?;
         let known = Here::new(&self.places, workspace);
-        let agents = set_agents(&known, &flow, &loaded.1.agents, given)?;
+        let agents = set_agents(&known, &flow, &spec.agents, given)?;
         let Some(Value::Object(budget)) = said.get("budget").filter(|one| is_limit(one)) else {
-            let why = format!("{flow} needs at least one limit on what it may spend.");
+            let why = format!(
+                "{} needs at least one limit on what it may spend.",
+                plain(&flow)
+            );
             return Err(RpcError::bad_request(why));
         };
         let backup = named_targets(said.get("backup"))?;
@@ -249,7 +326,7 @@ impl Serving {
             profile_environment: is_on("profile_environment"),
             backup,
         };
-        Ok(((flow, setup), loaded))
+        Ok(((flow, setup), (found, spec)))
     }
 
     /// Writes down what [`Self::remembers`] checked.
@@ -267,12 +344,18 @@ impl Serving {
         workspace: &Path,
         said: &Map<String, Value>,
     ) -> Result<Value, RpcError> {
-        let ((flow, setup), loaded) = self.sets_up(workspace, said).await?;
+        let ((flow, setup), (found, spec)) = self.sets_up(workspace, said).await?;
         self.remember(workspace, &flow, setup).await?;
-        Ok(self.declared(workspace, &flow, &loaded).await)
+        let asked = Asked {
+            workspace: workspace.to_owned(),
+            flow,
+            flow_env: None,
+        };
+        Ok(self.declared(&asked, &found, &spec).await)
     }
 
-    /// Checks an epic as its start would, starting nothing.
+    /// Checks an epic as its start would, starting nothing: it reaches the flow_env given to read
+    /// the flow there, and makes none.
     pub async fn checked(
         &self,
         workspace: &Path,
@@ -280,14 +363,6 @@ impl Serving {
         admission: &dyn Admission,
     ) -> Result<Value, RpcError> {
         let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
-        // Read as a ref is, spaces around it aside: a check reaches no other machine.
-        if stripped(flow).starts_with("git+") {
-            let why = unprotected(flow).unwrap_or_else(|| {
-                let flow = plain(flow);
-                format!("{flow} is fetched from another machine; check it once fetched.")
-            });
-            return Err(RpcError::bad_request(why));
-        }
         let is_text = |one: &Value| match one {
             Value::Array(all) => all.iter().all(Value::is_string),
             one => one.is_string(),
@@ -310,56 +385,83 @@ impl Serving {
         named_targets(said.get("backup"))?;
         // Read ahead of the flow: what is no environment at all is refused whatever it is for.
         let known = Here::new(&self.places, workspace);
-        let flow_env = read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
+        let flow_env_read = read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
         let given = said.get("params").and_then(Value::as_object);
         let given = given.cloned().unwrap_or_default();
-        let described = async {
-            let found = self.flows.find(workspace, flow, NamedBy::User).await?;
-            let both = (self.declares)(workspace).both(&found, given).await?;
-            Ok::<_, Failure>((found, both))
+        let asked = Asked {
+            workspace: workspace.to_owned(),
+            flow: flow.to_owned(),
+            flow_env: Some(flow_env.to_owned()).filter(|one| !one.is_empty()),
         };
-        let (found, (spec, params)) = described
-            .await
-            .map_err(|why| RpcError::bad_request(why.message))?;
-        let loaded = (found, spec);
-        if let (Some(role), Some(given)) = (&loaded.1.flow_env, &flow_env) {
+        // What stands in the way of reading the flow is told in the words of a start.
+        let as_started = |why: Failure| RpcError::bad_request(why.message);
+        let Read { found, reach } = self.read_as(&asked, true, &as_started).await?;
+        if matches!(reach, Reach::Unknown) {
+            let mut answer = Map::new();
+            answer.insert("flow".into(), json!(flow));
+            answer.insert("ref".into(), json!(found.reference()));
+            answer.insert("declared".into(), self.looked(&asked, &found, &reach));
+            answer.insert("names".into(), json!({}));
+            answer.insert("budget".into(), Value::Null);
+            answer.insert("backup".into(), json!([]));
+            answer.insert("unreadable".into(), json!(""));
+            // As the settings stand: nothing of the flow is known to say more.
+            let strict = crate::run::setting::Strict::read(&self.settings());
+            answer.insert("strict_cost_caps".into(), strict.to_json());
+            answer.insert("holders".into(), json!({}));
+            answer.insert("unknown".into(), json!(true));
+            return Ok(Value::Object(answer));
+        }
+        let both = self.declares(&asked, &reach).both(&found, given).await;
+        reach.close().await;
+        let (spec, params) = both.map_err(|why| RpcError::bad_request(why.message))?;
+        if let (Some(role), Some(given)) = (&spec.flow_env, &flow_env_read) {
             holds_flow_env(flow, role, given).map_err(RpcError::bad_request)?;
         }
         let start = Start {
             workspace: workspace.to_owned(),
-            flow: loaded.0.clone(),
-            spec: loaded.1.clone(),
+            flow: found.clone(),
+            spec: spec.clone(),
             params,
             said: said.clone(),
         };
         // Both start drivers to ask, which take their time.
-        let declared = async { Ok(self.declared(workspace, flow, &loaded).await) };
+        let declared = async { Ok(self.declared(&asked, &found, &spec).await) };
         let (mut answer, declared) = tokio::try_join!(admission.check(start), declared)?;
         answer.insert("flow".into(), json!(flow));
-        answer.insert("ref".into(), json!(loaded.1.r#ref));
-        if let Some(pinned) = &loaded.0.pinned {
-            answer.insert("fetched".into(), json!([pinned.fetched.said()]));
+        answer.insert("ref".into(), json!(spec.r#ref));
+        if let Some(fetched) = fetched(&found) {
+            answer.insert("fetched".into(), fetched);
         }
         answer.insert("declared".into(), declared);
         Ok(Value::Object(answer))
     }
 
-    /// What a flow is set up with, as its own params class writes it back.
-    pub async fn params(
-        &self,
-        whose: Whose,
-        name: &str,
-        given: Map<String, Value>,
-    ) -> Result<Value, RpcError> {
-        self.is_offered(&whose, name).await?;
-        let found = self.flows.find(&whose.workspace, name, NamedBy::User).await;
-        let found = found.map_err(|why| cannot(name, &why))?;
-        let declares = (self.declares)(&whose.workspace);
-        match declares.params(&found, given).await {
-            Ok(params) => Ok(json!({ "params": params })),
-            Err(why) if why.kind == "ParamsError" => Err(RpcError::bad_request(first_of(&why))),
-            Err(why) => Err(cannot(name, &why)),
+    /// What a flow is set up with, as its own params class writes it back: read where `flow.get`
+    /// with `load` reads it, and refused `409` for a flow_env made for the epic alone.
+    pub async fn params(&self, asked: Asked, given: Map<String, Value>) -> Result<Value, RpcError> {
+        let Read { found, reach } = self.read(&asked, true).await?;
+        if matches!(reach, Reach::Unknown) {
+            let why = format!(
+                "{}: what the flow declares is told once an epic of it has started in that flow_env",
+                plain(&asked.flow)
+            );
+            return Err(RpcError::conflict(why));
         }
+        let declares = self.declares(&asked, &reach);
+        let said = declares.params(&found, given).await;
+        reach.close().await;
+        let mut answer = match said {
+            Ok(params) => json!({ "params": params }),
+            Err(why) if why.kind == "ParamsError" => {
+                return Err(RpcError::bad_request(first_of(&why)));
+            }
+            Err(why) => return Err(cannot(&asked.flow, &why)),
+        };
+        if let Some(fetched) = fetched(&found) {
+            answer["fetched"] = fetched;
+        }
+        Ok(answer)
     }
 
     /// The coding agents, and what an environment may be put on.
@@ -382,8 +484,9 @@ impl Serving {
         said: &Map<String, Value>,
     ) -> Result<Value, RpcError> {
         let (agents, envs) = (texts(said, "agents")?, texts(said, "envs")?);
-        self.reads(workspace, move |serving, place| {
-            let known = Here::new(&serving.places, &place.catalog.workspace);
+        let workspace = workspace.to_owned();
+        self.reads(move |serving| {
+            let known = Here::new(&serving.places, &workspace);
             let agents = parse_agents(&known, &agents).map_err(RpcError::bad_request)?;
             let envs = parse_envs(&known, &envs).map_err(RpcError::bad_request)?;
             let agents = agents.into_iter().map(|one| {
@@ -412,21 +515,6 @@ impl Serving {
         })
         .await
     }
-
-    /// Copies a flow among the workspace's own.
-    pub async fn forked(&self, workspace: &Path, flow: &str) -> Result<Value, RpcError> {
-        let named = flow.to_owned();
-        let forked = self.reads(workspace, move |serving, place| {
-            forking::fork(&place, &serving.places.flows_dir(), &named)
-        });
-        let (at, name) = forked.await.map_err(RpcError::bad_request)?;
-        let at = at.to_string_lossy();
-        Ok(json!({"said": format!("copied {flow} to {at}"), "at": at, "name": name}))
-    }
-}
-
-fn cannot(name: &str, why: &Failure) -> RpcError {
-    RpcError::not_found(format!("{name} cannot be set up: {why}"))
 }
 
 /// The first value refused, after where it is, and the whole message where none is told apart.

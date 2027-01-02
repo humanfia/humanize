@@ -148,8 +148,8 @@ _SAYS = {
 
 
 def _own(world: World, name: str, source: str) -> None:
-    """Puts one of the page's flows among the project's own, as `@local/<name>`."""
-    flow = world.workspace / ".hmz" / "flows" / name
+    """Puts one of the page's flows among the project's own, as `./flows/<name>`."""
+    flow = world.workspace / "flows" / name
     flow.mkdir(parents=True)
     write_flow(flow, source)
 
@@ -161,7 +161,7 @@ def test_a_machine_without_what_the_role_needs_is_refused(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/train",
+            "./flows/train",
             "-a",
             f"coder={AGENT}",
             "-e",
@@ -183,7 +183,7 @@ def test_one_session_plans_here_and_builds_in_a_worktree(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/plan_then_build",
+            "./flows/plan_then_build",
             "-a",
             f"coder={AGENT}",
             "-p",
@@ -197,7 +197,7 @@ def test_one_session_plans_here_and_builds_in_a_worktree(world: World) -> None:
 def test_the_moved_session_is_one_conversation_in_the_app(world: World) -> None:
     _own(world, "plan_then_build", _PLAN_THEN_BUILD)
     world.says(_SAYS)
-    name = world.epic("@local/plan_then_build", _TASK)
+    name = world.epic("./flows/plan_then_build", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         sessions = page.locator("[data-hmz=graph-session]")

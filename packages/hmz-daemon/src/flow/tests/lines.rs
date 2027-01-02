@@ -346,7 +346,12 @@ async fn a_call_waits_for_what_is_given_up_too() {
     let talk = crate::flow::talk::Talk::keeping(150_000);
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(200_000));
-    let waiting = talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    let waiting = talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams {
+        at,
+        entry,
+        place: None,
+        root: None,
+    }));
     let line = json!({"jsonrpc": "2.0", "id": "a", "method": "echo", "params": {"text": "x"}});
     let line = line.to_string();
     let began = tokio::time::Instant::now();
@@ -367,7 +372,12 @@ async fn a_call_there_is_no_room_for_is_not_lost() {
     let talk = crate::flow::talk::Talk::new();
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(63_000));
-    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams {
+        at,
+        entry,
+        place: None,
+        root: None,
+    }));
     let takes = async |id: &str| {
         let line = json!({
             "jsonrpc": "2.0", "id": id, "method": "worker.take",
@@ -391,7 +401,12 @@ async fn nothing_is_kept_of_what_is_never_said() {
     let talk = crate::flow::talk::Talk::keeping(150_000);
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(200_000));
-    let waiting = talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    let waiting = talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams {
+        at,
+        entry,
+        place: None,
+        root: None,
+    }));
     assert!(talk.blobs.has_room().is_err());
     talk.gives_up(&waiting.id);
     talk.blobs.has_room().unwrap();
@@ -433,7 +448,12 @@ async fn calls_that_nearly_fill_a_line_are_all_handed_out() {
         let talk = crate::flow::talk::Talk::new();
         for size in [32_000, size] {
             let (at, entry) = ("/flow".into(), "x".repeat(size));
-            talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+            talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams {
+                at,
+                entry,
+                place: None,
+                root: None,
+            }));
         }
         let mut came = 0;
         for _ in 0..2 {
@@ -454,7 +474,12 @@ async fn a_long_call_names_its_blobs_where_they_stand() {
     let talk = crate::flow::talk::Talk::keeping(150_000);
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(200_000));
-    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams {
+        at,
+        entry,
+        place: None,
+        root: None,
+    }));
     let take = json!({
         "jsonrpc": "2.0", "id": "t", "method": "worker.take",
         "params": {"protocol": "1", "wait": 0},
@@ -491,6 +516,8 @@ async fn a_call_is_given_up_once() {
         crate::wire::flow::FlowDescribeParams {
             at: "/flow".into(),
             entry: "FLOW".into(),
+            place: None,
+            root: None,
         },
     ));
     let id = waiting.id.clone();
@@ -517,6 +544,8 @@ async fn a_worker_is_told_to_stop_once_it_answered_all_it_was_handed() {
         crate::wire::flow::FlowDescribeParams {
             at: "/flow".into(),
             entry: "FLOW".into(),
+            place: None,
+            root: None,
         },
     ));
     let (nobody, speaker) = (Nobody, crate::flow::talk::Speaker::default());
@@ -647,7 +676,7 @@ proptest! {
                 .iter()
                 .map(|entry| {
                     let (at, entry) = ("/flow".into(), entry.clone());
-                    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }))
+                    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry, place: None, root: None }))
                 })
                 .collect();
             let take = json!({

@@ -94,7 +94,7 @@ To use the container, start a new chat, click the environment chip, pick `sandbo
 
 Official flows run in the folder where you start them. To run an epic on another machine, the flow must declare an environment.
 
-1. Save this flow in your project as `.hmz/flows/on_box/__init__.py`:
+1. Save this flow in your project as `flows/on_box/__init__.py`:
 
 ```python
 """One agent does the task in an environment you choose."""
@@ -136,28 +136,27 @@ async def on_box(
         await builder.run(task, session=session)
 ```
 
-Then describe it in `.hmz/flows/on_box/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/on_box`.
+Then describe it in `flows/on_box/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `./flows/on_box`.
 
 ```toml
 format = "0"
 type = "flow"
-id = "on_box"
 name = "On box"
 
-[entries.on_box]
+[entries.main]
 function = "__init__:on_box"
 ```
 
-2. Click **New epic** and pick `@local/on_box`.
+2. Click **New epic** and pick `./flows/on_box`.
 3. On the `box` row, set **Driver** to **SSH host**, **Runtime** to `gpu-box`, and **Directory** to `~/shop`.
 4. Set a budget, type the task, and send it.
 
-![The New epic form for @local/on_box: the box row is set to SSH host, gpu-box and ~/shop](/shots/tutorials-work-on-a-server-epic.svg)
+![The New epic form for ./flows/on_box: the box row is set to SSH host, gpu-box and ~/shop](/shots/tutorials-work-on-a-server-epic.svg)
 
 From the command line, pass `-e` to fill the `box` row:
 
 ```sh
-hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f ./flows/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
 ![hmz run running the flow: the agent reads, edits and tests on gpu-box, then reports what it did](/shots/tutorials-work-on-a-server-exec.svg)

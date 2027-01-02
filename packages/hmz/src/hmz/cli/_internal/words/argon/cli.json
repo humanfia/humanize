@@ -559,6 +559,11 @@
    "wants": "With `--json`, a refusal, a target not reached or a line found wrong once read is one object whose `error` field holds a `code` and a `message`; a command that writes to several targets, given more than one `-t`/`--target`, answers for each in `targets`.",
    "where": "CLI text (packages/hmz/src/hmz/cli/commands/help.py)",
    "text": "With `--json`, a refusal, a target not reached or a line found wrong once read is one object whose `error` field holds a `code` and a `message`; a command that writes to several targets, given more than one `-t`/`--target`, answers for each in `targets`."
+  },
+  {
+   "wants": "where a machine's driver was found",
+   "where": "CLI text (machine)",
+   "text": "builtin or user"
   }
  ]
 }

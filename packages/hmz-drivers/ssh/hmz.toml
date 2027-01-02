@@ -12,6 +12,7 @@ object = "ssh_driver:SSHDriver"
 env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "accelerated"
 here-default = false
+standing = true
 # `-e box=ssh@[me@gpu-box:2222]/srv/x`: a host nobody saved, as `[user@]host[:port]` or an
 # alias of the user's ssh config -- never beginning with `-`, which `ssh` would read as an
 # option.

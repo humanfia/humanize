@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -27,14 +27,14 @@
      "kind": "cli",
      "name": "noticed"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -92,14 +92,14 @@
      "kind": "cli",
      "name": "midway"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -141,7 +141,8 @@
       "id": 0,
       "name": "heeds",
       "parent": null,
-      "ref": "watched:heeds",
+      "ref": "<root>/project/watched:heeds",
+      "resumable": false,
       "seconds": "<float>",
       "total": null
      }
@@ -166,7 +167,7 @@
     "epic_kind": "flow",
     "flow": "./watched:heeds",
     "flows": [
-     "watched:heeds"
+     "<root>/project/watched:heeds"
     ],
     "pending": [
      {
@@ -232,14 +233,14 @@
      "kind": "cli",
      "name": "after"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -424,7 +425,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./watched:heeds\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"watched:heeds\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"scout\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}, {\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./watched:heeds\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/watched:heeds\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"scout\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}, {\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   }
  },
  "told": [
@@ -436,7 +437,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -472,7 +473,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:heeds",
+     "ref": "<root>/project/watched:heeds",
      "resume": "",
      "roles": [
       "scout",
@@ -669,7 +670,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:heeds",
+     "ref": "<root>/project/watched:heeds",
      "resume": "",
      "roles": [
       "scout",
@@ -758,7 +759,7 @@
      "kind": "cli",
      "name": "midway",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -794,7 +795,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:heeds",
+     "ref": "<root>/project/watched:heeds",
      "resume": "",
      "roles": [
       "scout",
@@ -839,7 +840,8 @@
        "id": 0,
        "name": "heeds",
        "parent": null,
-       "ref": "watched:heeds",
+       "ref": "<root>/project/watched:heeds",
+       "resumable": false,
        "since": "<float>",
        "total": null
       }
@@ -975,7 +977,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:heeds",
+     "ref": "<root>/project/watched:heeds",
      "resume": "",
      "roles": [
       "scout",
@@ -1027,7 +1029,7 @@
      "kind": "cli",
      "name": "after",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -1063,7 +1065,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:heeds",
+     "ref": "<root>/project/watched:heeds",
      "resume": "",
      "roles": [
       "scout",
@@ -1279,7 +1281,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:heeds",
+     "ref": "<root>/project/watched:heeds",
      "resume": "",
      "roles": [
       "scout",

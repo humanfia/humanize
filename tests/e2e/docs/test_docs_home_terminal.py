@@ -133,7 +133,7 @@ def _staged(
 async def _sent_back(pilot: Pilot[None], app: Humanize) -> None:
     """Hands the flow the task and waits for its second round: the actor working again."""
     await shows(pilot, MODEL)
-    # Set up as its `/flow rlar` page would leave it: an agent a role, and a budget.
+    # Set up as its `/flow <id>` page would leave it: an agent a role, and a budget.
     from pathlib import Path
 
     from tests.support.kept import Settings

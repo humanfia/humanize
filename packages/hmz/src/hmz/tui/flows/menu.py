@@ -2,6 +2,11 @@
 
 The pages and what is done on them, the switches a flow is set up with, and the sheet they are all
 drawn on (:class:`Flows`), with what it holds until it is saved.
+
+Three pages: **Catalogue**, the flows the catalogue lists, and a path or an id typed; **a flow
+picked**, what its hmz.toml says of it -- no code of it fetched or run -- with
+what loading it does said beside the key that loads it; and **its roles**, what
+it runs on, once it is loaded, with what was fetched to load it said under them.
 """
 
 from __future__ import annotations
@@ -9,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import json
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
 from rich.markup import escape
@@ -21,7 +25,6 @@ from textual.widgets.option_list import Option
 from hmz.sdk.frontend import Runs
 from hmz.sdk.frontend import runs_read as read_back
 from hmz.sdk.frontend import runs_written as written
-from hmz.tui import humanfia
 from hmz.tui.pick.agents import Agent, complete, settled
 from hmz.tui.pick.backups import Targets
 from hmz.tui.pick.calls import LOCAL_DAEMON
@@ -29,19 +32,20 @@ from hmz.tui.pick.flowsetup import (
     Budgeted,
     Chosen,
     Configures,
+    declaration,
     declared_of,
     forget_declared,
     params_model,
     params_of,
     params_refused,
     setting,
+    told,
 )
 from hmz.tui.pick.form import Drafts
 from hmz.tui.pick.marks import (
     _APART_MARK,
     _DOT,
     _DROPS,
-    _INFORCE,
     _NO,
     _OPENS,
     _YES,
@@ -53,30 +57,13 @@ from hmz.tui.pick.marks import (
 )
 from hmz.tui.pick.placing import Placing
 from hmz.tui.pick.runtimes import read_drivers, read_machines
-from hmz.tui.pick.sheet import _ACT_ADD, _ACT_REMOVE, _ACT_SAVE, Action, Key
+from hmz.tui.pick.sheet import _ACT_SAVE, Action, Key
 from hmz.tui.words import t
 
-from .questions import Fetches, Removes
-from .shelf import FAILS, Shelf, _rows, _text, fetchable
-from .wording import (
-    _BROKEN,
-    _FETCHED,
-    _NEWER,
-    _listed_chip,
-    _searched,
-    _spending,
-    _wont_load,
-    about_flow,
-    flow_line,
-    offered,
-    origin_said,
-    passed_over,
-    runs_as_you,
-    standing,
-    version_marks,
-    where_cut,
-    where_from,
-)
+from .questions import Names
+from .refs import fetched, runs_there
+from .shelf import FAILS, Shelf, _rows, _text
+from .wording import _spending, _wont_load, passed_over
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -86,35 +73,20 @@ if TYPE_CHECKING:
     from textual.await_complete import AwaitComplete
 
     from hmz.sdk.frontend import Budget, Model
+    from hmz.tui.model.flows import Declaration
     from hmz.tui.pick.flowsetup import Declared
     from hmz.tui.pick.marks import Drop
     from hmz.tui.pick.sheet import Sheet
 
-    from .shelf import Flowverse, Index, Installed, Offer, Version
-
-__all__ = ["HOME", "INSTALLED", "VERSES", "Flows", "Lists"]
+__all__ = ["CATALOGUE", "PICKED", "ROLES", "Flows", "Lists", "machine_of"]
 
 
-#: The pages, by what each is called on the screen and in the code alike. The first screen of
-#: the two that are lists; what is installed; what a flow runs on; the flowverses; one
-#: flowverse's flows; and one flow's versions.
-HOME, INSTALLED, ROLES, VERSES, VERSE, VERSIONS = (
-    "home",
-    "installed",
-    "roles",
-    "verses",
-    "verse",
-    "versions",
-)
+#: The pages, by what each is called on the screen and in the code alike: what the catalogue
+#: lists, one flow picked and not loaded, and what a loaded flow runs on.
+CATALOGUE, PICKED, ROLES = "catalogue", "picked", "roles"
 
 #: The page each goes back out to.
-_UP = {
-    INSTALLED: HOME,
-    VERSES: HOME,
-    ROLES: INSTALLED,
-    VERSE: VERSES,
-    VERSIONS: VERSE,
-}
+_UP = {PICKED: CATALOGUE, ROLES: CATALOGUE}
 
 #: The rows of the roles page that are about the run rather than any role: what the flow
 #: itself takes, what a run may spend, whether its flow and its environment are each profiled
@@ -137,71 +109,61 @@ _PROFILING = {
 _BACKING = f"{_APART_MARK}backup"
 
 #: What each button under a page is known by, beside the ones `/settings` has.
-_ACT_MORE, _ACT_UPDATE, _ACT_UNINSTALL, _ACT_COPY = (
-    "more",
-    "update",
-    "uninstall",
-    "copy",
-)
-_ACT_INSTALL, _ACT_FETCH = "install", "fetch"
+_ACT_TYPE, _ACT_LOAD = "type", "load"
 #: Saving what a flow is set up with, without choosing it to run.
 _ACT_KEEP = "keep-setup"
 
-#: What the menu of a flow or a flowverse opens it with, and copies of it.
+#: What the menu of a flow opens it with, and copies of it.
 _ACT_OPEN, _ACT_NAME = "open", "copy-name"
 
+#: The row of a flow picked that loads the entry its reference names.
+_NAMED = f"{_APART_MARK}named"
 
-#: The cards of the first screen: what each page is called, its mark -- a point for what
-#: runs, a square for what is kept -- and what it is for.
-_CARDS = (
-    (
-        INSTALLED,
-        "Installed",
-        humanfia.POINT,
-        "flows ready to run, those installed and your own",
-    ),
-    (
-        VERSES,
-        "Flowverses",
-        humanfia.SQUARE,
-        "where flows are installed and updated from",
-    ),
-)
+
+def machine_of(daemon: str) -> str:
+    """The machine a daemon's flows run on, as it is called beside the key that loads one.
+
+    Args:
+      daemon: The daemon, by name.
+
+    Returns:
+      `this machine` for this machine's own, else the daemon's name.
+    """
+    return t("this machine") if daemon == LOCAL_DAEMON else daemon
 
 
 @runtime_checkable
 class Lists(Protocol):
-    """A sheet holding what it read off the disk about flows: installed, and listed.
+    """A sheet holding what it read of the daemon about flows.
 
-    The one thing anything outside it needs: the list was read once, and a fetch or an install
-    landing underneath makes it wrong. This is how such a sheet is told so, without whatever
-    fetched having to know which sheets there are or how each keeps its list.
+    The one thing anything outside it needs: the list was read once, and a set-up landing
+    underneath makes it wrong. This is how such a sheet is told so, without whatever changed
+    it having to know which sheets there are or how each keeps its list.
     """
 
     def reread(self) -> None:
-        """Drops what was read off the disk and draws the list again."""
+        """Drops what was read and draws the list again."""
 
 
 class Flows(Drafts[Chosen]):
-    """Which flow runs, what each of its roles is, and where flows come from: `/flow`.
+    """Which flow runs and what each of its roles is: `/flow`.
 
-    Opened on what is installed, with the first screen -- the two pages, as cards -- a step
-    out: what somebody types `/flow` for is a flow to run, and the flowverses are where they go
-    when the one they want is not there yet. Opened straight into what a flow runs on for a
-    flow that was named, and while one runs, where choosing another is not offered: a flow is
-    chosen in order to be started, and there is one going. Esc then leaves rather than going
-    back to a list nobody walked through.
+    Opened on what the catalogue lists, where a flow is picked or a path or an id typed; a
+    flow picked is shown from what its hmz.toml says, and loaded -- its code fetched and run
+    on the machine it runs on -- only on the key that says so. Opened straight into what a
+    flow runs on for the flow in force and while one runs, where choosing another is not
+    offered: a flow is chosen in order to be started, and there is one going. Esc then leaves
+    rather than going back to a list nobody walked through.
 
     What it holds is a draft of the flow and its roles, landing together from the save button
-    or when saving is confirmed on the way out. What is installed, updated, fetched or taken
-    away lands as it is asked for.
+    or when saving is confirmed on the way out.
     """
 
     class Told(Message):
-        """What was done as it was asked for -- installed, fetched, removed -- for the transcript.
+        """What was done as it was asked for -- a set-up saved, a flow fetched -- to be said.
 
         Posted to the interface rather than answered: the menu answers with the flow it was
-        saved holding, or with nothing, and what happened to the flowverses happened either way.
+        saved holding, or with nothing, and what was done was done either way.
         """
 
         def __init__(self, lines: tuple[str, ...]) -> None:
@@ -230,14 +192,15 @@ class Flows(Drafts[Chosen]):
         unavailable: frozenset[str] = frozenset(),
         running: bool = False,
         inside: bool = False,
-        page: str = INSTALLED,
+        picked: str = "",
         daemon: str = LOCAL_DAEMON,
         workspace: str | None = None,
     ) -> None:
         """Initializes the menu on what is set up now.
 
         Args:
-          flow: The flow running now, or the one this workspace is set up to run.
+          flow: The flow running now, or the one this workspace is set up to run, which has
+            been loaded; "" for none.
           runs: What each of its agent roles runs, by role.
           params: What the flow itself is set up with, for one that takes params.
           agents: The backends offered here, and what each of them says it runs.
@@ -254,13 +217,11 @@ class Flows(Drafts[Chosen]):
             `settings.get` answers `backup`: read off the loop by whoever opens the menu.
           unavailable: The optional backends among them that still need installing.
           running: Whether a flow is running, which is what takes the other pages away.
-          inside: Whether to open on what the flow runs on rather than on a list, for a menu
-            opened already naming one -- a flow that was named has been chosen.
-          page: Which page to open on otherwise: what is installed, or the flowverses.
-          daemon: The daemon whose flows and flowverses these are, by name: this machine's
-            unless another is named.
-          workspace: The directory set up and copied into, or None for the one the
-            interface runs in.
+          inside: Whether to open on what the flow runs on rather than on a list.
+          picked: A flow named and not loaded, to open on what its hmz.toml says, or "".
+          daemon: The daemon whose flows these are, by name: this machine's unless another
+            is named.
+          workspace: The directory set up, or None for the one the interface runs in.
         """
         super().__init__()
         self._agents = dict(agents)
@@ -306,27 +267,17 @@ class Flows(Drafts[Chosen]):
             self._envs = self._placed(flow)
             self._params = params_of(flow, self._held(flow).get("params") or {})
             self._budget, self._profiled, self._backup = _about_a_run(self._held(flow))
-        #: What the menu opened holding, which it goes back to where the flow it is holding
-        #: instead is uninstalled from under it: a draft of a flow that is gone is nothing
-        #: to save.
-        self._opened = (
-            flow,
-            self._declared,
-            dict(self._runs),
-            dict(self._envs),
-            self._params,
-            self._budget,
-            dict(self._profiled),
-            self._backup,
-        )
         #: Whether what the flow runs on is the whole of this menu, there being no list
-        #: behind it to step back to: while a flow runs, and for a flow that was named.
+        #: behind it to step back to: while a flow runs, and for the flow in force opened.
         self._only = running or inside
-        self._page = ROLES if self._only else page
-        #: The flowverse and the flow of it being read, on the pages about one of them.
-        self._verse = ""
-        self._listed = ""
-        #: What was read off the disk, once per opening and again after anything lands.
+        #: The flow picked and not loaded, and what its hmz.toml says -- or why the daemon
+        #: would not say. Asked off the event loop before the menu opens.
+        self._picked = picked
+        self._told_of: Declaration | str | None = (
+            told(picked, daemon) if picked else None
+        )
+        self._page = ROLES if self._only else (PICKED if picked else CATALOGUE)
+        #: What was read of the daemon, once per opening and again after anything lands.
         self._shelf = Shelf(daemon, workspace)
         #: The row each page's cursor was last on, by id, for when it is gone back into.
         self._cursors: dict[str, str] = {}
@@ -334,7 +285,7 @@ class Flows(Drafts[Chosen]):
         self._aim = ""
         #: What became of the last thing done, said under the list.
         self._said = ""
-        #: What is being done off the loop now -- an install, a fetch -- or "" for nothing:
+        #: What is being done off the loop now -- loading a flow, saving a set-up -- or "":
         #: one at a time, and said under the list while it runs.
         self._busy = ""
         #: What is worth saying again in the transcript once the menu is done with.
@@ -407,37 +358,16 @@ class Flows(Drafts[Chosen]):
         own = (one for one in self._declared.own if self._envs.get(one))
         return (*self._declared.places, *own)
 
-    # -- What is read off the disk -----------------------------------------------------------
-
-    def _all(self) -> list[Offer]:
-        """Every flow there is to run, read once."""
-        return self._shelf.all()
-
-    def _installs(self) -> dict[tuple[str, str], Installed]:
-        """Every flow installed out of a flowverse, by flowverse and id, read once."""
-        return self._shelf.installs()
-
-    def _updates(self) -> dict[tuple[str, str], str]:
-        """The newer version each installed flow's flowverse lists, by flowverse and flow."""
-        return self._shelf.updates()
-
-    def _index(self, verse: str) -> Index:
-        """What one flowverse lists, read once."""
-        return self._shelf.index(verse)
-
-    def _places_of_flows(self) -> list[Flowverse]:
-        """Every flowverse but your own two, which are places flows are kept in, read once."""
-        return self._shelf.verses()
+    # -- What is read of the daemon ---------------------------------------------------------
 
     def _forgets(self) -> None:
-        """Drops everything read off the disk, which something landing has made wrong."""
+        """Drops everything read of the daemon, which something landing has made wrong."""
         self._shelf.forgets()
 
     def reread(self) -> None:
-        """Drops what was read before a fetch landed, and draws the page again.
+        """Drops what was read before something landed, and draws the page again.
 
-        What the flow in force declares too: an update may have just changed it, and it is
-        asked again off the event loop.
+        What the flow in force declares too: it is asked again off the event loop.
         """
         self._forgets()
         forget_declared()
@@ -465,19 +395,15 @@ class Flows(Drafts[Chosen]):
 
     def _key(self) -> str:
         """Which list the page drawn is, for remembering where its cursor was."""
-        if self._page == VERSE:
-            return f"{VERSE}:{self._verse}"
-        if self._page == VERSIONS:
-            return f"{VERSIONS}:{self._verse}/{self._listed}"
+        if self._page == PICKED:
+            return f"{PICKED}:{self._picked}"
         return self._page
 
-    def _goes(self, page: str, *, verse: str = "", listed: str = "") -> None:
+    def _goes(self, page: str) -> None:
         """Turns to another page, leaving what was typed and said on the one left behind.
 
         Args:
           page: The page.
-          verse: The flowverse it is about, for the pages about one.
-          listed: The flow of it, for the page of one flow's versions.
         """
         listing = self.query_one("#choices", OptionList)
         self._follows(listing)
@@ -487,10 +413,6 @@ class Flows(Drafts[Chosen]):
         listing.clear_options()
         self._drawn = None
         self._page = page
-        if verse:
-            self._verse = verse
-        if listed:
-            self._listed = listed
         self._fill()
         self._settles_focus()
 
@@ -555,12 +477,9 @@ class Flows(Drafts[Chosen]):
         self.query_one("#asked", Label).update(self.crumb())
         self.query_one("#about", Label).update(self._about())
         {
-            HOME: self._fill_home,
-            INSTALLED: self._fill_installed,
+            CATALOGUE: self._fill_catalogue,
+            PICKED: self._fill_picked,
             ROLES: self._fill_roles,
-            VERSES: self._fill_verses,
-            VERSE: self._fill_verse,
-            VERSIONS: self._fill_versions,
         }[self._page]()
 
     # -- The way across the top -------------------------------------------------------------
@@ -579,12 +498,9 @@ class Flows(Drafts[Chosen]):
     def _title(self, page: str) -> str:
         """What one page is called across the top."""
         return {
-            HOME: "/flow",
-            INSTALLED: t("Installed"),
+            CATALOGUE: "/flow",
+            PICKED: self._picked,
             ROLES: self._flow,
-            VERSES: t("Flowverses"),
-            VERSE: self._verse,
-            VERSIONS: self._listed,
         }[page]
 
     def crumb(self) -> str:
@@ -607,45 +523,23 @@ class Flows(Drafts[Chosen]):
 
     def _about(self) -> str:
         """What the page open is for, in a line."""
-        if self._page == HOME:
-            return t("Flows to run, and the flowverses more are installed from.")
-        if self._page == INSTALLED:
-            said = t(
-                "Flows ready to run here; pick one to set it up and run it, or install "
-                "more from a flowverse."
-            )
-            return f"{said}\n{runs_as_you()}" if self._updates() else said
-        if self._page == ROLES:
-            said = t(
-                "Set up each role, an agent (CLI, account, model and effort) or an "
-                "environment. Then set what the flow takes and what an epic may spend."
-            )
-            # Opened on its own it has no Update, so there is nothing to say of one.
-            behind = not self._only and self._newer_of_cursor() is not None
-            return f"{said}\n{runs_as_you()}" if behind else said
-        if self._page == VERSES:
+        if self._page == CATALOGUE:
             return t(
-                "Flowverses flows are installed from: git repositories, archives and "
-                "directories, each named by a ref to a flowverse. Fetching, adding and removing "
-                "one happen at once."
+                "Flows the catalogue lists; pick one to see what it says of itself, or type "
+                "a path or an id. Nothing of a flow is fetched or run until it is loaded."
             )
-        if self._page == VERSE:
-            said = t(
-                "The flows {name} lists, each at its default version. Open one for its "
-                "other versions; installing happens at once.",
-                name=escape(self._verse),
+        if self._page == PICKED:
+            # Beside the key that loads it, what loading it does.
+            return "\n".join(
+                [
+                    t("What its hmz.toml says; its code is not fetched or run yet."),
+                    runs_there(self._picked, machine_of(self._shelf.daemon)),
+                ]
             )
-            return f"{said}\n{runs_as_you()}"
-        said = t(
-            "Versions of {name}: v<semver> tags newest first, then other tags. Pick "
-            "one to install it or switch to it.",
-            name=escape(self._listed),
+        return t(
+            "Set up each role, an agent (CLI, account, model and effort) or an "
+            "environment. Then set what the flow takes and what an epic may spend."
         )
-        said = f"{said}\n{runs_as_you()}"
-        found = self._index(self._verse).find(self._listed)
-        if found is None:
-            return said
-        return "\n".join([said, *about_flow(found, self._shelf)])
 
     def _tuned(self, said: str) -> None:
         """Says something under the list, or nothing: what is going on, else what was said.
@@ -661,74 +555,30 @@ class Flows(Drafts[Chosen]):
             f"[$text-muted]{said}[/]" if said else ""
         )
 
-    # -- The first screen --------------------------------------------------------------------
+    # -- The catalogue -----------------------------------------------------------------------
 
-    def _fill_home(self) -> None:
-        """Puts up a card per page: its mark, its name, what is in it, and what it is for."""
-        landing = self._lands([page for page, _, _, _ in _CARDS], INSTALLED)
-        cards: list[Option | None] = []
-        for page, title, icon, blurb in _CARDS:
-            cards.append(
-                Option(
-                    self._card(
-                        icon,
-                        t(title),
-                        self._summary(page),
-                        t(blurb),
-                        here=page == landing,
-                    ),
-                    id=f"={page}",
-                )
-            )
-            cards.append(None)
-        self._put(cards[:-1], landing)
-        self._tuned(self._said)
-        self._footed(Key("enter", t("Open")))
+    def _fill_catalogue(self) -> None:
+        """Puts up every flow the catalogue lists: its id, its newest version, its line.
 
-    def _summary(self, page: str) -> str:
-        """What one card says is in it, in a few words."""
-        if page == INSTALLED:
-            flows = t("{n} flows", n=len(self._all()))
-            return f"{flows}{_DOT}{self._flow or t('none chosen')}"
-        verses = self._places_of_flows()
-        newer = len(self._updates())
-        said = ", ".join(one.name for one in verses) or t("none")
-        if not newer:
-            return said
-        return f"{said}{_DOT}{_NEWER} {t('{n} updates', n=newer)}"
-
-    # -- Installed ----------------------------------------------------------------------------
-
-    def _fill_installed(self) -> None:
-        """Puts up every flow there is to run, under where it came from.
-
-        The version at the far end of each installed one, with a mark where its flowverse lists
-        a newer one, and a tick against the flow in force; and under them whatever looked like a
-        flow and was skipped, and why.
+        And under them what the catalogue could not read, and why.
         """
-        offers = self._all()
-        shown = [one for one in offers if self.fits(one.name, one.about)]
-        landing = self._lands([one.name for one in shown], self._flow)
+        listed = self._shelf.catalogue()
+        shown = [one for one in listed if self.fits(one.id, one.description)]
+        landing = self._lands([one.id for one in shown], self._flow)
         rows: list[Option | None] = []
-        group = None
         for one in shown:
-            heading = one.whose
-            if heading != group:
-                if rows:
-                    rows[-1] = Option("", disabled=True)
-                group = heading
-                rows.append(Option(f" [$primary]{escape(heading)}[/]", disabled=True))
-            here = one.name == landing
+            here = one.id == landing
+            newest = one.versions[0] if one.versions else ""
             rows.append(
                 Option(
                     self._setting(
-                        one.name,
-                        self._version_chip(one, here=here),
-                        one.about,
+                        one.id,
+                        (_shade("$secondary", newest, here=here), len(newest)),
+                        one.description,
                         here=here,
-                        inforce=one.name == self._flow,
+                        inforce=one.id == self._flow,
                     ),
-                    id=f"={one.name}",
+                    id=f"={one.id}",
                 )
             )
             rows.append(None)
@@ -736,148 +586,132 @@ class Flows(Drafts[Chosen]):
         said = self._said
         if not shown:
             said = said or (
-                t("No flow matches.") if self._typed else t("No flows installed yet.")
+                t("No flow matches.")
+                if self._typed
+                else t("The catalogue lists no flow.")
             )
         if not self._typed:
             said = "\n".join(
                 part for part in (said, *passed_over(self._shelf.skipped())) if part
             )
         self._tuned(said)
-        self._footed(Key("enter", t("Set up")))
+        self._footed(Key("enter", t("Show")))
 
-    def _version_chip(self, offer: Offer, *, here: bool) -> tuple[str, int]:
-        """What a flow's row says at its far end: its version, and a newer one where listed.
-
-        Args:
-          offer: The flow.
-          here: Whether the cursor is on its row.
-
-        Returns:
-          The markup, and how many cells it takes.
-        """
-        held = self._shelf.held(offer)
-        if held is None:
-            return "", 0
-        newer = self._shelf.newer(offer)
-        said = held.version
-        if newer is None:
-            return _shade("$secondary", said, here=here), len(said)
-        badge = f"{_NEWER} {newer}"
-        return (
-            f"{_shade('$secondary', said, here=here)}  {_shade('$warning', badge, here=here)}",
-            len(said) + 2 + len(badge),
-        )
-
-    def _under_cursor(self) -> Offer | None:
-        """The flow the buttons are about: the one the cursor is on, or the one open.
-
-        On the installed page that is the row under the cursor; on a flow's own page it is
-        that flow -- which is where somebody who reached it with a click finds them, a click on
-        a row being a way into it rather than a way of putting the cursor on it.
-        """
-        held = self._flow if self._page == ROLES else self._cursors.get(INSTALLED, "")
-        return next((one for one in self._all() if one.name == held), None)
-
-    def _installed_actions(self) -> list[Action]:
-        """What is done about the installed flows: install more, update, uninstall, copy."""
+    def _catalogue_actions(self) -> list[Action]:
+        """What is done from the catalogue: a path or an id typed, a search, saving."""
         return [
             Action(
-                _ACT_MORE,
-                t("Browse Flowverses"),
-                t("browse the flowverses for flows to install"),
-                lambda: self._goes(VERSES),
+                _ACT_TYPE,
+                t("Path or id"),
+                t("shows a flow typed by its path or its id"),
+                self._types,
+                lambda: not self._busy,
             ),
-            *self._tending(),
             self._searches(),
             self._saves_all(),
         ]
 
-    def _tending(self) -> list[Action]:
-        """What is done about one installed flow: update it, uninstall it, copy it here."""
+    @work
+    async def _types(self) -> None:
+        """Asks for a path or an id, and shows the flow it names."""
+        if self.opening():
+            return
+        try:
+            flow = await self._shown(Names())
+        finally:
+            self.opened()
+        if flow:
+            self._picks(flow)
+
+    # -- One flow picked ---------------------------------------------------------------------
+
+    @work(exclusive=True, group="picks")
+    async def _picks(self, flow: str) -> None:
+        """Shows what a flow's hmz.toml says of it: `flows.get` without `load`.
+
+        Nothing of it is fetched or run: loading it is the key the page offers.
+
+        Args:
+          flow: The flow, by its path or its id.
+        """
+        said = await asyncio.to_thread(told, flow, self._shelf.daemon)
+        self._picked, self._told_of = flow, said
+        self._goes(PICKED)
+        self._said = bad(escape(said)) if isinstance(said, str) else ""
+        self._fill()
+
+    def _fill_picked(self) -> None:
+        """Puts up what the flow picked says of itself: a row, or one per entry of its package."""
+        said = self._told_of
+        rows: list[Option | None] = []
+        items: list[str] = []
+        if said is not None and not isinstance(said, str):
+            entries = said.entries if len(said.entries) > 1 else ()
+            if not entries:
+                items.append(_NAMED)
+                rows.append(
+                    Option(
+                        self._setting(
+                            said.name or self._picked,
+                            ("", 0),
+                            said.description,
+                            here=True,
+                        ),
+                        id=f"={_NAMED}",
+                    )
+                )
+            landing = self._lands([key for key, _, _ in entries])
+            for key, name, description in entries:
+                items.append(key)
+                rows.append(
+                    Option(
+                        self._setting(
+                            f"{name} ({key})" if name and name != key else key,
+                            ("", 0),
+                            description,
+                            here=key == landing,
+                        ),
+                        id=f"={key}",
+                    )
+                )
+                rows.append(None)
+            if entries:
+                rows = rows[:-1]
+        self._put(rows, self._lands(items))
+        lines = [self._said] if self._said else []
+        if said is not None and not isinstance(said, str) and said.ref:
+            lines.append(t("ref {ref}", ref=escape(said.ref)))
+        self._tuned("\n".join(lines))
+        self._footed(Key("enter", t("Load")))
+
+    def _loads_of(self, row: str) -> str:
+        """The flow a row of a flow picked loads: its reference, or one entry of its package."""
+        if not row or row == _NAMED:
+            return self._picked
+        base = self._picked
+        head, colon, entry = base.rpartition(":")
+        if colon and "/" not in entry and head:
+            base = head
+        return f"{base}:{row}"
+
+    def _picked_actions(self) -> list[Action]:
+        """What is done about a flow picked: loading it, which fetches and runs its code."""
         return [
             Action(
-                _ACT_UPDATE,
-                t("Update"),
-                t("installs the newest v<semver> version its flowverse lists"),
-                self._updates_one,
-                lambda: self._newer_of_cursor() is not None and not self._busy,
-            ),
-            Action(
-                _ACT_UNINSTALL,
-                t("Uninstall"),
-                t("uninstalls the flow under the cursor"),
-                self._uninstalls_cursor,
-                lambda: self._record_of_cursor() is not None and not self._busy,
-            ),
-            Action(
-                _ACT_COPY,
-                t("Copy here"),
-                t("copies the flow into this workspace to edit it"),
-                self._forks,
-                self._copies,
+                _ACT_LOAD,
+                t("Load"),
+                runs_there(self._picked, machine_of(self._shelf.daemon)),
+                lambda: self._chose(self._loads_of(self._cursors.get(self._key(), ""))),
+                lambda: (
+                    not self._busy
+                    and self._told_of is not None
+                    and not isinstance(self._told_of, str)
+                ),
+                "primary",
             ),
         ]
 
-    def _record_of_cursor(self) -> Installed | None:
-        """The install the flow under the cursor is of, or None for one that is not."""
-        one = self._under_cursor()
-        return None if one is None else self._shelf.held(one)
-
-    def _newer_of_cursor(self) -> str | None:
-        """The newer version of the flow under the cursor, or None for none."""
-        one = self._under_cursor()
-        return None if one is None else self._shelf.newer(one)
-
-    def _copies(self) -> bool:
-        """Whether the flow under the cursor is one to copy here: not one of this project's."""
-        from hmz.sdk.frontend import LOCAL
-
-        one = self._under_cursor()
-        return one is not None and one.whose != LOCAL
-
-    def _updates_one(self) -> None:
-        """Installs the newer version of the flow under the cursor."""
-        held, newer = self._record_of_cursor(), self._newer_of_cursor()
-        if held is not None and newer is not None:
-            self._installs_version(held.verse, held.id, newer)
-
-    def _uninstalls_cursor(self) -> None:
-        """Takes the flow under the cursor away."""
-        held = self._record_of_cursor()
-        if held is not None:
-            self._uninstalls(held.verse, held.id)
-
-    def _forks(self) -> None:
-        """Copies the flow under the cursor into this project's own, to be changed.
-
-        A flow is a directory, so a copy of one is a flow of yours: the entry point, what it
-        imports and the skills it brings all come across under the same id.
-        Which is the way to change one at all: an installed flow is somebody else's version,
-        installed again over whatever was written into it.
-        """
-        one = self._under_cursor()
-        if one is None:
-            return
-        named = one.name
-        try:
-            at, name = self._shelf.fork(named)
-        except FAILS as why:
-            self._said = bad(escape(str(why)))
-            self._fill()
-            return
-        self._forgets()
-        copy = Path(at)
-        if copy.is_relative_to(self._shelf.workspace):
-            copy = copy.relative_to(self._shelf.workspace)
-        self._said = t(
-            "Copied to {path}; edit it there, and {name} now names the copy.",
-            path=escape(str(copy)),
-            name=escape(name),
-        )
-        self._told.append(f"[dim]{self._said}[/dim]")
-        self._fill()
-
-    # -- One flow's roles ----------------------------------------------------------------------
+    # -- One loaded flow's roles ---------------------------------------------------------------
 
     def _fill_roles(self) -> None:
         """Puts up each role the flow declares, what it takes, its budget and profiling."""
@@ -963,15 +797,15 @@ class Flows(Drafts[Chosen]):
     def enters(self, row: str) -> bool:
         """Whether the arrow right goes into a row: every row that opens something.
 
-        Not a version, which enter installs, nor a profiling switch, whose values drop.
+        Not a profiling switch, whose values drop.
 
         Args:
           row: The row, by id.
 
         Returns:
-          True for a card, a flow, a flowverse, and what a flow's roles page opens.
+          True for a flow, an entry, and what a flow's roles page opens.
         """
-        return bool(row) and self._page != VERSIONS and not self.drops(row)
+        return bool(row) and not self.drops(row)
 
     def drops(self, row: str) -> bool:
         """Whether a row is one of the profiling switches of a flow's roles page.
@@ -1021,21 +855,33 @@ class Flows(Drafts[Chosen]):
 
     @work(exclusive=True, group="chose")
     async def _chose(self, name: str) -> None:
-        """Takes a flow as the one to run, and reads back what it was last set up with.
+        """Takes a flow as the one to run, loads it, and reads back how it was last set up.
 
-        Nothing is written down: what the menu holds is a draft, and a flow chosen and then
-        walked away from must leave the interface exactly as ready as it was. What it declares
-        is asked of the daemon off the event loop.
+        Loading it: what it declares is asked of the daemon off the event loop, `flows.get`
+        with `load`, which fetches it and runs its code on the machine it runs on -- the key
+        that says so was pressed. What was fetched for it is said under its roles and in the
+        transcript. Nothing is written down: what the menu holds is a draft,
+        and a flow chosen and then walked away from must leave the interface exactly as ready
+        as it was.
 
         Args:
-          name: The flow, by the name it was offered under.
+          name: The flow, by its path or its id.
         """
         if name != self._flow:
-            declared = await asyncio.to_thread(declared_of, name)
+            self._busy = t("Loading {flow}…", flow=name)
+            self._fill()
+            try:
+                declared = await asyncio.to_thread(declared_of, name)
+            finally:
+                self._busy = ""
             if declared is None:
                 self._said = _wont_load(name)
                 self._fill()
                 return
+            said = declaration(name)
+            lines = fetched(said) if not isinstance(said, str) else []
+            self._said = "\n".join(lines)
+            self._told.extend(f"[dim]{one}[/dim]" for one in lines)
             self._flow, self._declared = name, declared
             self._runs = self._fitted(self._remembered(name))
             self._envs = self._placed(name)
@@ -1292,409 +1138,10 @@ class Flows(Drafts[Chosen]):
         self._said = said
         self._fill()
 
-    # -- The flowverses ------------------------------------------------------------------------
-
-    def _fill_verses(self) -> None:
-        """Puts up a card per flowverse: where it is, what it lists, and how it stands."""
-        verses = [
-            one for one in self._places_of_flows() if self.fits(one.name, one.url)
-        ]
-        landing = self._lands([one.name for one in verses])
-        rows: list[Option | None] = []
-        for one in verses:
-            here = one.name == landing
-            state = standing(one)
-            rows.append(
-                Option(
-                    self._setting(
-                        one.name,
-                        (
-                            _shade(
-                                "$error"
-                                if state == _BROKEN
-                                else "$warning"
-                                if state != _FETCHED
-                                else "$text-muted",
-                                t(state),
-                                here=here,
-                            ),
-                            len(t(state)),
-                        ),
-                        self._verse_about(one),
-                        here=here,
-                    ),
-                    id=f"={one.name}",
-                )
-            )
-            rows.append(None)
-        self._put(rows[:-1] if rows else [], landing)
-        said = self._said or (t("No flowverse matches.") if not verses else "")
-        if not self._typed:
-            said = "\n".join(
-                part for part in (said, *passed_over(self._shelf.passed())) if part
-            )
-        self._tuned(said)
-        self._footed(Key("enter", t("Open")))
-
-    def _verse_about(self, one: Flowverse) -> str:
-        """What a flowverse's card says: where it is, what it lists, and who named it."""
-        said = [where_from(one.url, one.source)]
-        if one.error and one.url:
-            said.append(one.error)
-        elif one.fetched:
-            said.append(t("{n} flows", n=len(self._index(one.name).flows())))
-        mine = [key for key in self._installs() if key[0] == one.name]
-        if mine:
-            said.append(t("{n} installed", n=len(mine)))
-        newer = [key for key in self._updates() if key[0] == one.name]
-        if newer:
-            said.append(f"{_NEWER} {t('{n} updates', n=len(newer))}")
-        if origin := origin_said(one):
-            said.append(origin)
-        return _DOT.join(said)
-
-    def _verse_under(self) -> Flowverse | None:
-        """The flowverse the cursor is on, on the flowverses page, or the one open below it."""
-        held = (
-            self._verse
-            if self._page in (VERSE, VERSIONS)
-            else self._cursors.get(VERSES, "")
-        )
-        return next((one for one in self._places_of_flows() if one.name == held), None)
-
-    def _verses_actions(self) -> list[Action]:
-        """What is done about the flowverses: add one, fetch one, remove one, search them."""
-        one = self._verse_under()
-        return [
-            Action(
-                _ACT_ADD,
-                t("Add flowverse"),
-                t("adds a flowverse: a git repository, an archive or a directory"),
-                self._adds_verse,
-                lambda: not self._busy,
-            ),
-            self._fetching(one),
-            Action(
-                _ACT_REMOVE,
-                t("Remove"),
-                t("removes it and every flow installed out of it"),
-                self._removes,
-                lambda: (
-                    (under := self._verse_under()) is not None
-                    and not under.fixed
-                    and not self._busy
-                ),
-            ),
-            self._searches(),
-        ]
-
-    def _fetching(self, one: Flowverse | None) -> Action:
-        """The button that fetches the flowverse under the cursor, or the one open."""
-        del one  # fetching is called one thing, fetched before or not, as on the page
-        return Action(
-            _ACT_FETCH,
-            t("Fetch"),
-            t("takes what the flowverse holds now"),
-            self._fetches_under,
-            lambda: (
-                (under := self._verse_under()) is not None
-                and fetchable(under)
-                and not self._busy
-            ),
-        )
-
-    # -- One flowverse's flows ----------------------------------------------------------------
-
-    def _fill_verse(self) -> None:
-        """Puts up the flows one flowverse lists, the default version of each, and what is here."""
-        listed = self._index(self._verse)
-        flows = [
-            name
-            for name in listed.flows()
-            if self.fits(name, _searched(listed.find(name)))
-        ]
-        landing = self._lands(flows)
-        rows: list[Option | None] = []
-        for name in flows:
-            here = name == landing
-            found = listed.find(name)
-            assert found is not None  # noqa: S101 -- one of the flows it lists
-            held = self._installs().get((self._verse, name))
-            rows.append(
-                Option(
-                    self._setting(
-                        name,
-                        _listed_chip(
-                            listed,
-                            name,
-                            held,
-                            self._updates().get((self._verse, name)),
-                            here=here,
-                        ),
-                        _DOT.join(flow_line(found)),
-                        here=here,
-                    ),
-                    id=f"={name}",
-                )
-            )
-            rows.append(None)
-        self._put(rows[:-1] if rows else [], landing)
-        said = self._said or self._nothing_listed(listed, bool(flows))
-        self._tuned(said)
-        self._footed(Key("enter", t("Versions")))
-
-    def _nothing_listed(self, listed: Index, shown: bool) -> str:  # noqa: FBT001
-        """What to say under a flowverse's flows: why there are none, and what did not read."""
-        said: list[str] = []
-        one = self._verse_under()
-        if not shown:
-            if self._typed:
-                said.append(t("No flow matches."))
-            elif one is not None and not one.fetched:
-                said.append(
-                    t("Not fetched yet.")
-                    + t(" Fetch this flowverse to see what it lists.")
-                )
-            elif not listed.error:
-                said.append(t("This flowverse lists no flow."))
-        if listed.error and not self._typed:
-            said.append(bad(escape(listed.error)))
-        if not self._typed:
-            said.extend(passed_over(listed.skipped))
-        return "\n".join(said)
-
-    def _verse_actions(self) -> list[Action]:
-        """What is done about one flowverse's flows: install, uninstall, fetch, search."""
-        return [
-            self._installing(),
-            self._uninstalling(),
-            self._fetching(self._verse_under()),
-            self._searches(),
-        ]
-
-    def _flow_under(self) -> str:
-        """The flow the cursor is on, on the page of one flowverse, or the one open below it."""
-        if self._page == VERSIONS:
-            return self._listed
-        return self._cursors.get(self._key(), "") if self._page == VERSE else ""
-
-    def _version_under(self) -> Version | None:
-        """The version an install would install: the one under the cursor, else the default."""
-        listed = self._index(self._verse)
-        name = self._flow_under()
-        if self._page == VERSIONS:
-            return listed.version(name, self._cursors.get(self._key(), ""))
-        return listed.default(name) if name else None
-
-    def _installing(self) -> Action:
-        """The button that installs, updates or switches to the version under the cursor."""
-        one = self._version_under()
-        held = None if one is None else self._installs().get((self._verse, one.id))
-        return Action(
-            _ACT_INSTALL,
-            t("Install") if one is None else offered(one, held),
-            t("installs this version of the flow"),
-            self._installs_under,
-            lambda: (
-                (under := self._version_under()) is not None
-                and (
-                    (have := self._installs().get((self._verse, under.id))) is None
-                    or have.version != under.version
-                )
-                and not self._busy
-            ),
-        )
-
-    def _uninstalling(self) -> Action:
-        """The button that takes away what is installed of the flow under the cursor."""
-        return Action(
-            _ACT_UNINSTALL,
-            t("Uninstall"),
-            t("uninstalls the installed flow"),
-            lambda: self._uninstalls(self._verse, self._flow_under()),
-            lambda: (
-                bool(self._flow_under())
-                and (self._verse, self._flow_under()) in self._installs()
-                and not self._busy
-            ),
-        )
-
-    # -- One flow's versions -----------------------------------------------------------------
-
-    def _fill_versions(self) -> None:
-        """Puts up every version of one flow, in order newest first, the one installed ticked."""
-        listed = self._index(self._verse)
-        found = listed.find(self._listed)
-        versions = [
-            one
-            for one in listed.versions(self._listed)
-            if self.fits(one.version, one.ref)
-        ]
-        held = self._installs().get((self._verse, self._listed))
-        default = listed.default(self._listed)
-        landing = self._lands(
-            [one.version for one in versions],
-            held.version if held is not None else default.version if default else "",
-        )
-        rows: list[Option | None] = []
-        for one in versions:
-            here = one.version == landing
-            said = "  ".join(version_marks(one, held, default=default, listed=found))
-            rows.append(
-                Option(
-                    self._setting(
-                        one.version,
-                        (
-                            _shade(
-                                "$success" if _INFORCE in said else "$text-muted",
-                                said,
-                                here=here,
-                            ),
-                            len(said),
-                        ),
-                        _DOT.join(where_cut(one)),
-                        here=here,
-                    ),
-                    id=f"={one.version}",
-                )
-            )
-            rows.append(None)
-        self._put(rows[:-1] if rows else [], landing)
-        self._tuned(self._said or (t("No version matches.") if not versions else ""))
-        self._footed(Key("enter", t("Install")))
-
-    def _versions_actions(self) -> list[Action]:
-        """What is done about one flow's versions: install the one under the cursor, uninstall."""
-        return [self._installing(), self._uninstalling(), self._searches()]
-
-    # -- Doing it ----------------------------------------------------------------------------
-
-    @work
-    async def _installs_version(self, verse: str, flow: str, version: str) -> None:
-        """Installs one version of a flow, off the loop.
-
-        Args:
-          verse: The flowverse.
-          flow: The flow's id.
-          version: The version.
-        """
-        from hmz.sdk.frontend import flow_called as calling
-
-        #: The flow the install came to.
-        touched: set[str] = set()
-
-        def installing() -> str:
-            said, came_to = self._shelf.install(verse, flow, version)
-            touched.update(came_to)
-            return said
-
-        doing = t(
-            "Installing {name} {version}…", name=calling(verse, flow), version=version
-        )
-        if await self._off_loop(doing, installing):
-            # The flow in force may be the one just installed, and what it declares is read
-            # off the version that is there now.
-            if self._flow.partition(":")[0] in touched:
-                forget_declared(self._flow)
-                self._declared = await asyncio.to_thread(declared_of, self._flow)
-                self._runs = self._fitted(self._runs)
-            self._fill()
-
-    @work
-    async def _uninstalls(self, verse: str, flow: str) -> None:
-        """Takes one installed flow away, off the loop.
-
-        Args:
-          verse: The flowverse it was installed out of.
-          flow: The flow's id.
-        """
-        from hmz.sdk.frontend import flow_called as calling
-
-        called = calling(verse, flow)
-        doing = t("Uninstalling {name}…", name=called)
-        if not await self._off_loop(doing, partial(self._shelf.uninstall, verse, flow)):
-            return
-        if called == self._flow.partition(":")[0]:
-            # The flow the menu was holding is gone, and with it the draft of it.
-            flow, declared, runs, envs, params, budget, profiled, backup = self._opened
-            self._flow, self._declared, self._runs = flow, declared, dict(runs)
-            self._envs, self._params, self._budget = dict(envs), params, budget
-            self._profiled, self._backup = dict(profiled), backup
-            self._changed = False
-        if self._page == ROLES:
-            # And its page: back to what there is to run, saying so.
-            said = self._said
-            self._goes(INSTALLED)
-            self._said = said
-        self._fill()
-
-    def _installs_under(self) -> None:
-        """Installs the version the install button is about."""
-        one = self._version_under()
-        if one is not None:
-            self._installs_version(self._verse, one.id, one.version)
-
-    @work
-    async def _adds_verse(self) -> None:
-        """Asks where a flowverse is and what to call it here, and fetches it."""
-        if self.opening():
-            return
-        try:
-            said = await self._shown(Fetches())
-        finally:
-            self.opened()
-        if said is None:
-            return
-        url, name = said
-        from hmz.sdk.frontend import plain
-
-        def adding() -> str:
-            said, self._aim = self._shelf.add(url, name)
-            return said
-
-        # Scrubbed, as everywhere a URL is drawn: a private one is added with a token in it.
-        await self._off_loop(t("Fetching {name}…", name=name or plain(url)), adding)
-
-    def _fetches_under(self) -> None:
-        """Fetches the flowverse the fetch button is about."""
-        one = self._verse_under()
-        if one is not None:
-            self._fetches(one.name)
-
-    @work
-    async def _fetches(self, name: str) -> None:
-        """Fetches one flowverse again, or for the first time, off the loop.
-
-        Args:
-          name: The flowverse.
-        """
-        await self._off_loop(
-            t("Fetching {name}…", name=name), partial(self._shelf.fetch, name)
-        )
-
-    @work
-    async def _removes(self) -> None:
-        """Takes the flowverse under the cursor away, once asked whether to."""
-        one = self._verse_under()
-        if one is None or one.fixed or self.opening():
-            return
-        mine = len([key for key in self._installs() if key[0] == one.name])
-        try:
-            sure = await self._shown(Removes(one.name, mine))
-        finally:
-            self.opened()
-        if sure != "yes":
-            return
-        await self._off_loop(
-            t("Removing {name}…", name=one.name), partial(self._shelf.remove, one.name)
-        )
-
     async def _off_loop(self, doing: str, how: Callable[[], str]) -> bool:
-        """Does one thing that touches git or the disk off the event loop, and says how it went.
+        """Does one thing the daemon is asked to write off the event loop, and says how it went.
 
-        Off the loop because a clone or a download is seconds of network: an interface that
-        stopped redrawing while it ran would be one that looked as though it had gone away.
-        One at a time, so that two installs of one flow are never asked for from one menu.
+        One at a time, so that two writes of one flow are never asked for from one menu.
 
         Args:
           doing: What is being done, said under the list while it is.
@@ -1722,11 +1169,6 @@ class Flows(Drafts[Chosen]):
         self._said = escape(said)
         self._told.append(f"[dim]{escape(said)}[/dim]")
         self._forgets()
-        if self._page == VERSE and self._verse not in {
-            one.name for one in self._places_of_flows()
-        }:
-            # The flowverse that was open is gone: there is nothing below the list of them.
-            self._page = VERSES
         self._fill()
         return True
 
@@ -1786,68 +1228,31 @@ class Flows(Drafts[Chosen]):
 
     def actions(self) -> list[Action]:
         """What the page open does about its list, in the order it stands."""
-        if self._page == INSTALLED:
-            return self._installed_actions()
-        if self._page == ROLES:
-            # Nothing is installed or taken away while a flow runs, nor from a menu that is
-            # only this flow's: there is no list to go back to once it is gone.
-            tends = [] if self._only else self._tending()
-            return [*tends, self._keeps(), self._saves_all()]
-        if self._page == VERSES:
-            return self._verses_actions()
-        if self._page == VERSE:
-            return self._verse_actions()
-        if self._page == VERSIONS:
-            return self._versions_actions()
-        return [self._saves_all()] if self._changed else []
+        if self._page == CATALOGUE:
+            return self._catalogue_actions()
+        if self._page == PICKED:
+            return [*self._picked_actions(), self._saves_all()]
+        return [self._keeps(), self._saves_all()]
 
     def menu(self) -> tuple[str, list[Action]] | None:
-        """What the installed flow or the flowverse under the cursor offers, for `m`."""
-        if self._page == INSTALLED and (one := self._under_cursor()) is not None:
-            named = one.name
-            return (
-                named,
-                [
-                    Action(
-                        _ACT_OPEN,
-                        t("Open"),
-                        t("sets its agents up"),
-                        lambda: self._chose(named),
-                    ),
-                    *self._tending(),
-                    Action(
-                        _ACT_NAME, t("Copy name"), named, lambda: self.copies(named)
-                    ),
-                ],
-            )
-        if self._page == VERSES and (verse := self._verse_under()) is not None:
-            called, url = verse.name, verse.url
-            return (
-                called,
-                [
-                    Action(
-                        _ACT_OPEN,
-                        t("Open"),
-                        t("shows the flows it lists"),
-                        lambda: self._goes(VERSE, verse=called),
-                    ),
-                    *(
-                        one
-                        for one in self._verses_actions()
-                        if one.key in (_ACT_FETCH, _ACT_REMOVE)
-                    ),
-                    *(
-                        (
-                            Action(
-                                _ACT_NAME, t("Copy URL"), url, lambda: self.copies(url)
-                            ),
-                        )
-                        if url
-                        else ()
-                    ),
-                ],
-            )
-        return None
+        """What the flow of the catalogue under the cursor offers, for `m`."""
+        if self._page != CATALOGUE:
+            return None
+        held = self._cursors.get(CATALOGUE, "")
+        if not held:
+            return None
+        return (
+            held,
+            [
+                Action(
+                    _ACT_OPEN,
+                    t("Show"),
+                    t("shows what its hmz.toml says"),
+                    lambda: self._picks(held),
+                ),
+                Action(_ACT_NAME, t("Copy id"), held, lambda: self.copies(held)),
+            ],
+        )
 
     def _footed(self, *keys: Key) -> None:
         """Says the keys, with esc saying whether it closes the menu or goes up a page.
@@ -1855,7 +1260,9 @@ class Flows(Drafts[Chosen]):
         Args:
           keys: The page's keys, for its list.
         """
-        back = Key("esc", t("Close") if self._page == HOME or self._only else t("Back"))
+        back = Key(
+            "esc", t("Close") if self._page == CATALOGUE or self._only else t("Back")
+        )
         super()._footed(*(one for one in keys if one.key != "esc"), back)
 
     # -- Choosing ----------------------------------------------------------------------------
@@ -1870,16 +1277,10 @@ class Flows(Drafts[Chosen]):
         held = str(event.option.id or "").removeprefix("=")
         if not held:
             return
-        if self._page == HOME:
-            self._goes(held)
-        elif self._page == INSTALLED:
-            self._chose(held)
-        elif self._page == VERSES:
-            self._goes(VERSE, verse=held)
-        elif self._page == VERSE:
-            self._goes(VERSIONS, listed=held)
-        elif self._page == VERSIONS:
-            act = self._acting(_ACT_INSTALL)
+        if self._page == CATALOGUE:
+            self._picks(held)
+        elif self._page == PICKED:
+            act = self._acting(_ACT_LOAD)
             if act is not None and act.able():
                 act.does()
         else:

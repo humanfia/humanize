@@ -43,11 +43,11 @@ if TYPE_CHECKING:
 _PAGE = "user-stopping"
 
 #: The flow the page stops, which only its budget ends, and the task it is set.
-_FLOW = "ralph_loop"
+_FLOW = "github.com/humanfia/basic-flows/ralph_loop"
 _TASK = "Add a discount code to checkout"
 
 #: The project's own loop, which lingers on the way out, and the role its agent plays.
-_TIDY = "@local/tidy_loop"
+_TIDY = "./flows/tidy_loop"
 
 #: What a chat is asked, whose turn is stopped.
 _ASKED = "Rename every price to an amount in cents"
@@ -68,7 +68,7 @@ _ROUNDS = [
 _TIDY_LOOP = '''
 """Tidy loop -- the task again and again, and a moment to put things away when it is stopped.
 
-    hmz run -f @local/tidy_loop -a agent=claude/claude-opus-4-1 -p budget.duration=30m "the task"
+    hmz run -f ./flows/tidy_loop -a agent=claude/claude-opus-4-1 -p budget.duration=30m "the task"
 """
 
 import asyncio
@@ -124,7 +124,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 def _tidy(world: World) -> None:
     """Writes the project's own loop, the one that lingers on its way out."""
-    at = world.workspace / ".hmz" / "flows" / "tidy_loop"
+    at = world.workspace / "flows" / "tidy_loop"
     at.mkdir(parents=True)
     write_flow(at, _TIDY_LOOP)
 

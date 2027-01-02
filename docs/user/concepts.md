@@ -15,8 +15,8 @@ Humanize is infrastructure for running flows, not a flow itself: a flow is a pro
 
 | Word | Meaning |
 | --- | --- |
-| Flow | A Python program that decides what to ask each agent, in what order, and when to stop. Humanize ships no flows; you install them or write your own. See [Find and install flows](flows.md). |
-| Flowverse | A git repository that indexes flows. The `official` one lists Ralph Loop (`ralph_loop`), Stateful Ralph Loop (`stateful_ralph`), Continue Loop (`continue_loop`), Goal (`goal`), Flame-Chase (`flame_chase`) and RLAR (`rlar`) at [humanfia.ai/flows](https://humanfia.ai/flows/). Flows in your own project use the name `@local/<flow>`. |
+| Flow | A Python program that decides what to ask each agent, in what order, and when to stop. Humanize ships no flows; you name a published one by its id or write your own. See [Find and name flows](flows.md). |
+| Catalogue | A repository that lists flows by id, to look at. The public one, `github.com/humanfia/flowverse`, lists Ralph Loop (`github.com/humanfia/basic-flows/ralph_loop`), Goal (`github.com/humanfia/basic-flows/goal`), RLAR (`github.com/humanfia/basic-flows/rlar`), Flame-Chase (`github.com/humanfia/flame-chase`) and others, at [humanfia.ai/flows](https://humanfia.ai/flows/). A flow in your own project is named by its path, such as `./flows/<flow>`. |
 | Epic | One recorded run of a flow on one task. Every epic has a budget. You cannot reopen an ended epic; running the flow again creates a new one, which a resumable flow can start from where the last one stopped. See [Start an epic](epics.md), [Budgets](budgets.md) and [Resume a run](resuming.md). |
 | Chat | A direct conversation with one agent, with no flow and no budget. A chat is not an epic and works with no flow installed. See [Chat with an agent](chat.md). |
 
@@ -67,12 +67,12 @@ See [The terminal interface](terminal.md).
 Run `hmz run` to start an epic with one command:
 
 ```sh
-hmz run -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 | Part | Word |
 | --- | --- |
-| `-f rlar` | The flow |
+| `-f github.com/humanfia/basic-flows/rlar` | The flow |
 | `-a actor=…` | An agent role and its nous |
 | `-e work=…` | An environment role binding (`DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`) |
 | `--flow-env …` | The flow's own execution environment (`flow_env`), using the same unified spec grammar |

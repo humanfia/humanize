@@ -189,6 +189,16 @@
    "wants": "No harness drivers found.",
    "where": "said by `hmz driver harness`",
    "text": "No harness drivers found."
+  },
+  {
+   "wants": "field `origin` of `hmz driver harness`",
+   "where": "text of `hmz driver harness --help`",
+   "text": "where it was found: `user` or `builtin`"
+  },
+  {
+   "wants": "paragraph of `hmz driver harness --help`",
+   "where": "text of `hmz driver harness --help`",
+   "text": "A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = \"harness-driver\"`. Your own take precedence over Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running."
   }
  ]
 }

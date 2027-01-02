@@ -33,9 +33,13 @@ use crate::seam::Failure;
 use crate::seam::record::EpicBegins;
 use crate::session::lock;
 
+/// Where the files of an epic's flow are on its worker's machine: the directory of its package,
+/// and of its checkout for one named by an id.
+pub type Placed = (String, Option<String>);
+
 impl Flowing {
     /// Starts the worker where the flow is to run, and answers where the flow's files are there.
-    pub(super) async fn starts(&self) -> Result<(Worker, String), Failure> {
+    pub(super) async fn starts(&self) -> Result<(Worker, Placed), Failure> {
         let epic = &self.epic;
         let (flow, clock) = (&epic.launch.flow, epic.parts.clock.clone());
         let canonical = epic.canonical().to_owned();
@@ -49,7 +53,7 @@ impl Flowing {
         if let Some(pinned) = &flow.pinned {
             epic.notices(&pinned.fetched.notice());
         }
-        let here = || flow.at.to_string_lossy().into_owned();
+        let here = || (flow.at.to_string_lossy().into_owned(), flow.root());
         let ready = epic.launch.admitted.ready.as_ref();
         if let Some(ready) = ready.filter(|_| epic.launch.flow_env.is_none())
             && let Some(kept) = ready.taken().await
@@ -91,20 +95,27 @@ impl Flowing {
         })?;
         let far = Far::new(env.clone(), epic.stopping.clone());
         let _ = epic.installed.far.set(far.clone());
-        let at = epic.installed.puts(flow).await.map_err(unstarted)?;
+        let at = epic.installed.puts(flow).await;
         for one in epic.installed.fetched_there() {
             epic.notices(&one.notice());
         }
+        let at = at.map_err(|why| match why.kind.as_str() {
+            // A path that is not there is one the flow is not found at, as the epic ends.
+            "FlowNotFound" => why,
+            _ => unstarted(why),
+        })?;
         let by = (controller, clock);
-        let worker = Worker::far(&far, (flow, &at), by, with, prints, workers).await?;
+        let worker = Worker::far(&far, (flow, &at.0), by, with, prints, workers).await?;
         Ok((worker, at))
     }
 
     /// The params as the flow's own model writes them, which its record says.
-    pub(super) async fn params(&self, at: &str) -> Result<Map<String, Value>, Failure> {
+    pub(super) async fn params(&self, at: &Placed) -> Result<Map<String, Value>, Failure> {
         let call = FlowParamsParams {
-            at: at.to_owned(),
+            at: at.0.clone(),
             entry: self.epic.launch.flow.entry.clone(),
+            place: self.epic.launch.flow.id_place(),
+            root: at.1.clone(),
             params: self.epic.launch.params.clone(),
         };
         let said = self.epic.talk().asks(WorkerCall::FlowParams(call)).await;
@@ -176,6 +187,7 @@ impl Flowing {
                 .iter()
                 .map(|one| committed(&one.fetched))
                 .collect(),
+            files: launch.spec.files.clone(),
         }
     }
 
@@ -212,7 +224,7 @@ impl Flowing {
     }
 
     /// What `flow.run` is told: what the epic's roles are filled with, handed to its own call.
-    pub(super) fn hands(&self, at: String) -> FlowRunParams {
+    pub(super) fn hands(&self, (at, checkout): Placed) -> FlowRunParams {
         let epic = &self.epic;
         let (launch, loaded, up) = (&epic.launch, &epic.loaded, epic.up());
         let root = epic.root.get().expect("begun").clone();
@@ -304,6 +316,8 @@ impl Flowing {
         FlowRunParams {
             at,
             entry: launch.flow.entry.clone(),
+            place: launch.flow.id_place(),
+            root: checkout,
             call: "c0".to_owned(),
             attempt: launch.attempt.clone(),
             task: launch.task.clone(),

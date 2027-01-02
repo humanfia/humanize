@@ -96,7 +96,7 @@ except ModuleNotFoundError:
 said["asked"] = list(asked)
 program = hmz.sdk.Hmz(sys.argv[2])
 try:
-    program.run("@local/plain:plain", "x", agents={"a": object()}, budget={"cost": 1})
+    program.run("./flows/plain", "x", agents={"a": object()}, budget={"cost": 1})
     said["driver"] = ""
 except TypeError as why:
     said["driver"] = str(why)
@@ -314,19 +314,19 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "plain", PLAIN)
+    write_flow(project / "flows", "plain", PLAIN)
 
     said = _said(CLIENT_ONLY, json.dumps(ABSENT), str(project))
 
     assert said["names"] == [
         "Accounts",
         "Ask",
+        "Catalog",
         "Channel",
         "Client",
         "EnvDrivers",
         "Epics",
         "Flows",
-        "Flowverses",
         "HarnessDrivers",
         "Hmz",
         "Machines",

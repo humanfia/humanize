@@ -572,7 +572,7 @@ fn keeps(env: &IsolatedEnv, cli: &str, asked: &str) {
     std::fs::write(at.join("_local.json"), said.to_string()).unwrap();
 }
 
-/// REQ-DAEMON-045: a daemon asks, as it starts, what was never asked or too long ago, and answers
+/// A daemon asks, as it starts, what was never asked or too long ago, and answers
 /// its calls meanwhile.
 #[test]
 fn a_daemon_that_starts_asks_what_is_stale() {
@@ -608,10 +608,10 @@ fn a_daemon_that_starts_asks_what_is_stale() {
     assert_eq!(listed["concrete"], json!(["new/m", "one/m"]));
 }
 
-/// REQ-DAEMON-045: told not to, a daemon that starts asks no harness for its models,
+/// Told not to, a daemon that starts asks no harness for its models,
 /// which a scan that is asked for does all the same.
 #[test]
-fn req_daemon_045_a_daemon_told_not_to_asks_nobody() {
+fn a_daemon_told_not_to_asks_nobody() {
     let env = IsolatedEnv::new();
     let one = Driver::install(&env, "one", 1, &[], json!({}));
     one.says("models.json", &json!({"": [{"name": "m", "efforts": []}]}));

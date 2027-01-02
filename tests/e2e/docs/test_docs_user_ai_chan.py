@@ -147,7 +147,9 @@ def _said(world: World, epic: str, *, slowly: float = 0) -> None:
 
 
 def test_a_conversation_is_made_from_the_drawer(world: World) -> None:
-    epic = world.epic("rlar", "Add a discount code to checkout")
+    epic = world.epic(
+        "github.com/humanfia/basic-flows/rlar", "Add a discount code to checkout"
+    )
     _said(world, epic, slowly=2.5)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{epic}")
@@ -199,7 +201,9 @@ def test_a_conversation_is_made_from_the_drawer(world: World) -> None:
 
 
 def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None:
-    epic = world.epic("rlar", "Add a discount code to checkout")
+    epic = world.epic(
+        "github.com/humanfia/basic-flows/rlar", "Add a discount code to checkout"
+    )
     _said(world, epic)
     _conversation(world, _TODAY)
     _conversation(world, _SPENT, scope="daemon")
@@ -249,7 +253,9 @@ def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None
 async def test_ai_chan_in_the_terminal(world: World) -> None:
     from hmz.tui.pick.aichan import AiChanNew, AiChans
 
-    epic = world.epic("rlar", "Add a discount code to checkout")
+    epic = world.epic(
+        "github.com/humanfia/basic-flows/rlar", "Add a discount code to checkout"
+    )
     _said(world, epic)
     _conversation(world, _TODAY)
     async with world.tui((100, 28)) as (app, pilot):

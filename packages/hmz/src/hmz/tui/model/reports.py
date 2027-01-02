@@ -17,7 +17,7 @@ SENT = (
     "the error and where in Humanize it occurred",
     "which flow was running, and what each agent was configured to run",
     "which coding agents are installed, and account names",
-    "which skills and flowverses are active, by name",
+    "which skills are active, by name",
     "that a run went five minutes without any sign of progress",
     "the version of Humanize, of Python, and the operating system and architecture",
 )

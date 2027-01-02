@@ -599,7 +599,13 @@ impl Record for FakeRecord {
         self.session(line)
     }
 
-    fn called(&self, flow: &str, _task: &str, _resumable: bool) -> io::Result<Arc<dyn Record>> {
+    fn called(
+        &self,
+        flow: &str,
+        _task: &str,
+        _resumable: bool,
+        _files: Option<&str>,
+    ) -> io::Result<Arc<dyn Record>> {
         let mut called = lock(&self.called);
         let made = Self::at(self.path.join(format!("{}-{flow}", called.len() + 1)));
         called.push(made.clone());

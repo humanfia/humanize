@@ -82,7 +82,7 @@ _EXEC = [
     "hmz",
     "run",
     "-f",
-    "@local/second_try",
+    "./flows/second_try",
     "-a",
     f"coder={AGENT}",
     "-p",
@@ -92,8 +92,8 @@ _EXEC = [
 
 
 def _own(world: World, name: str, source: str) -> None:
-    """Puts a flow among the project's own, as `@local/<name>`."""
-    flow = world.workspace / ".hmz" / "flows" / name
+    """Puts a flow among the project's own, as `./flows/<name>`."""
+    flow = world.workspace / "flows" / name
     flow.mkdir(parents=True)
     write_flow(flow, source)
 
@@ -120,9 +120,9 @@ def test_each_way_a_flow_ends_is_a_state_in_the_app(world: World) -> None:
             "coupon": _WORK,
         }
     )
-    world.epic("@local/second_try", _TASK)
-    world.epic("@local/second_try", _BROKEN, failing=True)
-    stopped = world.epic("@local/second_try", _LONG, until=None)
+    world.epic("./flows/second_try", _TASK)
+    world.epic("./flows/second_try", _BROKEN, failing=True)
+    stopped = world.epic("./flows/second_try", _LONG, until=None)
     world.stop(stopped)
     with world.page(desktop=True, height=560) as page:
         go(page, f"/epics/{stopped}")

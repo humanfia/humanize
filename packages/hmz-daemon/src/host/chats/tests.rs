@@ -25,8 +25,8 @@ mod naming;
 mod saying;
 mod turning;
 
-/// The flows the workspace offers, beside what chats are made with.
-struct Talks(Places, Parts, &'static [(&'static str, &'static str)]);
+/// What chats are made with.
+struct Talks(Places, Parts);
 
 #[async_trait]
 impl Runs for Talks {
@@ -39,11 +39,6 @@ impl Runs for Talks {
             spec,
             person,
         )?)
-    }
-
-    async fn flows(&self, _: &Path) -> Vec<(String, String)> {
-        let flows = self.2.iter();
-        flows.map(|one| (one.0.into(), one.1.into())).collect()
     }
 
     async fn epic(&self, _: EpicSpec, _: Arc<dyn Outworlder>) -> Result<Arc<dyn Running>, Failure> {
@@ -73,15 +68,11 @@ fn installs(places: &Places, name: &str) {
 
 impl Had {
     fn with(agent: Arc<FakeAgent>) -> Self {
-        Self::over(agent, &[], None)
+        Self::over(agent, None)
     }
 
     /// One whose records are kept in `records`, or as every chat's are.
-    fn over(
-        agent: Arc<FakeAgent>,
-        flows: &'static [(&'static str, &'static str)],
-        records: Option<Arc<dyn Records>>,
-    ) -> Self {
+    fn over(agent: Arc<FakeAgent>, records: Option<Arc<dyn Records>>) -> Self {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
         std::fs::create_dir_all(&places.config).unwrap();
@@ -98,7 +89,7 @@ impl Had {
             records: records.unwrap_or_else(|| Arc::new(Making(places.clone()))),
             clock: FakeClock::new(true),
         };
-        let talks = Arc::new(Talks(places.clone(), parts, flows));
+        let talks = Arc::new(Talks(places.clone(), parts));
         let host = Self::hosts(&root, &places, &talks, "chat:0a");
         Self {
             root,
@@ -212,7 +203,7 @@ async fn a_chat_nobody_looks_at_folds_away_after_a_minute() {
         ..FakeRecords::default()
     };
     let agent = FakeAgent::new("Otter", []);
-    let had = Had::over(agent.clone(), &[], Some(Arc::new(records)));
+    let had = Had::over(agent.clone(), Some(Arc::new(records)));
     let host = &had.host;
     let asks = |said: Value| host.chatted(members(said));
 

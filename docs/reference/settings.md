@@ -34,10 +34,10 @@ listen = ["tcp://0.0.0.0:41817", "p2p"]
 spelling = 2
 
 [workspaces."/home/alex/shop"]
-flow = "rlar"
+flow = "github.com/humanfia/basic-flows/rlar"
 chat = { agent = "claude/claude-opus-5:high" }
 
-[workspaces."/home/alex/shop".flows.rlar]
+[workspaces."/home/alex/shop".flows."github.com/humanfia/basic-flows/rlar"]
 agents = { actor = "claude/claude-opus-5:high", reviewer = "codex@work/gpt-5.6-sol:high" }
 envs = { box = "ssh@gpu-box/home/alex/shop" }
 params = { rounds = 5 }
@@ -225,13 +225,13 @@ Maps a folder's resolved absolute path (symlinks resolved) to its saved setup.
 | --- | --- | --- | --- |
 | `flow` | string | absent | Last flow set up in this folder. |
 | `chat.agent` | string | absent | Default agent for new chats here, as `<harness>[@<account>]/<model>[:<effort>]`. Updated when you start a chat in the app or terminal, or change a chat's agent. `hmz chat start` uses it when `-a` is omitted, and updates it only with `--remember`. |
-| `flows` | mapping | absent | Per-flow setups, keyed by flow name (such as `rlar` or `@local/twice`). |
+| `flows` | mapping | absent | Per-flow setups, keyed by flow name (such as `rlar` or `./flows/twice`). |
 
 An entry may be empty: the browser page writes an empty entry when you open a folder by path, and lists every folder present here. Use **Forget** on the **Setup** page of the folder's **Workspace settings** or `/settings workspace` to remove the entry.
 
 ### Flow setup entry
 
-Located under `workspaces.<path>.flows.<flow>`.
+Located under `workspaces.<path>.flows.<flow>`, where `<flow>` is the flow as `-f` names it, a path or an id, quoted.
 
 | Key | Type | Meaning | If invalid |
 | --- | --- | --- | --- |
@@ -245,7 +245,7 @@ Located under `workspaces.<path>.flows.<flow>`.
 
 Saving a flow setup updates `flow` and replaces that flow's entry, carrying over any omitted keys from the existing file.
 
-A client of the daemon reads one entry with `settings.get`, given the workspace and the flow by the exact key it is kept under, which answers it as `remembered` without finding or loading the flow. A flow on offer is set up with `flows.setup`, which checks it against what it declares; a flow given by its path or a repository ref, which nothing offers, is set up with `settings.set`, given the workspace, the flow and `remembered`, which checks each agent, the budget and each backup target's name.
+A client of the daemon reads one entry with `settings.get`, given the workspace and the flow by the exact key it is kept under, which answers it as `remembered` without finding or loading the flow. `flows.setup` sets a flow up and checks it against what it declares, which loads it; `settings.set`, given the workspace, the flow and `remembered`, writes an entry without loading the flow, checking each agent, the budget and each backup target's name.
 
 The app and terminal interface read these entries to configure epics. In the terminal, a flow starts without prompting only when its entry is complete: agent roles match the flow, all required environment roles are set, parameters validate, and a budget is present. `hmz run` and the SDK ignore `workspaces`.
 

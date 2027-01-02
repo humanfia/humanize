@@ -58,14 +58,12 @@ class EnvDrivers:
                     return None
                 raise
 
-    def install(self, source: str, version: str = "") -> Driver:
+    def install(self, source: str) -> Driver:
         """Installs a driver, and what it depends on, in place of one installed.
 
         Args:
-          source: `@<verse>/<id>` for one a flowverse lists; else a directory or archive on
-            the daemon's machine, as an absolute path, `git+<url>[@<ref>][#<dir>]` or an
-            archive's `https://` URL.
-          version: For `@<verse>/<id>`, the version, "" for the default; else "".
+          source: A directory or archive on the daemon's machine, as an absolute path,
+            `git+<url>[@<ref>][#<dir>]` or an archive's `https://` URL.
 
         Raises:
           Refused: Why it was not installed; 409 while an epic is going.
@@ -74,9 +72,7 @@ class EnvDrivers:
         from hmz.sdk.flows import _session  # pyright: ignore[reportPrivateUsage]
 
         with _session() as client:
-            kept = client.envdrivers.install(
-                source, version or None, workspace=self._where()
-            )
+            kept = client.envdrivers.install(source, workspace=self._where())
         if (
             kept.touched is None
         ):  # pragma: no cover -- the daemon answers what it installed
@@ -84,7 +80,7 @@ class EnvDrivers:
         return kept.touched
 
     def remove(self, id: str) -> bool:  # noqa: A002 -- the protocol's
-        """Removes the nearest installed copy of a driver, or `@<verse>/<id>`'s.
+        """Removes the user's installed copy of a driver.
 
         Returns:
           Whether there was one to remove.

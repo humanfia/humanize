@@ -23,6 +23,7 @@ fn since(said: &str) -> String {
 /// What of a manifest read here Python's own said as well, as its table writes it.
 fn as_said(one: &Manifest) -> Json {
     match one {
+        Manifest::Ref(one) if one.of == "flow" => json!({"ref": {"of": one.of, "id": one.id}}),
         Manifest::Ref(one) => json!({"ref": {"of": one.of, "url": one.url}}),
         Manifest::Flowverse(one) => json!({
             "name": one.name, "description": one.description, "url": one.url, "flows": one.flows,
@@ -36,8 +37,9 @@ fn as_said(one: &Manifest) -> Json {
                 });
                 (key.clone(), entry)
             });
+            // A flow is known by where it is: its hmz.toml names no id and no place of its own.
             json!({
-                "id": one.id, "name": one.name, "description": one.description, "url": one.url,
+                "name": one.name, "description": one.description,
                 "entries": Json::Object(entries.collect()),
             })
         }
@@ -120,11 +122,11 @@ fn a_program_says_what_starts_it() {
     );
     let harness = whole.replace("env-driver", "harness-driver");
     refused(&harness, "exec.exec-command: Extra inputs");
-    let flow = "format = \"1\"\ntype = \"flow\"\nid = \"x\"\nexec.command = [\"run\"]";
+    let flow = "format = \"1\"\ntype = \"flow\"\nexec.command = [\"run\"]";
     let Ok(Manifest::Package(one)) = loads(flow) else {
         panic!("{:?}", loads(flow));
     };
-    assert_eq!((one.name.as_str(), &one.entries), ("x", &json!({})));
+    assert_eq!((one.name.as_str(), &one.entries), ("", &json!({})));
 }
 
 #[test]
@@ -142,7 +144,7 @@ fn a_ref_is_followed_once_and_to_what_it_says() {
     one(flow).followed("flow", "x").unwrap();
     let why = one(flow).followed("env-driver", "x").unwrap_err();
     assert_eq!(why, "x is a flow, not the env-driver its ref says");
-    let ref_ = "format = \"1\"\ntype = \"ref\"\nref = {of = \"flow\", url = \"./x\"}";
+    let ref_ = "format = \"1\"\ntype = \"ref\"\nref = {of = \"flow\", id = \"git.example/x/y\"}";
     let why = one(ref_).followed("flow", "x").unwrap_err();
     assert_eq!(
         why,

@@ -492,9 +492,7 @@ COMMANDS = (
                 output=(
                     Field("env_drivers", "list", "available env drivers"),
                     Field("env_drivers[].id", "string", "driver id"),
-                    Field(
-                        "env_drivers[].source", "string", "builtin, user, or flowverse"
-                    ),
+                    Field("env_drivers[].source", "string", "builtin or user"),
                     Field(
                         "env_drivers[].schema",
                         "object|null",

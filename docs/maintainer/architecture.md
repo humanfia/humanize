@@ -31,7 +31,7 @@ have the rest.
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
 | `pyproject.toml`, `uv.lock` | The uv workspace of the 5 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
 
-Humanize ships no flow. Every flow lives in a repository of its own, listed in
+Humanize ships no flow. Every flow lives in a repository of its own, named by its id and listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
 tests run are in `tests/support/flows/`.
 
@@ -324,7 +324,7 @@ and the login service run the daemon together with the configured connectors.
 | You are changing | Put it in |
 | --- | --- |
 | a method the daemon serves | `packages/hmz-daemon/src/api/`, one file a family |
-| how a flow runs: its calls, budgets, resuming | `packages/hmz-daemon/src/flow/`, then check the flows flowverse lists still work |
+| how a flow runs: its calls, budgets, resuming | `packages/hmz-daemon/src/flow/`, then check the flows the public catalogue lists still work |
 | a type, mixin, hook or error a flow imports, or the worker a Python flow runs in | `packages/hmz-flowrt/`, then check those flows too |
 | how a packaged flow or driver is found and started | `packages/hmz-daemon/src/plugins/`; installing one, `catalog/` |
 | the messages between the daemon and a flow or a driver | `packages/hmz-daemon/src/wire/`, as `protocol/{flow,envdriver,harnessdriver}` states them |

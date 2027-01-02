@@ -142,8 +142,8 @@ _SAYS = {
 
 
 def _written(world: World) -> None:
-    """Writes the flow where the page says to: `.hmz/flows/polish/`, the project's only."""
-    flows = world.workspace / ".hmz" / "flows"
+    """Writes the flow where the page says to: `flows/polish/`, the project's only."""
+    flows = world.workspace / "flows"
     shutil.rmtree(flows)
     (flows / "polish").mkdir(parents=True)
     write_flow(flows / "polish", _POLISH.lstrip())
@@ -154,7 +154,7 @@ def _exec(*params: str) -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/polish",
+        "./flows/polish",
         "-a",
         f"coder={AGENT}",
         "-p",
@@ -198,11 +198,11 @@ def test_the_app_asks_each_param_as_a_field_of_its_type(world: World) -> None:
         reel = shots.Reel(f"{_PAGE}-app", window="desktop")
         reel.web(page, hold=1.1, pointer=picker, click=True)
         picker.click()
-        flow = page.get_by_text("@local/polish", exact=True)
+        flow = page.get_by_text("./flows/polish", exact=True)
         expect(flow).to_be_visible()
         reel.web(page, hold=1.2, pointer=flow, click=True)
         flow.click()
-        expect(picker.locator("b")).to_have_text("@local/polish")
+        expect(picker.locator("b")).to_have_text("./flows/polish")
         rounds = view.get_by_role("spinbutton", name="rounds")
         expect(rounds).to_have_value("2")
         expect(view.get_by_text("Asking…")).to_have_count(0)
@@ -233,13 +233,13 @@ async def test_the_terminal_asks_them_on_one_sheet(world: World) -> None:
     _written(world)
     async with world.tui(size=(100, 32)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow @local/polish", "enter")
+        await pilot.press(*"/flow ./flows/polish", "enter")
         await on(pilot, Flows)
         await shows(pilot, "coder")
         await onto(pilot, "\x1eparams")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set up @local/polish")
+        await shows(pilot, "Set up ./flows/polish")
         await _settled(pilot)
         shots.tui(app, f"{_PAGE}-terminal")
 

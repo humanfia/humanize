@@ -13,7 +13,7 @@ import shut
 from cases.chat import talker, written
 from cases.drivers import package
 from cases.epic import flows
-from cases.flowverses import commit, flow, verse
+from cases.repos import commit, flow, put, verse
 from cases.runs import DONE, SPENT
 from drawn import AGENT
 from records import Record, began, journal
@@ -109,9 +109,18 @@ def laid(on: Side) -> None:
         _git(on.project, "add", "--all")
         _git(on.project, "commit", "-q", "-m", one)
         (on.project / "a.txt").write_text(f"one\ntwo\n{one}\n")
+    # A catalogue of one flow, in a repository of this machine's own that an id names.
     theirs = on.root / "srv/theirs"
-    flow(verse(theirs) / "inner", "inner")
-    commit(theirs)
+    put(
+        verse(theirs) / "inner/hmz.toml",
+        'format = "0"\ntype = "ref"\n\n[ref]\nof = "flow"\nid = "git.example/theirs//inner"\n',
+    )
+    flow(theirs / "inner", "inner")
+    commit(theirs, "v1.0.0")
+    with on.gits.open("a") as gits:
+        gits.write(
+            f'[url "file://{on.root}/srv/"]\n\tinsteadOf = https://git.example/\n'
+        )
     package(on.root / "one", "env", "one")
     commit(on.root / "one")
     kept = on.root / "kept.git"

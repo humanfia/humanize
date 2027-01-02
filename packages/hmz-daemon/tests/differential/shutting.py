@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sides import PATIENCE, Elsewhere
+from sides import Elsewhere
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -180,15 +180,7 @@ def unprinted(on: Side) -> None:
 
 
 def beside(on: Side) -> None:
-    """Says what is left beside any file, by a name of nobody's choosing.
-
-    The clone of Humanize's own flowverse, begun as the daemon starts, has such a place too for as
-    long as it goes on, which is no longer than this waits for it: one that is left is said.
-    """
-    clones = on.data / "hmz/flowverses/official/clones"
-    over = time.monotonic() + PATIENCE
-    while any(clones.glob(".*")) and time.monotonic() < over:
-        time.sleep(0.05)
+    """Says what is left beside any file, by a name of nobody's choosing."""
     found = {
         re.sub(r"[0-9a-f]{8,}|\d{8}T\S*?Z", "<which>", str(at.relative_to(on.root)))
         for base in (on.config, on.data, on.root / "cache", on.root / "state")

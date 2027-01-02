@@ -1,24 +1,23 @@
-"""`hmz flow`, `hmz flowverse` and `hmz workspace`, asked of a real daemon over its socket.
+"""`hmz flow` and `hmz workspace`, asked of a real daemon over its socket.
 
-A flow the test writes into its project, and a flowverse that is a git repository on this
-disk holding one flow and pointing at another kept in a repository of several, tagged: listed,
-shown, checked, set up, forked, installed, updated, uninstalled and removed, each change read
-back by the command that reads it, and the same asked through the SDK's families.
+A flow the test writes into its project, named by its path; a repository of several flows,
+tagged, named by an id that the home's `insteadOf` sends to a copy on this disk; and a
+catalogue that lists it, served the same way: shown, checked, set up and listed, each change
+read back by the command that reads it, and the same asked through the SDK.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz import cli
 from hmz.sdk import Refused
-from hmz.sdk._internal.places import data
 from hmz.sdk.client import Client
 from tests.support.doubles_daemon import hosting, project
+from tests.support.served import HOST, committed, serve
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -61,7 +60,7 @@ async def tells(task, *, agents, envs, params, ctx):
     return task
 '''
 
-#: A flow kept in a repository of several, `review/`, which a flowverse points at.
+#: A flow kept in a repository of several, `review/`, which a catalogue lists.
 REVIEW = '''
 """Reviews what it is given."""
 
@@ -75,83 +74,73 @@ async def review(task, *, agents, envs, params, ctx):
 '''
 
 
-def _manifest(id_: str, function: str, description: str) -> str:
-    """The `hmz.toml` of a flow with one entry point, keyed by its id."""
+def _manifest(name: str, function: str, description: str) -> str:
+    """The `hmz.toml` of a flow with one entry point, `main`."""
     return (
-        f'format = "0"\ntype = "flow"\nid = "{id_}"\nname = "{id_}"\n'
-        f'description = "{description}"\n\n[entries.{id_}]\nfunction = "{function}"\n'
+        f'format = "0"\ntype = "flow"\nname = "{name}"\n'
+        f'description = "{description}"\n\n[entries.main]\nfunction = "{function}"\n'
     )
 
 
-def _git(at: Path, *said: str) -> str:
-    """Runs git in a repository, answering what it printed."""
-    git = ["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@example.com"]
-    done = subprocess.run([*git, *said], check=True, capture_output=True, text=True)
-    return done.stdout.strip()
+#: The id of `review`, in the repository of several flows the test serves.
+REVIEW_ID = f"{HOST}/team/flows//review"
 
-
-def _committed(at: Path, message: str, *tags: str) -> str:
-    """Commits everything in a directory, a repository from then on, tags it, and answers it."""
-    if not (at / ".git").exists():
-        _git(at, "init", "-q")
-    _git(at, "add", ".")
-    _git(at, "commit", "-q", "-m", message)
-    for tag in tags:
-        _git(at, "tag", tag)
-    return _git(at, "rev-parse", "HEAD")
-
-
-#: The versions of `review` the flowverse lists, as `show` orders them.
-VERSIONS = ["review-v1.2.0-rc.1", "v1.1.0", "v1.0.0", "other"]
+#: The id of the catalogue the test serves, which lists `review`.
+CATALOG = f"{HOST}/team/catalogue"
 
 
 @pytest.fixture
 def team(tmp_path: Path) -> Path:
-    """A flowverse on this disk holding `held` and pointing at `review`, tagged four ways.
+    """A repository of flows, served as `git.test/team/flows`, and a catalogue listing it.
 
-    `review` is in `flows.git/review/`, tagged `v1.0.0`, then `v1.1.0` and `other`, then
-    `review-v1.2.0-rc.1`, a prerelease named the way a repository of several flows names one.
+    The repository holds `review/`, tagged `v1.0.0` then `v1.1.0`. The catalogue is served
+    as `git.test/team/catalogue`, with an entry that cannot be read. Answers the repository.
     """
-    flows = tmp_path / "flows.git"
+    flows = tmp_path / "flows"
     (flows / "review").mkdir(parents=True)
     (flows / "review" / "review.py").write_text(REVIEW)
     (flows / "review" / "hmz.toml").write_text(
         _manifest("review", "review:review", "Reviews what it is given.")
     )
-    _committed(flows, "one", "v1.0.0")
+    committed(flows, "one", "v1.0.0")
     (flows / "review" / "review.py").write_text(REVIEW + "\n# two\n")
-    _committed(flows, "two", "v1.1.0", "other")
-    (flows / "review" / "review.py").write_text(REVIEW + "\n# three\n")
-    _committed(flows, "three", "review-v1.2.0-rc.1")
-    index = tmp_path / "team.git"
+    committed(flows, "two", "v1.1.0")
+    serve(flows, "team/flows")
+    index = tmp_path / "catalogue"
     (index / "flows" / "review").mkdir(parents=True)
     (index / "hmz.toml").write_text(
         'format = "0"\ntype = "flowverse"\nname = "Team"\nflows = "flows"\n'
     )
     (index / "flows" / "review" / "hmz.toml").write_text(
-        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "git+file://{flows}#review"\n'
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nid = "{REVIEW_ID}"\n'
+        'description = "Reviews what it is given."\n'
     )
-    held = index / "flows" / "mine" / "held"
-    held.mkdir(parents=True)
-    (held / "held.py").write_text(REVIEW.replace("review", "held"))
-    (held / "hmz.toml").write_text(_manifest("held", "held:held", "Holds."))
     (index / "flows" / "broken").mkdir()
     (index / "flows" / "broken" / "hmz.toml").write_text("not toml")
-    _committed(index, "index")
-    return index
+    committed(index, "index")
+    serve(index, "team/catalogue")
+    return flows
 
 
 @pytest.fixture(autouse=True)
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     at = project(tmp_path, monkeypatch)
-    (at / ".hmz" / "flows").mkdir(parents=True)
-    (at / ".hmz" / "flows" / "tells").mkdir()
-    (at / ".hmz" / "flows" / "tells" / "__init__.py").write_text(TELLS)
-    (at / ".hmz" / "flows" / "tells" / "hmz.toml").write_text(
+    (at / "flows" / "tells").mkdir(parents=True)
+    (at / "flows" / "tells" / "__init__.py").write_text(TELLS)
+    (at / "flows" / "tells" / "hmz.toml").write_text(
         _manifest("tells", "__init__:tells", "Tells a story, a round at a time.")
     )
     with hosting():
         yield at.resolve()
+
+
+#: How the test names its project's flow.
+TELLS_AT = "./flows/tells"
+
+
+def _ref(workspace: Path) -> str:
+    """The ref of the project's flow: its place, resolved, and its entry."""
+    return f"{workspace / 'flows' / 'tells'}:main"
 
 
 def _json(capsys: pytest.CaptureFixture[str], *line: str, status: int = 0) -> Any:
@@ -170,63 +159,115 @@ def _text(capsys: pytest.CaptureFixture[str], *line: str, status: int = 0) -> st
     return capsys.readouterr().out
 
 
-def test_a_flow_of_the_project_is_listed_and_shown_well_enough_to_start_it(
-    capsys: pytest.CaptureFixture[str],
+def test_a_flow_named_by_its_path_is_shown_well_enough_to_start_it(
+    capsys: pytest.CaptureFixture[str], workspace: Path
 ) -> None:
-    assert _text(capsys, "flow", "list") == (
-        "@local/tells  local  Tells a story, a round at a time.\n"
-    )
-    assert _json(capsys, "flow", "list") == {
-        "flows": [
-            {
-                "whose": "local",
-                "name": "@local/tells",
-                "about": "Tells a story, a round at a time.",
-            }
-        ],
-        "flow": "",
-        "skipped": [],
-        "running": [],
-    }
+    shown = _text(capsys, "flow", "show", TELLS_AT).splitlines()
 
-    shown = _text(capsys, "flow", "show", "@local/tells").splitlines()
-
-    assert shown[:4] == [
-        "@local/tells",
-        "Tells a story, a round at a time.",
-        "ref        tells:tells",
-        "resumable  no",
-    ]
+    assert f"ref        {_ref(workspace)}" in shown
+    assert "resumable  no" in shown
     assert "  teller (a person, answering here)" in shown
     assert "  workspace (the folder the epic runs in)" in shown
     assert "  rounds  integer  3         How many rounds it tells" in shown
     assert "  about   string   required" in shown
     assert shown[-2:] == [
         "Start the flow",
-        "  hmz run -f @local/tells -p about=VALUE -p budget.cost=USD TASK",
+        f"  hmz run -f {TELLS_AT} -p about=VALUE -p budget.cost=USD TASK",
     ]
 
-    declared = _json(capsys, "flow", "show", "@local/tells")
+    # A flow named by a path is fetched from nowhere: nothing is said of it.
+    declared = _json(capsys, "flow", "show", TELLS_AT)
 
-    assert declared["name"] == "@local/tells"
+    assert declared["ref"] == _ref(workspace)
+    assert not declared.get("fetched")
     assert [one["name"] for one in declared["agents"]] == ["teller"]
     assert declared["params"]["required"] == ["about"]
     assert declared["remembered"]["budget"] == {}
 
 
-def test_another_folder_has_no_flow_of_this_one_and_an_unknown_flow_is_refused(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path
+@pytest.mark.parametrize("command", ["show", "check", "setup"])
+def test_a_name_that_is_no_path_and_no_id_is_refused_with_the_forms(
+    capsys: pytest.CaptureFixture[str], workspace: Path, command: str
 ) -> None:
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
+    assert cli.main(["flow", command, "tells"]) == 2
+    said = capsys.readouterr().err
+    assert "github.com/OWNER/REPO[/DIR][@VERSION]" in said
+    assert "`hmz flow list`" in said
+    assert "./tells" not in said
 
-    assert _json(capsys, "flow", "list", "-w", str(elsewhere))["flows"] == []
-    assert cli.main(["flow", "show", "nothing"]) == 1
+    # Where the current directory has a directory of that name that holds an `hmz.toml`, the
+    # refusal says it is the code of this directory.
+    with pytest.MonkeyPatch.context() as here:
+        here.chdir(workspace / "flows")
+        assert cli.main(["flow", command, "tells"]) == 2
+    assert "./tells" in capsys.readouterr().err
+
+
+def test_a_path_that_holds_no_flow_is_not_found(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["flow", "show", "./nothing"]) == 1
     error = capsys.readouterr().err
-    missing = _json(capsys, "flow", "show", "nothing", status=1)["error"]
+    missing = _json(capsys, "flow", "show", "./nothing", status=1)["error"]
     assert missing["code"] == 404
-    assert "nothing" in missing["message"]
     assert error == f"hmz flow show: {missing['message']}\n"
+
+
+def test_a_flow_named_by_an_id_is_fetched_and_said_to_be(
+    capsys: pytest.CaptureFixture[str], team: Path
+) -> None:
+    head = committed(team, "three")
+    serve(team, "team/flows")
+    capsys.readouterr()
+
+    assert cli.main(["flow", "show", REVIEW_ID, "--json"]) == 0
+    said = capsys.readouterr()
+    declared = json.loads(said.out)
+
+    assert declared["ref"] == f"{REVIEW_ID}:main"
+    assert [one["commit"] for one in declared["fetched"]] == [head]
+    assert head in said.err
+    # The first of its repository on this machine: its author's code runs here.
+    assert "outside the sandbox" in said.err
+
+    assert cli.main(["flow", "show", f"{REVIEW_ID}@v1.0.0", "--json"]) == 0
+    older = json.loads(capsys.readouterr().out)
+    assert older["ref"] == f"{REVIEW_ID}:main"
+    assert older["fetched"][0]["commit"] != head
+
+
+def test_the_flows_a_catalogue_lists_are_listed_and_none_is_fetched(
+    capsys: pytest.CaptureFixture[str], team: Path
+) -> None:
+    listed = _json(capsys, "flow", "list", CATALOG)
+
+    assert listed["catalog"] == CATALOG
+    assert listed["flows"] == [
+        {
+            "id": REVIEW_ID,
+            "description": "Reviews what it is given.",
+            "versions": ["v1.1.0", "v1.0.0"],
+        }
+    ]
+    assert [one["at"] for one in listed["skipped"]] == ["flows/broken"]
+
+    lines = _text(capsys, "flow", "list", CATALOG).splitlines()
+    assert lines[0] == f"{REVIEW_ID}  Reviews what it is given."
+    assert lines[1] == "1 skipped"
+    assert lines[2].startswith("  flows/broken")
+
+    # Listing fetched the catalogue alone: the flow it lists is still to be fetched.
+    capsys.readouterr()
+    assert cli.main(["flow", "show", REVIEW_ID, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["fetched"][0]["first"] is True
+
+
+def test_a_catalogue_that_cannot_be_fetched_is_not_found(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    refused = _json(capsys, "flow", "list", f"{HOST}/team/nobody", status=1)
+
+    assert refused["error"]["code"] == 404
 
 
 def test_the_backends_name_what_an_environment_can_be_put_on(
@@ -242,25 +283,25 @@ def test_the_backends_name_what_an_environment_can_be_put_on(
 def test_an_epic_is_checked_as_exec_checks_it_and_starts_nothing(
     capsys: pytest.CaptureFixture[str], workspace: Path
 ) -> None:
-    line = ("flow", "check", "@local/tells", "-p", "about=cats")
+    line = ("flow", "check", TELLS_AT, "-p", "about=cats")
 
     assert _text(capsys, *line, "-p", "budget.cost=5").splitlines() == [
         "An epic set up like this can start.",
-        "ref     tells:tells",
+        f"ref     {_ref(workspace)}",
         "agents  none",
         "budget  -p budget.cost=5.0",
         "Backup  none",
     ]
     checked = _json(capsys, *line, "-p", "budget.duration=1h,budget.cost=5")
-    assert checked["flow"] == "@local/tells"
+    assert checked["ref"] == _ref(workspace)
     assert checked["budget"]["cost"] == 5.0
     assert checked["budget"]["duration"] == "PT1H"
-    assert checked["declared"]["name"] == "@local/tells"
+    assert checked["declared"]["ref"] == _ref(workspace)
     assert checked["backup"] == []
 
     assert cli.main([*line]) == 1
     assert "requires a budget" in capsys.readouterr().err
-    refused = _json(capsys, "flow", "check", "@local/tells", "-p", "x=1", status=1)
+    refused = _json(capsys, "flow", "check", TELLS_AT, "-p", "x=1", status=1)
     assert refused["error"]["code"] == 400
     assert not list((workspace / ".hmz").glob("epics/*"))
 
@@ -298,7 +339,7 @@ def test_a_slurm_role_declaring_an_image_is_checked_as_one_that_can_start(
     capsys: pytest.CaptureFixture[str], workspace: Path
 ) -> None:
     """A job is no container: the image it declares is read past, and the flow refused for none."""
-    at = workspace / ".hmz" / "flows" / "imaged"
+    at = workspace / "flows" / "imaged"
     at.mkdir()
     (at / "__init__.py").write_text(IMAGED)
     (at / "hmz.toml").write_text(_manifest("imaged", "__init__:imaged", "Builds."))
@@ -307,7 +348,7 @@ def test_a_slurm_role_declaring_an_image_is_checked_as_one_that_can_start(
         capsys,
         "flow",
         "check",
-        "@local/imaged",
+        "./flows/imaged",
         "-e",
         "node=slurm/srv/x",
         "-p",
@@ -320,225 +361,26 @@ def test_a_slurm_role_declaring_an_image_is_checked_as_one_that_can_start(
 def test_a_set_up_is_saved_shown_again_and_forgotten_with_the_workspace(
     capsys: pytest.CaptureFixture[str], workspace: Path
 ) -> None:
-    line = ("flow", "setup", "@local/tells", "-p", "about=cats", "-p", "rounds=4")
+    line = ("flow", "setup", TELLS_AT, "-p", "about=cats", "-p", "rounds=4")
 
     assert cli.main([*line]) == 1
     assert "needs at least one limit" in capsys.readouterr().err
-    assert _text(capsys, *line, "-p", "budget.cost=5", "--profile-flow") == (
-        f"The set-up of the flow @local/tells was saved for the folder {workspace}.\n"
-    )
+    saved = _text(capsys, *line, "-p", "budget.cost=5", "--profile-flow")
+    assert saved.startswith("The set-up of the flow ")
+    assert saved.endswith(f" was saved for the folder {workspace}.\n")
 
-    assert _json(capsys, "flow", "list")["flow"] == "@local/tells"
-    remembered = _json(capsys, "flow", "show", "@local/tells")["remembered"]
+    remembered = _json(capsys, "flow", "show", TELLS_AT)["remembered"]
     assert remembered["params"] == {"about": "cats", "rounds": 4}
     assert remembered["budget"]["cost"] == 5.0
     assert remembered["profile_flow"] is True
-    shown = _text(capsys, "flow", "show", "@local/tells").splitlines()
+    shown = _text(capsys, "flow", "show", TELLS_AT).splitlines()
     assert shown[-4:-2] == [
         "What this folder was last set up with",
         "  -p about=cats -p rounds=4 -p budget.cost=5.0 --profile-flow",
     ]
 
     assert _text(capsys, "workspace", "forget", ".") == "Forgotten\n"
-    assert _json(capsys, "flow", "list")["flow"] == ""
-    assert _json(capsys, "flow", "show", "@local/tells")["remembered"]["budget"] == {}
-
-
-def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
-    capsys: pytest.CaptureFixture[str], team: Path, workspace: Path
-) -> None:
-    assert _json(capsys, "flow", "source", "list")["installed"] == []
-    url = f"git+file://{team}"
-    assert _text(capsys, "flow", "source", "add", url, "--name", "team") == (
-        "added team\n"
-    )
-    ref = (data() / "flows" / "team" / "hmz.toml").read_text()
-    assert 'type = "ref"' in ref
-    assert 'of = "flowverse"' in ref
-    assert url in ref
-    shown = _text(capsys, "flow", "source", "show", "team").splitlines()
-    assert shown[0] == f"team  {url}  user"
-    assert [line.split()[:2] for line in shown[1:6]] == [
-        ["@team/held", "current"],
-        ["@team/review", "review-v1.2.0-rc.1"],
-        ["@team/review", "v1.1.0"],
-        ["@team/review", "v1.0.0"],
-        ["@team/review", "other"],
-    ]
-    assert shown[2].split()[2] == "(pre)"
-    assert shown[5].split()[2] == "*"
-    assert shown[6:8] == ["Entry points", "  @team/held"]
-    assert shown[8] == "1 skipped"
-    assert "flows/broken" in shown[9]
-    index = _json(capsys, "flow", "source", "show", "team")
-    assert index["error"] == ""
-    assert (index["source"], index["origin"]) == ("git", "user")
-    held, review = index["flows"]
-    assert [one["key"] for one in held["entries"]] == ["held"]
-    # Not fetched to be listed: a ref's are known once its default version is here.
-    assert review["entries"] == []
-    assert (held["kind"], held["path"], held["default"]) == (
-        "flow",
-        "flows/mine/held",
-        "current",
-    )
-    assert (review["flow"], review["kind"], review["default"]) == (
-        "@team/review",
-        "ref",
-        "v1.1.0",
-    )
-    assert [one["version"] for one in review["versions"]] == VERSIONS
-    assert [one["semver"] for one in review["versions"]] == [True, True, True, False]
-
-    line = ("flow", "install", "@team/review")
-    assert _text(capsys, *line, "--version", "v1.0.0") == "@team/review v1.0.0\n"
-    listed = _text(capsys, "flow", "source", "list").splitlines()
-    assert listed[-2:] == ["Installed", "  @team/review  v1.0.0  team  v1.1.0 out"]
-    assert _json(capsys, "flow", "source", "list")["updates"] == [
-        {"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}
-    ]
-    assert "@team/review  team   Reviews what it is given." in _text(
-        capsys, "flow", "list"
-    )
-
-    updated = _json(capsys, *line)
-    assert updated["said"] == "@team/review v1.1.0"
-    assert updated["updates"] == []
-    assert _text(capsys, *line, "--version", "other") == "@team/review other\n"
-    assert _json(capsys, "flow", "source", "list")["updates"] == []
-    assert _text(capsys, *line, "--version", "review-v1.2.0-rc.1") == (
-        "@team/review review-v1.2.0-rc.1\n"
-    )
-    assert _text(capsys, "flow", "install", "@team/held") == ("@team/held current\n")
-    assert cli.main(["flow", "install", "@team/review", "--version", "v9"]) == 1
-    assert "no version v9 of review" in capsys.readouterr().err
-
-    forked = _json(capsys, "flow", "fork", "@team/review")
-    assert forked["at"].startswith(str(workspace / ".hmz" / "flows"))
-    assert forked["said"] == f"copied @team/review to {forked['at']}"
-    assert cli.main(["flow", "fork", "nothing"]) == 1
-    assert capsys.readouterr().err == (
-        "hmz flow fork: there is no flow called nothing to copy\n"
-    )
-
-    assert _text(capsys, "flow", "source", "sync", "team") == "fetched team\n"
-    assert cli.main(["flow", "rm", "@team/review"]) == 1
-    assert "run it again with `-y`" in capsys.readouterr().err
-    assert _json(capsys, "flow", "source", "list")["verses"][-1]["installed"] == 2
-    assert _text(capsys, "flow", "rm", "@team/review", "-y") == (
-        "uninstalled @team/review\n"
-    )
-    assert [
-        one["id"] for one in _json(capsys, "flow", "source", "list")["installed"]
-    ] == ["held"]
-
-    assert _text(capsys, *line) == "@team/review v1.1.0\n"
-    removed = _json(capsys, "flow", "source", "rm", "team", "-y")
-    assert removed["said"] == "removed team"
-    assert [one["name"] for one in removed["verses"]] == ["official"]
-    assert removed["installed"] == []
-    assert not (data() / "flows" / "team").exists()
-    assert _json(capsys, "flow", "source", "show", "team", status=1) == {
-        "error": {"code": 404, "message": "There is no flowverse team."}
-    }
-    assert cli.main(["flow", "source", "rm", "official", "-y"]) == 1
-    assert capsys.readouterr().err.startswith("hmz flow source rm: official is")
-    assert cli.main(["flow", "source", "add", str(team / "flows" / "mine")]) == 1
-    assert "is no flowverse" in capsys.readouterr().err
-    assert not (data() / "flows" / "mine").exists()
-
-
-def test_workspaces_fetch_different_refs_of_one_repository_independently(
-    capsys: pytest.CaptureFixture[str],
-    team: Path,
-    workspace: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    alternate = "refs/pull/1/head"
-    _git(team, "update-ref", alternate, "HEAD")
-    fresh = team / "flows" / "fresh"
-    fresh.mkdir()
-    (fresh / "hmz.toml").write_text(_manifest("fresh", "fresh:fresh", "New on HEAD."))
-    head = _committed(team, "add a flow on the default branch")
-
-    other = workspace.parent / "other"
-    url = f"git+{team.as_uri()}"
-    for folder, source in ((workspace, url), (other, f"{url}@{alternate}")):
-        directory = folder / ".hmz" / "flows" / "team"
-        directory.mkdir(parents=True)
-        (directory / "hmz.toml").write_text(
-            f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{source}"\n'
-        )
-
-    fetch = ("flow", "source", "sync", "team")
-    show = ("flow", "source", "show", "team")
-    install = ("flow", "install", "@team/held")
-    _json(capsys, *fetch)
-    _json(capsys, *install)
-
-    monkeypatch.chdir(other)
-    assert not _json(capsys, *show)["fetched"]
-    _json(capsys, *fetch)
-    assert "fresh" not in {one["id"] for one in _json(capsys, *show)["flows"]}
-    error = _json(capsys, *install, status=1)["error"]
-    assert error["code"] == 400
-    assert alternate in error["message"]
-
-    monkeypatch.chdir(workspace)
-    assert _json(capsys, *install)["touched"][0]["commit"] == head
-    new = _json(capsys, "flow", "install", "@team/fresh")
-    assert new["touched"][0]["commit"] == head
-
-
-def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
-    capsys: pytest.CaptureFixture[str], team: Path, workspace: Path
-) -> None:
-    import tarfile
-
-    packed = team.parent / "team.tar.gz"
-    with tarfile.open(packed, "w:gz") as packing:
-        packing.add(
-            team,
-            arcname="team",
-            filter=lambda one: None if "/.git" in one.name else one,
-        )
-    assert _text(capsys, "flow", "source", "add", str(packed)) == "added team\n"
-    index = _json(capsys, "flow", "source", "show", "team")
-    assert [one["id"] for one in index["flows"]] == ["held", "review"]
-    ref = data() / "flows" / "deep" / "u"
-    ref.mkdir(parents=True)
-    (ref / "hmz.toml").write_text(
-        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
-    )
-    near = workspace / ".hmz" / "flows" / "near"
-    near.mkdir()
-    (near / "hmz.toml").write_text(
-        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
-    )
-    clash = data() / "flows" / "deep" / "team"
-    clash.mkdir(parents=True)
-    (clash / "hmz.toml").write_text(
-        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
-    )
-    listed = _json(capsys, "flow", "source", "list")
-    names = [one["name"] for one in listed["verses"]]
-    assert names == ["official", "near", "team", "u"]
-    assert [(one["source"], one["origin"]) for one in listed["verses"]] == [
-        ("git", "builtin"),
-        ("local", "workspace"),
-        ("local", "user"),
-        ("local", "user"),
-    ]
-    assert [one["at"] for one in listed["skipped"]] == [str(clash)]
-    assert "names a flowverse team already" in listed["skipped"][0]["why"]
-    assert _text(capsys, "flow", "install", "@near/held") == "@near/held current\n"
-    assert "@near/held" in _text(capsys, "flow", "list")
-    assert [
-        one["id"] for one in _json(capsys, "flow", "source", "show", "u")["flows"]
-    ] == [
-        "held",
-        "review",
-    ]
+    assert _json(capsys, "flow", "show", TELLS_AT)["remembered"]["budget"] == {}
 
 
 def test_a_workspace_is_added_listed_and_forgotten_and_a_folder_browsed_to(
@@ -587,56 +429,35 @@ def test_a_workspace_is_added_listed_and_forgotten_and_a_folder_browsed_to(
 def test_the_same_is_asked_through_the_sdk(team: Path, workspace: Path) -> None:
     here = str(workspace)
     with Client.local() as client:
-        offered = client.flows.list(here)
-        assert [(one.name, one.whose) for one in offered.flows] == [
-            ("@local/tells", "local")
-        ]
-        assert client.flows.list().flows == ()
-
-        flow = client.flows.get("@local/tells", here)
+        flow = client.flows.get(TELLS_AT, here, load=True)
+        assert flow.ref == _ref(workspace)
         assert flow.agents[0].name == "teller"
         assert flow.agents[0].auto
         assert flow.envs[0].auto
         assert flow.params["properties"]["rounds"]["default"] == 3
-        with pytest.raises(Refused, match="not a flow on offer") as refused:
-            client.flows.get("nothing", here)
+        with pytest.raises(Refused) as refused:
+            client.flows.get("tells", here)
+        assert refused.value.code == 400
+        with pytest.raises(Refused) as refused:
+            client.flows.get("./nothing", here)
         assert refused.value.code == 404
 
         assert "local" in client.flows.backends().envs
         set_up: dict[str, Any] = {"params": {"about": "cats"}, "budget": {"cost": 5}}
-        checked = client.flows.check(here, "@local/tells", **set_up)
-        assert checked.declared.name == "@local/tells"
+        checked = client.flows.check(here, TELLS_AT, **set_up)
+        assert checked.ref == _ref(workspace)
         assert checked.budget is not None
         assert checked.budget["cost"] == 5.0
         with pytest.raises(Refused, match="requires a budget"):
-            client.flows.check(here, "@local/tells", params={"about": "cats"})
-        saved = client.flows.setup(here, "@local/tells", idem="once", **set_up)
+            client.flows.check(here, TELLS_AT, params={"about": "cats"})
+        saved = client.flows.setup(here, TELLS_AT, idem="once", **set_up)
         assert saved.remembered["params"] == {"about": "cats"}
-        assert client.flows.list(here).flow == "@local/tells"
 
-        assert client.flowverses.add(str(team), "team").said == "added team"
-        index = client.flowverses.get("team")
-        assert [one.flow for one in index.flows] == ["@team/held", "@team/review"]
-        assert [each.version for each in index.flows[1].versions] == VERSIONS
-        kept = client.flowverses.install("@team/review", "v1.0.0")
-        assert [(one.flow, one.version) for one in kept.installed] == [
-            ("@team/review", "v1.0.0")
+        listing = client.catalog.list(CATALOG)
+        assert [(one.id, one.versions) for one in listing.flows] == [
+            (REVIEW_ID, ("v1.1.0", "v1.0.0"))
         ]
-        assert [(one.flow, one.was, one.to) for one in kept.updates] == [
-            ("@team/review", "v1.0.0", "v1.1.0")
-        ]
-        assert client.flowverses.install("@team/review").updates == ()
-        forked = client.flows.fork(here, "@team/review")
-        assert forked.at.startswith(here)
-        assert forked.name == "@local/review"
-        assert client.flowverses.fetch("team").said == "fetched team"
-        assert client.flowverses.uninstall("@team/review").installed == ()
-        assert [one.name for one in client.flowverses.remove("team").verses] == [
-            "official"
-        ]
-        with pytest.raises(Refused, match="There is no flowverse team") as refused:
-            client.flowverses.get("team")
-        assert refused.value.code == 404
+        assert [one.at for one in listing.skipped] == ["flows/broken"]
 
         added = client.workspaces.add(str(team.parent), here)
         assert added.kept == str(team.parent.resolve())
@@ -647,115 +468,30 @@ def test_the_same_is_asked_through_the_sdk(team: Path, workspace: Path) -> None:
         ] == [here]
         assert [one.path for one in client.workspaces.list(here).workspaces] == [here]
 
-        found = client.paths.list(here, hidden=True)
+        found = client.paths.list(here)
         assert found.whole == here
-        assert [(one.name, one.dir) for one in found.entries] == [(".hmz", True)]
-        assert client.paths.complete(f"{here}/.h") == [f"{here}/.hmz/"]
+        assert [(one.name, one.dir) for one in found.entries] == [("flows", True)]
+        assert client.paths.complete(f"{here}/fl") == [f"{here}/flows/"]
 
 
-def test_the_sdk_flows_and_flowverses_are_the_daemons(
-    team: Path, workspace: Path
-) -> None:
+def test_the_sdk_flows_and_catalog_are_the_daemons(team: Path, workspace: Path) -> None:
     from hmz.sdk import Hmz
 
     hmz = Hmz(workspace)
-    assert [(one.whose, one.name) for one in hmz.flows.all()] == [
-        ("local", "@local/tells")
-    ]
-    assert hmz.flows.about("@local/tells") == "Tells a story, a round at a time."
-    assert [role.name for role in hmz.flows.declared("@local/tells").agents] == [
-        "teller"
-    ]
-    assert hmz.flows.resumes("@local/tells") is False
+    assert hmz.flows.declared(TELLS_AT).ref == _ref(workspace)
+    assert [role.name for role in hmz.flows.declared(TELLS_AT).agents] == ["teller"]
+    assert hmz.flows.resumes(TELLS_AT) is False
     assert hmz.flows.running() == ()
     with pytest.raises(Refused) as refused:
         hmz.flows.declared("nothing")
-    assert refused.value.code == 404
+    assert refused.value.code == 400
 
-    verses = hmz.verses
-    assert verses is hmz.flows.verses
-    assert [one.name for one in verses.all()] == ["official", "local", "user"]
-    added = verses.add(str(team), "team")
-    assert (added.name, added.fixed) == ("team", False)
-    assert verses.whence(added) == str(team)
-    index = verses.index("team")
-    assert [one.id for one in index.flows] == ["held", "review"]
-    review = index.find("review")
-    assert review is not None
-    newest = review.default()
-    assert newest is not None
-    assert (newest.version, newest.semver, newest.prerelease) == ("v1.1.0", True, False)
-    assert len(newest.commit) == 40
-    assert review.url == f"git+file://{team.parent / 'flows.git'}#review"
-    first = review.version("v1.0.0")
-    assert first is not None
-    assert tuple(verses.index("nobody")) == ("nobody", (), (), "")
-
-    (installed,) = verses.install("@team/review", "v1.0.0")
-    assert (installed.called, installed.verse, installed.id, installed.path) == (
-        "@team/review",
-        "team",
-        "review",
-        "review",
+    (listed,) = hmz.catalog.flows(CATALOG)
+    assert (listed.id, listed.description, listed.versions) == (
+        REVIEW_ID,
+        "Reviews what it is given.",
+        ("v1.1.0", "v1.0.0"),
     )
-    assert installed.commit == first.commit
-    assert verses.installed() == [installed]
-    (newer,) = verses.updates()
-    assert (newer.installed, newer.version) == (installed, "v1.1.0")
-    assert [one.name for one in verses.holds(added)] == ["@team/review"]
-
-    at = hmz.flows.fork("@team/review")
-    assert at.startswith(str(workspace / ".hmz" / "flows"))
-    with pytest.raises(Refused):
-        hmz.flows.fork("nothing")
-
-    assert verses.fetch("team").name == "team"
-    assert verses.edited(added) is False
-    assert verses.uninstall("@team/review") is True
-    assert verses.uninstall("@team/review") is False
-    assert verses.remove("team") is True
-    assert verses.remove("team") is False
-    with pytest.raises(Refused):
-        verses.remove("official")
-
-
-def test_the_new_fields_of_the_flowverses_are_on_the_wire(team: Path) -> None:
-    with Client.local() as client:
-        client.call("flowverses.add", {"url": str(team), "name": "team"})
-        (verse,) = [
-            one
-            for one in client.call("flowverses.list", {})["verses"]
-            if one["name"] == "team"
-        ]
-        assert verse["error"] == ""
-        held, review = client.call("flowverses.get", {"name": "team"})["flows"]
-        assert held["versions"] == [
-            {
-                "version": "current",
-                "semver": False,
-                "prerelease": False,
-                "ref": "",
-                "commit": "",
-            }
-        ]
-        version = review["versions"][1]
-        assert {key: version[key] for key in ("version", "semver", "prerelease")} == {
-            "version": "v1.1.0",
-            "semver": True,
-            "prerelease": False,
-        }
-        assert len(version["commit"]) == 40
-
-        done = client.call("flowverses.install", {"flow": "@team/review"})
-        (touched,) = done["touched"]
-        assert touched == done["installed"][0]
-        assert {key: touched[key] for key in ("flow", "id", "version", "path")} == {
-            "flow": "@team/review",
-            "id": "review",
-            "version": "v1.1.0",
-            "path": "review",
-        }
-        assert touched["commit"] == version["commit"]
-        assert touched["skills"] == {}
-        assert "touched" not in client.call("flowverses.fetch", {"name": "team"})
-        client.call("flowverses.remove", {"name": "team"})
+    with pytest.raises(Refused) as refused:
+        hmz.catalog.flows("nothing")
+    assert refused.value.code == 400

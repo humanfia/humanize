@@ -1,6 +1,6 @@
 """Each stand-in loop run through `hmz.sdk.Hmz`, on the local workspace, by the stand-in CLI.
 
-The flow is found by name out of the project's own flows, handed a local environment on a
+The flow is named by its path among the project's own flows, handed a local environment on a
 project of the test's own, and driven under its budget by a daemon of the test's own.
 
 The loops pause five seconds between rounds, so a test that needs a second round takes that
@@ -58,7 +58,7 @@ BUDGET = {"cost": 1.5 * TURN, "graceful": False}
 @pytest.fixture(autouse=True)
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     project = install(tmp_path, monkeypatch)
-    place_loops(project / ".hmz" / "flows")
+    place_loops(project / "flows")
     priced(MODEL, OTHER)
     return project
 
@@ -70,7 +70,7 @@ def _said(tmp_path: Path, model: str = MODEL) -> list[str]:
 
 def test_goal_sets_the_task_as_the_agents_goal(tmp_path: Path, project: Path) -> None:
     Hmz(project).run(
-        "@local/goal", "win", agents={"worker": AGENT}, budget={"cost": 1}
+        "./flows/goal", "win", agents={"worker": AGENT}, budget={"cost": 1}
     ).run()
 
     assert _said(tmp_path) == ["/goal win"]
@@ -79,7 +79,7 @@ def test_goal_sets_the_task_as_the_agents_goal(tmp_path: Path, project: Path) ->
 def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) -> None:
     with pytest.raises(Refused, match=r"GoalCommandAgentMixin|/goal"):
         Hmz(project).run(
-            "@local/goal",
+            "./flows/goal",
             "win",
             agents={"worker": "opencode/anything"},
             budget={"cost": 1},
@@ -87,16 +87,14 @@ def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) 
 
 
 def test_a_flow_object_runs_as_its_path(tmp_path: Path, project: Path) -> None:
-    goal = load(str(project / ".hmz" / "flows" / "goal"))
+    goal = load(str(project / "flows" / "goal"))
 
     Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
 
     assert _said(tmp_path) == ["/goal win"]
 
 
-@pytest.mark.parametrize(
-    "ref", ["@local/goal", "./.hmz/flows/goal", ".hmz/flows/goal/"]
-)
+@pytest.mark.parametrize("ref", ["./flows/goal", "./flows/goal/", "./flows/goal:main"])
 def test_a_flow_a_script_loaded_runs_as_its_ref(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, ref: str
 ) -> None:
@@ -117,7 +115,7 @@ def test_a_flow_a_script_loaded_runs_whatever_its_directories_are_called(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     at = tmp_path / name
-    shutil.copytree(project / ".hmz" / "flows" / "goal", at)
+    shutil.copytree(project / "flows" / "goal", at)
     monkeypatch.chdir(at.parent)
     goal = load(f"./{at.name}/")
 
@@ -131,7 +129,7 @@ def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
 ) -> None:
     """Nothing of it is looked for, nor imported, to say where it is."""
     monkeypatch.chdir(tmp_path)
-    for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
+    for ref in ("example.com/flows//check", "github.com/o/r/check@v1:key"):
         assert located(load(ref)) == ref
     assert located(load("./none:key")) == f"{tmp_path}/none:key"
 
@@ -139,7 +137,7 @@ def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
 @pytest.fixture
 def imported(project: Path) -> Iterator[ModuleType]:
     """The `goal` flow's package, imported by the test itself under a name of its own."""
-    at = project / ".hmz" / "flows" / "goal"
+    at = project / "flows" / "goal"
     name = "sdk_test_imported_goal"
     spec = importlib.util.spec_from_file_location(
         name, at / "__init__.py", submodule_search_locations=[str(at)]
@@ -196,7 +194,7 @@ def test_ralph_loop_opens_a_fresh_session_every_round(
 ) -> None:
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "@local/ralph_loop", "the task", agents={"agent": AGENT}, budget=BUDGET
+            "./flows/ralph_loop", "the task", agents={"agent": AGENT}, budget=BUDGET
         ).run()
 
     assert _said(tmp_path) == ["the task", "the task"]
@@ -208,7 +206,7 @@ def test_stateful_ralph_says_the_task_again_in_one_session(
 ) -> None:
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "@local/stateful_ralph", "the task", agents={"agent": AGENT}, budget=BUDGET
+            "./flows/stateful_ralph", "the task", agents={"agent": AGENT}, budget=BUDGET
         ).run()
 
     assert _said(tmp_path) == ["the task", "the task"]
@@ -220,7 +218,7 @@ def test_continue_loop_nudges_on_after_the_first_turn(
 ) -> None:
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "@local/continue_loop", "the task", agents={"agent": AGENT}, budget=BUDGET
+            "./flows/continue_loop", "the task", agents={"agent": AGENT}, budget=BUDGET
         ).run()
 
     assert _said(tmp_path) == ["the task", "continue"]
@@ -231,7 +229,7 @@ def test_flame_chase_passes_the_task_between_two_chasers(
 ) -> None:
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "@local/flame_chase",
+            "./flows/flame_chase",
             "the task",
             agents={"first_chaser": AGENT, "second_chaser": f"claude/{OTHER}"},
             budget=BUDGET,
@@ -247,7 +245,7 @@ def test_rlar_ends_when_the_reviewer_says_it_is_done(
     returned = (
         Hmz(project)
         .run(
-            "@local/rlar",
+            "./flows/rlar",
             "the task",
             agents={"actor": AGENT, "reviewer": f"claude/{OTHER}"},
             budget={"cost": 1},
@@ -267,7 +265,7 @@ def test_a_cost_spent_gracefully_lets_the_turn_finish(
 ) -> None:
     with pytest.raises(CostExceeded):
         Hmz(project).run(
-            "@local/stateful_ralph",
+            "./flows/stateful_ralph",
             "the task",
             agents={"agent": AGENT},
             budget={"cost": 0.5 * TURN},
@@ -282,7 +280,7 @@ def test_a_duration_spent_stops_a_turn_under_way(project: Path) -> None:
     started = time.monotonic()
     with pytest.raises(DurationExceeded):
         Hmz(project).run(
-            "@local/ralph_loop",
+            "./flows/ralph_loop",
             'run: [["sleep", "60"]]',
             agents={"agent": AGENT},
             budget={"duration": 3, "graceful": False},
@@ -293,7 +291,7 @@ def test_a_duration_spent_stops_a_turn_under_way(project: Path) -> None:
 def test_output_tokens_spent_end_the_run(project: Path) -> None:
     with pytest.raises(OutputTokensExceeded):
         Hmz(project).run(
-            "@local/continue_loop",
+            "./flows/continue_loop",
             "the task",
             agents={"agent": AGENT},
             budget={"output_tokens": TOKENS - 2, "graceful": False},
@@ -303,7 +301,7 @@ def test_output_tokens_spent_end_the_run(project: Path) -> None:
 def test_every_budget_exceeded_is_a_budget_exceeded(project: Path) -> None:
     with pytest.raises(BudgetExceeded):
         Hmz(project).run(
-            "@local/ralph_loop",
+            "./flows/ralph_loop",
             "the task",
             agents={"agent": AGENT},
             budget={"cost": 0.5 * TURN, "graceful": False},
@@ -311,7 +309,7 @@ def test_every_budget_exceeded_is_a_budget_exceeded(project: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("flow", "role"), [("@local/ralph_loop", "agent"), ("@local/goal", "worker")]
+    ("flow", "role"), [("./flows/ralph_loop", "agent"), ("./flows/goal", "worker")]
 )
 def test_every_flow_is_refused_without_a_budget(
     project: Path, flow: str, role: str
@@ -323,7 +321,7 @@ def test_every_flow_is_refused_without_a_budget(
 def test_a_role_the_flow_does_not_declare_is_refused(project: Path) -> None:
     with pytest.raises(Refused, match="stranger"):
         Hmz(project).run(
-            "@local/goal",
+            "./flows/goal",
             "win",
             agents={"worker": AGENT, "stranger": AGENT},
             budget={"cost": 1},
@@ -339,7 +337,7 @@ def test_exec_drives_the_standin_cli_through_a_whole_rlar(project: Path) -> None
     returned = Hmz(project).exec(
         [
             "-f",
-            "@local/rlar",
+            "./flows/rlar",
             "-a",
             f"actor=claude/{MODEL},reviewer=claude/{MODEL}:low",
             "-p",

@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from hmz.tui.interface.state import _by_path
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.envdrivers import (
     _FROM,  # pyright: ignore[reportPrivateUsage]
@@ -41,10 +40,6 @@ def shut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return str(held / "of mine")
 
 
-def test_a_flow(shut: str) -> None:
-    assert not _by_path(shut)
-
-
 def test_a_file_dropped_on_a_terminal(shut: str) -> None:
     # As typed, which is two words to a shell; quoted, it is the one it names.
     assert _dropped(shut) == shut
@@ -61,10 +56,10 @@ def test_where_runtimes_are_read_from(shut: str) -> None:
 
 
 def test_where_an_env_driver_is_installed_from(shut: str) -> None:
-    asked: list[tuple[str, str]] = []
+    asked: list[str] = []
 
-    def installs(source: str, version: str) -> None:
-        asked.append((source, version))
+    def installs(source: str) -> None:
+        asked.append(source)
 
     page: Any = SimpleNamespace(
         _busy=False,
@@ -73,4 +68,4 @@ def test_where_an_env_driver_is_installed_from(shut: str) -> None:
         _installs=installs,
     )
     Installing.action_done(page)
-    assert asked == [(shut, "")]
+    assert asked == [shut]

@@ -44,8 +44,14 @@ pub fn afar(bench: &mut Bench) -> PathBuf {
     std::fs::write(there.join(".profile"), profile).unwrap();
     *lock(&bench.envs.target) = Some("ssh://far".into());
     bench.launch.flow_env = Some("base".into());
+    // A flow named by its path is read where that path is there, which is where it is here.
+    std::fs::write(bench.launch.flow.at.join("hmz.toml"), MANIFEST).unwrap();
     there
 }
+
+/// What a flow named by its path holds there, for it to be one.
+const MANIFEST: &str = "format = \"0\"\ntype = \"flow\"\nname = \"f\"\n\
+                        [entries.main]\nfunction = \"a:b\"\n";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_on_another_machine_runs_as_one_here_does() {
@@ -55,43 +61,18 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
     bench.launch.flow.format = "0".into();
     bench.launch.flow.exec = None;
     let at = bench.launch.flow.at.clone();
-    std::fs::create_dir_all(at.join("pkg/.git")).unwrap();
-    std::fs::write(at.join("hmz.toml"), "[flows]\n").unwrap();
-    std::fs::write(at.join("pkg/it's a file.py"), "x".repeat(200_000)).unwrap();
-    std::os::unix::fs::symlink("hmz.toml", at.join("link")).unwrap();
-    let other = bench.home.path().join("other");
-    std::fs::create_dir(&other).unwrap();
-    std::fs::write(other.join("run"), "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(other.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    lock(&bench.installed.0).insert("local/other:SUB".into(), other.clone());
     let spec = bench.launch.spec.clone();
     for _ in 0..2 {
         let reaches = Reaches::of(&bench, None);
         bench.controller = Some(Arc::new(Opens(reaches.clone())));
-        let (spec, from) = (spec.clone(), there.clone());
+        let (spec, flow) = (spec.clone(), at.clone());
         let here = bench.home.path().join("m");
         let sockets = move || std::fs::read_dir(&here).into_iter().flatten();
         let ran = bench.runs(|wire: Wire| async move {
             let run = wire.run();
-            let at = PathBuf::from(run["at"].as_str().unwrap());
-            assert!(
-                at.starts_with(from.join(".cache/hmz/flow-workers/flows")),
-                "{at:?}"
-            );
-            assert_eq!(
-                std::fs::read(at.join("pkg/it's a file.py")).unwrap().len(),
-                200_000
-            );
-            assert!(at.join("link").is_symlink() && !at.join("pkg/.git").exists());
-            let resolve = json!({"ref": "local/other:SUB", "from": run["at"]});
-            let found = wire.call("flow.resolve", resolve).await?;
-            let put = PathBuf::from(found["at"].as_str().unwrap());
-            assert!(put.starts_with(&from), "{put:?}");
-            let mode = std::fs::metadata(put.join("run"))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o111, 0o111);
+            // A flow named by its path is where that path is there; none of its
+            // files is sent.
+            assert_eq!(PathBuf::from(run["at"].as_str().unwrap()), flow);
             assert!(
                 sockets().next().is_none(),
                 "it calls back through the controller alone"
@@ -104,8 +85,6 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
             Ok(json!({"value": 7}))
         });
         ran.await.unwrap();
-        // It was asked of the flow here, whichever machine named it.
-        assert_eq!(lock(&bench.installed.1).last().unwrap().1, Some(at.clone()));
         let started = &reaches.called("flows.start")[0];
         assert_eq!(
             (&started["target"], &started["fence"]),
@@ -308,7 +287,8 @@ async fn a_stop_cuts_short_what_is_put_there() {
     let how = tokio::time::timeout(Duration::from_secs(20), stopped).await;
     assert_eq!(how.unwrap(), crate::seam::run::Outcome::Stopped);
     assert!(reaches.called("flows.start").is_empty());
-    assert_eq!(names(&there.join(".cache/hmz/flow-workers")), ["flows"]);
+    // A flow named by its path is read where it is there: nothing of it is copied.
+    assert!(names(&there.join(".cache/hmz/flow-workers")).is_empty());
 }
 
 /// Nor for a machine that answers nothing any more to have what was half made there
@@ -332,7 +312,7 @@ async fn a_stop_waits_for_no_machine_that_stalls() {
     let how = tokio::time::timeout(Duration::from_secs(12), ran).await;
     let how = how.expect("it is stopped").unwrap().unwrap();
     assert_eq!(how, crate::seam::run::Outcome::Stopped);
-    assert_eq!(names(&there.join(".cache/hmz/flow-workers")).len(), 2);
+    assert_eq!(names(&there.join(".cache/hmz/flow-workers")).len(), 1);
 }
 
 /// What a directory holds, by name.
@@ -635,9 +615,8 @@ async fn a_machine_no_worker_starts_on_refuses_the_epic() {
         why.message,
         "remote flow_env bootstrap failed: no such package"
     );
-    let left = std::fs::read_dir(there.join(".cache/hmz/flow-workers")).unwrap();
-    let left: Vec<_> = left.map(|one| one.unwrap().file_name()).collect();
-    assert_eq!(left, ["flows"]);
+    let left = names(&there.join(".cache/hmz/flow-workers"));
+    assert!(left.is_empty(), "{left:?}");
     assert!(lock(&bench.kept.made).is_empty());
 }
 
@@ -646,7 +625,7 @@ async fn a_machine_no_worker_starts_on_refuses_the_epic() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_there_is_stopped_or_lost() {
     let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
-    let there = afar(&mut bench);
+    afar(&mut bench);
     std::fs::write(bench.launch.flow.at.join("run"), "").unwrap();
     bench.launch.flow.exec = Some(vec!["run".into(), "-x".into()]);
     let reaches = Reaches::of(&bench, None);
@@ -657,9 +636,17 @@ async fn a_worker_there_is_stopped_or_lost() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let started = &reaches.called("flows.start")[0];
+    // Its program is the one beside it where its path is there, where it is run.
     let at = started["cwd"].as_str().unwrap().to_owned();
-    assert!(at.starts_with(there.to_str().unwrap()));
-    assert_eq!(started["argv"], json!([format!("{at}/run"), "-x"]));
+    assert_eq!(Path::new(&at), bench.launch.flow.at);
+    let argv = started["argv"].as_array().unwrap();
+    assert_eq!(
+        (&argv[..2], &argv[argv.len() - 2..]),
+        (
+            &[json!("/bin/sh"), json!("-c")][..],
+            &[json!("run"), json!("-x")][..]
+        )
+    );
     ran.abort();
     let _ = ran.await;
     bench.is_waited(20).await;
@@ -675,7 +662,7 @@ async fn a_worker_there_is_stopped_or_lost() {
     bench.controller = Some(Arc::new(Opens(reaches.clone())));
     let was = reaches.clone();
     let ran = bench.runs(|wire: Wire| async move {
-        wire.call("flow.resolve", json!({"ref": "none"}))
+        wire.call("flow.fetch", json!({"id": "none"}))
             .await
             .unwrap_err();
         reaches.says("closed", Value::Null);
@@ -777,11 +764,12 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
     };
     let env = bench.envs.open("base").await.unwrap();
     let far = Far::new(env, CancellationToken::new());
-    let (put, fetched) = far.fetches(&pinned).await.unwrap();
+    let ((put, root), fetched) = far.fetches(&pinned).await.unwrap();
     let checkout = there
         .join(".cache/hmz/flows/git.test/team/flows/-")
         .join(&first);
     assert_eq!(PathBuf::from(&put), checkout.join("goal"));
+    assert_eq!(PathBuf::from(&root), checkout);
     assert_eq!(
         std::fs::read_to_string(checkout.join("goal/said")).unwrap(),
         "one"
@@ -816,5 +804,5 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
     }
     // Once for an epic: told of once.
     let (again, fetched) = far.fetches(&pinned).await.unwrap();
-    assert_eq!((again, fetched), (put, None));
+    assert_eq!((again, fetched), ((put, root), None));
 }

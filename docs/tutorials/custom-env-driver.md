@@ -174,10 +174,10 @@ nodes       []
 
 ## 5. Run a flow in it
 
-Write a small flow with one environment role, `box`, in `.hmz/flows/probe/` of the project.
+Write a small flow with one environment role, `box`, in `flows/probe/` of the project.
 It asks where it is and writes a file there:
 
-```python [.hmz/flows/probe/__init__.py]
+```python [flows/probe/__init__.py]
 from hmz.flows import Env, FilesEnvMixin, ShellEnvMixin, flow
 
 
@@ -193,20 +193,19 @@ async def probe(task: str, box: Box) -> None:
     print(where.strip(), "-", (await box.read("note.txt")).decode())
 ```
 
-```toml [.hmz/flows/probe/hmz.toml]
+```toml [flows/probe/hmz.toml]
 format = "0"
 type = "flow"
-id = "probe"
 name = "Probe"
 
-[entries.probe]
+[entries.main]
 function = "__init__:probe"
 ```
 
 Run it with `box` on your runtime, working in `~/work`:
 
 ```sh
-hmz run -f @local/probe -e box=scratch@mine/~/work -p budget.duration=10m "probe"
+hmz run -f ./flows/probe -e box=scratch@mine/~/work -p budget.duration=10m "probe"
 ```
 
 ```text
@@ -228,7 +227,7 @@ The command prints nothing. Since the driver says `here-default = true`,
 Ask for a directory your driver does not take:
 
 ```sh
-hmz run -f @local/probe -e box=scratch@mine/srv/work -p budget.duration=10m "probe"
+hmz run -f ./flows/probe -e box=scratch@mine/srv/work -p budget.duration=10m "probe"
 ```
 
 ```text

@@ -70,7 +70,7 @@ class FlowImpl:
       resumable: Whether a run of it can be picked up where it left off.
       globals: The namespace of the module it was written in.
       locals: That of the function it was written in, or the module's.
-      ref: What it is named by: `<id>:<key>` once a manifest declares it.
+      ref: What it is named by: `<place>:<entry>` once a package declares it.
       home: The flow package whose manifest declares it, or None.
       spec: What the daemon is told it declares, once it has been; see :mod:`.specs`.
     """
@@ -113,7 +113,7 @@ class FlowImpl:
         self.resumable = resumable
         self.globals = globals_
         self.locals = locals_
-        self.ref = f"{globals_.get('__name__', '?')}:{name}"
+        self.ref = _named(globals_.get("__name__"), name)
         self.home: FlowModule | None = None
         self.spec: dict[str, Any] | None = None
         self._signed = signed
@@ -128,7 +128,7 @@ class FlowImpl:
         """Names it as the manifest that declares it does."""
         if self.home is not home:
             self.home = home
-            self.ref = f"{home.stem}:{key}"
+            self.ref = f"{home.place}:{key}"
             self.spec = None
 
     def again(self) -> FlowImpl:
@@ -311,3 +311,11 @@ def define_flow(
         locals_=caller_locals,
         flow_env=env,
     )
+
+
+def _named(module: object, name: str) -> str:
+    """The ref of a flow no entry names yet: its package's place where it is of a loaded one."""
+    from .modules import owner  # modules imports this one
+
+    package = owner(module)
+    return f"{package.place if package is not None else module or '?'}:{name}"

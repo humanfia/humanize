@@ -6,6 +6,8 @@ import base64
 import hashlib
 import json
 import math
+import os
+import re
 import struct
 from typing import TYPE_CHECKING
 
@@ -84,7 +86,10 @@ async def main(task, *, agents: Agents, envs: Envs, params: Params, pools: Pools
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         said = daemon.call("flow.describe", at=str(at), entry="main").result()
-    assert said["ref"] == "demo:main"
+    # A package named by a path is known by its whole path, links resolved.
+    assert said["ref"] == f"{os.path.realpath(at)}:main"
+    # What its files came to as it was read, for a package in no checkout.
+    assert re.fullmatch("[0-9a-f]{32}", said["files"])
     assert said["name"] == "main"
     assert said["description"] == "Does the whole of it."
     assert said["hidden"] is said["resumable"] is True
@@ -405,7 +410,7 @@ async def main(task: str, params: Keys): ...
 def test_a_flow_of_format_1_need_not_say_what_it_is_called(tmp_path: Path) -> None:
     """REQ-FLOW-012."""
     at = package(tmp_path / "demo", "@flow\nasync def main(task: str): return task\n")
-    said = 'format = "1"\ntype = "flow"\nid = "demo"\nexec.command = ["x"]\n'
+    said = 'format = "1"\ntype = "flow"\nexec.command = ["x"]\n'
     (at / "hmz.toml").write_text(said + "[entries.main]\n", "utf-8")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         assert started(daemon, at).result() == {"value": "the task"}
@@ -413,7 +418,7 @@ def test_a_flow_of_format_1_need_not_say_what_it_is_called(tmp_path: Path) -> No
         assert spec["name"] == "main"
         (at / "hmz.toml").write_text(said, "utf-8")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        with pytest.raises(Failed, match="it has none") as failed:
+        with pytest.raises(Failed, match=r"hmz\.toml has none") as failed:
             started(daemon, at).result()
         assert failed.value.kind == "FlowNotFound"
 
@@ -422,8 +427,10 @@ def test_a_flow_of_format_1_need_not_say_what_it_is_called(tmp_path: Path) -> No
 
 
 def test_a_subflow_runs_here_and_hands_back_the_very_object(tmp_path: Path) -> None:
+    """A flow of an id, fetched as it is called."""
+    root = tmp_path / "checkout"
     other = package(
-        tmp_path / "other",
+        root / "other",
         "class Odd: ...\nODD = Odd()\n"
         f"@flow\nasync def main(task, *, {NOTHING}, ctx):\n"
         "    if task == 'raise': raise KeyError(ODD)\n"
@@ -432,32 +439,64 @@ def test_a_subflow_runs_here_and_hands_back_the_very_object(tmp_path: Path) -> N
     at = package(
         tmp_path / "demo",
         f"""
-sub = load("other:main")
+import sys
+sub = load("git.test/team/flows//other:main")
 @flow
 async def main(task, *, {NOTHING}):
-    import other
     given = {{"agents": {{}}, "envs": {{}}, "params": {{}}}}
-    same = await sub("x", **given) is other.ODD
+    value = await sub("x", **given)
+    same = value is sys.modules[type(value).__module__].ODD
     try:
         await sub("raise", **given)
     except KeyError as error:
-        return [same, error.args[0] is other.ODD, sub.name, load("other:main") is sub]
+        return [same, error.args[0] is value, sub.name,
+                load("git.test/team/flows//other") is not sub]
 """,
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.found["other:main"] = str(other), "main"
+        daemon.found["git.test/team/flows//other"] = str(other), str(root)
         assert started(daemon, at).result() == {"value": [True, True, "main", True]}
-        assert daemon.seen("flow.resolve") == [{"ref": "other:main", "from": str(at)}]
+        assert daemon.seen("flow.fetch") == [{"id": "git.test/team/flows//other"}]
         begun = daemon.seen("call.begin")
         assert [one["flow"]["ref"] for one in begun] == [
-            "demo:main",
-            "other:main",
-            "other:main",
+            f"{os.path.realpath(at)}:main",
+            "git.test/team/flows//other:main",
+            "git.test/team/flows//other:main",
         ]
         assert begun[0]["parent"] == "epic"
         assert begun[1]["parent"] == begun[2]["parent"] == "c1"
         assert "digest" not in begun[0]
+        assert "files" in begun[0]["flow"]
+        assert "files" not in begun[1]["flow"]
         assert [one["ok"] for one in daemon.seen("call.end")] == [True, False, True]
+
+
+def test_a_flow_the_daemon_names_by_its_id_is_known_by_its_place(
+    tmp_path: Path,
+) -> None:
+    """`place` and `root` of flow.describe, flow.params and flow.run."""
+    root = tmp_path / "checkout"
+    package(
+        root / "near", f"@flow\nasync def main(task, *, {NOTHING}): return 'near'\n"
+    )
+    at = package(
+        root / "tool",
+        f"""
+near = load("../near")
+@flow
+async def main(task, *, {NOTHING}):
+    return [near.ref, await near("x", agents={{}}, envs={{}}, params={{}})]
+""",
+    )
+    placed = {"place": "git.test/team/flows//tool", "root": str(root)}
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = daemon.call("flow.describe", at=str(at), entry="main", **placed).result()
+        assert said["ref"] == "git.test/team/flows//tool:main"
+        assert "files" not in said
+        assert started(daemon, at, **placed).result() == {
+            "value": ["git.test/team/flows//near:main", "near"]
+        }
+        assert daemon.seen("flow.fetch") == []
 
 
 def test_a_flow_no_manifest_names_has_the_files_it_is_among(tmp_path: Path) -> None:
@@ -482,10 +521,11 @@ async def main(task, *, {NOTHING}):
 
 
 def test_a_flow_of_a_repository_is_asked_for_only_as_it_is_used(tmp_path: Path) -> None:
+    """What the switch to paths and ids asks."""
     other = package(
         tmp_path / "check", f"@flow\nasync def main(task, *, {NOTHING}):\n    return 7"
     )
-    ref = "git+https://example.com/flows#check"
+    ref = "example.com/flows//check"
     at = package(
         tmp_path / "demo",
         f"""
@@ -504,9 +544,9 @@ async def main(task, *, {NOTHING}):
         ("", None, 0),
     ):
         with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-            daemon.found[ref] = str(other), "main"
+            daemon.found[ref] = str(other), str(tmp_path)
             assert started(daemon, at, task=task).result() == {"value": answer}
-            assert len(daemon.seen("flow.resolve")) == times
+            assert daemon.seen("flow.fetch") == [{"id": ref}] * times
 
 
 def test_an_entry_without_a_function_cannot_be_loaded(tmp_path: Path) -> None:
@@ -519,7 +559,7 @@ def test_an_entry_without_a_function_cannot_be_loaded(tmp_path: Path) -> None:
 @flow
 async def main(task, *, {NOTHING}):
     said = []
-    for ref in ("other:main", "nothing", "a/b/c", ":missing"):
+    for ref in ({str(other)!r}, "./nothing", "a/b/c", ":missing", "other:main"):
         try:
             load(ref)
         except FlowException as error:
@@ -528,13 +568,14 @@ async def main(task, *, {NOTHING}):
 """,
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.found["other:main"] = str(other), "main"
         assert started(daemon, at).result()["value"] == [
             "FlowDefinitionError",
             "FlowNotFound",
             "FlowRefError",
             "FlowNotFound",
+            "FlowRefError",
         ]
+        assert daemon.seen("flow.fetch") == []
 
 
 def test_a_callee_does_not_begin_before_the_daemon_says_so(tmp_path: Path) -> None:
@@ -602,15 +643,6 @@ async def inner(task, *, agents: Agents, envs: Envs, params: Params):
 """
 
 
-#: What hmz at 3c92922b0 journaled for the calls `CALLS` makes: its epics are resumed by them.
-JOURNALED = [
-    "67c9781984155c8b0247a467fa617244",
-    "80cf08c10eb3f95a91046921887179d1",
-    "f5507284f7760d72458be644ef52ed2c",
-    "05be11c787481cc329faf53ff1060477",
-]
-
-
 def digest(ref: str, task: str, lines: list[str], params: str) -> str:
     """As it is written there."""
     said = "\0".join((ref, task, *lines)).encode(errors="surrogatepass")
@@ -662,18 +694,19 @@ def test_a_call_is_told_from_others_by_what_it_is_given(tmp_path: Path) -> None:
     new = [agents[0], "person=outworlder:new", *agents[2:]]
     plain = '{"n":1,"word":""}'
     box = "ssh:box:/srv"
+    # Over the callee's ref.
+    inner = f"{os.path.realpath(at)}:inner"
     assert [one["digest"] for one in begun] == [
         digest(
-            "demo:inner",
+            inner,
             "t\udc80",
             [*agents, "work=local:/work"],
             '{"n":2,"word":""}',
         ),
-        digest("demo:inner", "t", [*new, f"box={box}", f"work={box}"], plain),
-        digest("demo:inner", "t", [*agents, "work=local:/work"], plain),
-        digest("demo:inner", "t", [*agents, f"work={box}/subdir"], plain),
+        digest(inner, "t", [*new, f"box={box}", f"work={box}"], plain),
+        digest(inner, "t", [*agents, "work=local:/work"], plain),
+        digest(inner, "t", [*agents, f"work={box}/subdir"], plain),
     ]
-    assert [one["digest"] for one in begun] == JOURNALED
     assert begun[0]["default_env"] == begun[1]["default_env"]
     assert begun[1]["flow_env"] == begun[2]["default_env"]
     assert begun[1]["agents"]["person"] == {"made": True}
@@ -804,10 +837,11 @@ async def last(task, *, {NOTHING}): ...
         last="__init__:last",
     )
     said = value(at, tmp_path / "home", agents={"coder": "a0"})
+    demo = os.path.realpath(at)
     assert said == [
-        "demo:last: demo:inner has ended",
-        "demo:inner: demo:inner has ended",
-        "demo:inner: demo:inner has ended",
+        f"{demo}:last: {demo}:inner has ended",
+        f"{demo}:inner: {demo}:inner has ended",
+        f"{demo}:inner: {demo}:inner has ended",
     ]
 
 

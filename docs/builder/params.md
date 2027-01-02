@@ -15,7 +15,7 @@ Subclass `FlowParams`, add one field per param, and pass the class to `@flow(par
 
 ::: code-group
 
-```python [.hmz/flows/polish/__init__.py]
+```python [flows/polish/__init__.py]
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -84,13 +84,12 @@ async def polish(
         await coder.run(f"Commit your work with {how}.", session=session)
 ```
 
-```toml [.hmz/flows/polish/hmz.toml]
+```toml [flows/polish/hmz.toml]
 format = "0"
 type = "flow"
-id = "polish"
 name = "Polish"
 
-[entries.polish]
+[entries.main]
 function = "__init__:polish"
 ```
 
@@ -129,9 +128,9 @@ The flow's page under **Flows** lists each param by its `title`, or its key when
 
 ## In the terminal
 
-Select the flow in the `/flow` menu. If the flow has params, the **Set up @local/polish** sheet opens before role assignment. You can reopen it from the `Parameters` row on the flow's page.
+Select the flow in the `/flow` menu. If the flow has params, the **Set up ./flows/polish** sheet opens before role assignment. You can reopen it from the `Parameters` row on the flow's page.
 
-![The terminal's Set up @local/polish sheet: rounds and focus under the heading Review, commit and Commit message under After, each with its value at the right and its description below, and a Set button](/shots/builder-params-terminal.svg)
+![The terminal's Set up ./flows/polish sheet: rounds and focus under the heading Review, commit and Commit message under After, each with its value at the right and its description below, and a Set button](/shots/builder-params-terminal.svg)
 
 | Field type | On the sheet |
 | --- | --- |
@@ -148,7 +147,7 @@ Choose **Set** to validate the model. If validation fails, the error appears in 
 Pass `-p key=value` to `hmz run`.
 
 ```sh
-hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
+hmz run -f ./flows/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
     -p rounds=1,focus=tests -p commit=true "Add a discount code to checkout"
 ```
 
@@ -170,7 +169,7 @@ Pass a mapping (parsed like `-p`) or a model instance to the [SDK](sdk.md). Inva
 from hmz.sdk import Hmz
 
 Hmz().run(
-    "@local/polish",
+    "./flows/polish",
     "Add a discount code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     params={"rounds": 3, "focus": "tests"},
@@ -181,7 +180,7 @@ Hmz().run(
 When a flow [calls another flow](calling-flows.md), construct the callee's params with `expected_params`:
 
 ```python
-polish = load("@local/polish")
+polish = load("../polish")  # flows/polish, beside the calling flow
 await polish(task, agents=agents, envs=envs, params=polish.expected_params(rounds=3))
 ```
 

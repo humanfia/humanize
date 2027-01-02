@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -27,8 +27,7 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "",
-    "version": ""
+    "source": ""
    },
    "session": "test"
   },
@@ -39,68 +38,62 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "ftp://x.test/x",
-    "version": ""
+    "source": "ftp://x.test/x"
    },
    "session": "test"
   },
   {
    "error": {
     "code": 400,
-    "message": "'@x' is not @<flowverse>/<driver>"
+    "message": "'@x': a driver is installed by the path of a directory or an archive, or by a URL"
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "@x",
-    "version": ""
+    "source": "@x"
    },
    "session": "test"
   },
   {
    "error": {
     "code": 400,
-    "message": "no flowverse called 'none'"
+    "message": "'@none/x': a driver is installed by the path of a directory or an archive, or by a URL"
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "@none/x",
-    "version": ""
+    "source": "@none/x"
    },
    "session": "test"
   },
   {
    "error": {
     "code": 400,
-    "message": "local is a directory of your own flows, not a flowverse"
+    "message": "'@local/x': a driver is installed by the path of a directory or an archive, or by a URL"
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "@local/x",
-    "version": ""
+    "source": "@local/x"
    },
    "session": "test"
   },
   {
    "error": {
     "code": 400,
-    "message": "official has not been fetched yet; fetch it first"
+    "message": "'@official/x': a driver is installed by the path of a directory or an archive, or by a URL"
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "@official/x",
-    "version": ""
+    "source": "@official/x"
    },
    "session": "test"
   },
   {
    "error": {
     "code": 400,
-    "message": "a version is named only for a driver a flowverse lists; put a ref in a git URL instead"
+    "message": "file://<root>/one could not be reached: fatal: '<root>/one' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/one",
-    "version": "v1"
+    "source": "git+file://<root>/one@v1"
    },
    "session": "test"
   },
@@ -111,8 +104,7 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/harness",
-    "version": ""
+    "source": "<root>/harness"
    },
    "session": "test"
   },
@@ -123,20 +115,18 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/wrong",
-    "version": ""
+    "source": "<root>/wrong"
    },
    "session": "test"
   },
   {
    "error": {
     "code": 400,
-    "message": "<root>/to-flow holds no env driver: its hmz.toml is a ref to a flow"
+    "message": "<root>/to-flow holds no env driver: hmz.toml (ref): ref.id: Field required"
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/to-flow",
-    "version": ""
+    "source": "<root>/to-flow"
    },
    "session": "test"
   },
@@ -147,8 +137,7 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/to-ref",
-    "version": ""
+    "source": "<root>/to-ref"
    },
    "session": "test"
   },
@@ -159,8 +148,7 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/later",
-    "version": ""
+    "source": "<root>/later"
    },
    "session": "test"
   },
@@ -171,8 +159,7 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "<root>/nowhere",
-    "version": ""
+    "source": "<root>/nowhere"
    },
    "session": "test"
   },
@@ -183,8 +170,7 @@
    },
    "method": "envdrivers.install",
    "params": {
-    "source": "https://x.test/x.rar",
-    "version": ""
+    "source": "https://x.test/x.rar"
    },
    "session": "test"
   },

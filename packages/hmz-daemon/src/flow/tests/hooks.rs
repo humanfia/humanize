@@ -382,7 +382,7 @@ async fn at_once(wire: &Wire, call: &serde_json::Value, session: &serde_json::Va
             "blob.write" => json!({"blob": "b", "offset": 0, "data": "MA=="}),
             "blob.read" => json!({"blob": "b", "offset": 0, "length": 1}),
             "blob.close" => json!({"blob": "b"}),
-            "flow.resolve" => json!({"ref": "nowhere", "from": null}),
+            "flow.fetch" => json!({"id": "git.example/nowhere/x"}),
             "driver.get" => json!({"type": "harness", "id": "nobody"}),
             "call.status" => json!({"call": id}),
             "call.progress" => json!({"call": id, "done": 1}),

@@ -149,14 +149,6 @@ const EPIC_ABOUT = () => t('An epic runs a flow on a task: the agents in its rol
 
 export function mountSidebar(root, context, where) {
   const list = h('nav', { class: 'side-runs', 'aria-label': t('Chats and epics'), 'data-hmz': 'epics' }, h('p', { class: 'side-quiet', role: 'status' }, t('Loading…')))
-  // How many installed flows have a newer version, as the flowverses were fetched as it started.
-  const updates = h('span', { class: 'side-badge', 'data-hmz': 'updates', hidden: true })
-  poll('flowverses.list', {}, 60000, (answer) => {
-    const count = answer ? answer.updates.length : 0
-    updates.hidden = !count
-    if (updates.textContent !== String(count)) updates.textContent = String(count)
-    updates.title = count ? t('{n} flows have a newer version', { n: count }) : ''
-  })
   const bar = daemonBar()
   // The keys the shortcuts are pressed with, as this system writes them: at a row's end a key
   // apiece, and off a Mac a plus between them. They are drawn for the eye; the row says them to
@@ -198,7 +190,7 @@ export function mountSidebar(root, context, where) {
       ),
       h('span', { class: 'sr-only', id: 'side-epic-about' }, EPIC_ABOUT()),
       h('a', { href: hash('/search'), 'data-nav': 'search', 'aria-keyshortcuts': pressed('search') }, icon('search'), h('span', {}, t('Search')), keys('search')),
-      h('a', { href: hash('/flows'), 'data-nav': 'flows' }, icon('flows'), h('span', {}, t('Flows')), updates),
+      h('a', { href: hash('/flows'), 'data-nav': 'flows' }, icon('flows'), h('span', {}, t('Flows'))),
     ),
     h('div', { class: 'side-scroll' }, list),
     h(

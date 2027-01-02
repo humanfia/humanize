@@ -37,7 +37,7 @@ from hmz.tui.words import t
 from .state import _DOT, _OUTWORLDER, _RULE, _YOURS, _escaped, _State
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Container, Sequence
     from typing import ClassVar
 
     from hmz.tui.app import Humanize
@@ -604,7 +604,7 @@ class _Prompt(_State):
                 self._offers_on(editor, keeping=True)
         self.refresh_bindings()
 
-    def _offer_of(self, offer: str, flows: Sequence[str] = ()) -> Option:
+    def _offer_of(self, offer: str, flows: Container[str] = ()) -> Option:
         """One row of the list: what would be typed, and what it is for.
 
         Args:
@@ -631,9 +631,10 @@ class _Prompt(_State):
         )
         # Escaped: what a command takes is written in brackets, and a bracket left as it is
         # would be read as markup and swallowed -- which is what `[path]` did. Padded first,
-        # since the escaping adds characters that are not columns.
+        # since the escaping adds characters that are not columns, and kept a column apart
+        # from what it is for however long it is: a flow's id runs past the padding.
         return Option(
-            escape(f"{f'{offer} {takes}'.rstrip():<19}")
+            escape(f"{f'{offer} {takes}'.rstrip():<18} ")
             + f"[dim]{escape(about)}[/dim]",
             id=offer,
         )
@@ -730,10 +731,6 @@ class _Prompt(_State):
         # their own, so a marker anywhere else is one that is there until it is needed.
         # `afk` in the colour of a warning, being the one that decides whether an agent may
         # reach you at all.
-        # And how many flows have a newer release, until they are updated from `/flow`.
-        if self._updates:
-            said = t("{n} flow updates", n=self._updates)
-            left = f"[$secondary]{said}[/]{_DOT}{left}"
         if self._details:
             left = f"[$text-muted]{t('Details')}[/]{_DOT}{left}"
         if away := self._away_marker():

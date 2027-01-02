@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.e2e.doubles_flows import assert_done, harness, ran, run
+from tests.e2e.real import published
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -18,10 +19,10 @@ if TYPE_CHECKING:
 
 @pytest.mark.timeout(1200)
 def test_stateful_ralph_makes_the_tests_pass_in_one_session(workspace: Path) -> None:
-    run(workspace, "stateful_ralph", {"agent": harness()}, minutes=8)
+    run(workspace, published("stateful_ralph"), {"agent": harness()}, minutes=8)
 
     assert_done(workspace)
     record = ran(workspace)
-    assert record.flow == "stateful_ralph"
+    assert record.flow == published("stateful_ralph")
     assert record.how in {"done", "stopped"}
     assert len(record.sessions) == 1

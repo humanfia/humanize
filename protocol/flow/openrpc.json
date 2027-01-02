@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize Flow Worker Wire Protocol",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "description": "JSON-RPC 2.0 between the process a flow runs in (the worker) and hmz-daemon, over the socket HMZ_FLOW_CALLBACK names (transport: asyncapi.yaml). The worker is the only side that asks: `methods` are served by the daemon, and `x-calls` are the daemon's own calls, which worker.take hands out and worker.done answers. The process is hmz's Python host (python -Pm hmz.flows.worker) for a format 0 flow, and [exec].command for a format 1 flow.\n\nLines: at most 65536 bytes with the LF, both ways; each side checks before it sends. Any string or JSON value within params, result or error.data, at any depth, may be replaced by a Blob: the schemas here describe the message with every blob put back. The blob of a string holds its UTF-8 text, of Bytes the bytes themselves, of any other value its JSON text, which is not searched for further blobs. A value of the flow's that is itself an object whose one key is $blob goes as a blob. One blob may be named by many messages. A call naming a blob that is not whole, or is not what its hash says, is refused as Conflict and does nothing; the worker holds what it reads to the same. A lone surrogate in a string travels as U+FFFD. An infinity or NaN travels as the string Infinity, -Infinity or NaN, also in the value a flow returns, a Schema and a Block.\n\nThe worker uses an id once in its life, whatever the connection. rpc.cancel may overtake the call it names, which goes on another connection: the daemon keeps one whose id it has not seen, and gives that call up as it arrives. The worker undoes what it gave up and got all the same: a pool.acquire by env.release, a session.open by session.close, a call.begin by call.end. A method with x-sync backs a member of hmz.flows that is no coroutine, or carries a blob of one: the daemon answers it without waiting for a call to the worker.\n\nEvery error is {code, message, data: ErrorData}. The receiver decides by data.kind. x-kinds lists the kinds of a method beyond InvalidRequest, InvalidParams, MethodNotFound, InternalError, TooLarge and Cancelled, which any may answer, NotFound, for an id the daemon did not make, and Conflict, for a blob. x-codes gives the code of each kind.",
     "license": {
       "name": "Apache-2.0"
@@ -328,28 +328,17 @@
       "x-sync": true
     },
     {
-      "name": "flow.resolve",
-      "summary": "Find the flow a ref names, for `load`.",
-      "description": "Answers a directory on the worker's machine, holding the flow's files as this epic first found them; the daemon has put them there, fetched and unpacked. A ref is answered alike for the whole epic. The worker imports it. :KEY and a flow defined beside its caller need no call. A git+ ref, which load does not fetch, is asked for when the flow is first called or a property of it first read; any other ref in load itself. A flow with a dependency that the flow this worker was started for does not list, character for character, is refused as FlowDefinitionError, naming it.",
+      "name": "flow.fetch",
+      "summary": "Fetch the package an id names, for `load`.",
+      "description": "id is a flow id without an entry. Answers at, the directory of its package on the worker's machine; root, that of its checkout there, or of the copy its [exec].setup ran in; and commit, the commit fetched. It takes no path, no name and no caller: a path is read by the worker itself. A worker asks when a flow it loaded by an id is first called, or what it declares is first read, and not before.",
       "paramStructure": "by-name",
       "params": [
         {
-          "name": "ref",
+          "name": "id",
           "required": true,
           "schema": {
             "type": "string",
             "minLength": 1
-          }
-        },
-        {
-          "name": "from",
-          "required": true,
-          "schema": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The directory of the calling flow, null for none."
           }
         }
       ],
@@ -359,7 +348,8 @@
           "type": "object",
           "required": [
             "at",
-            "entry"
+            "root",
+            "commit"
           ],
           "additionalProperties": false,
           "properties": {
@@ -367,9 +357,13 @@
               "type": "string",
               "minLength": 1
             },
-            "entry": {
+            "root": {
               "type": "string",
               "minLength": 1
+            },
+            "commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
             }
           }
         }
@@ -519,7 +513,7 @@
           "schema": {
             "type": "string",
             "pattern": "^[0-9a-f]{32}$",
-            "description": "What a resumed call is found by, opaque to the daemon: the same in every epic for the same callee ref, task, agents, environments (each by its chain) and params. Left out for the top call, which a resumed epic always picks up."
+            "description": "What a resumed call is found by: lowercase hex BLAKE2b of 16 bytes over the callee's ref as FlowSpec.ref states it, the task, its agents, its environments (each by its chain) and its params as their model writes them, the same in every epic for the same of these. Left out for the top call, which a resumed epic always picks up."
           }
         },
         {
@@ -2539,6 +2533,24 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        {
+          "name": "place",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the flow's package without its version and entry; left out for a flow named by a path."
+          }
+        },
+        {
+          "name": "root",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory the flow's relative paths may not leave: its checkout, or the copy its [exec].setup ran in; left out for a flow named by a path."
+          }
         }
       ],
       "result": {
@@ -2580,6 +2592,24 @@
           "schema": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        {
+          "name": "place",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the flow's package without its version and entry; left out for a flow named by a path."
+          }
+        },
+        {
+          "name": "root",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory the flow's relative paths may not leave: its checkout, or the copy its [exec].setup ran in; left out for a flow named by a path."
           }
         },
         {
@@ -2641,6 +2671,24 @@
           "schema": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        {
+          "name": "place",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the flow's package without its version and entry; left out for a flow named by a path."
+          }
+        },
+        {
+          "name": "root",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory the flow's relative paths may not leave: its checkout, or the copy its [exec].setup ran in; left out for a flow named by a path."
           }
         },
         {
@@ -2778,7 +2826,6 @@
         "EnvFileNotFound",
         "FlowException",
         "FlowRuntimeError",
-        "FlowLoadConflict",
         "RequirementError",
         "MissingRole",
         "CapabilityMissing",
@@ -3075,7 +3122,6 @@
     "Conflict": 409,
     "FlowException": 409,
     "FlowRuntimeError": 409,
-    "FlowLoadConflict": 409,
     "RequirementError": 409,
     "MissingRole": 409,
     "CapabilityMissing": 409,
@@ -3141,7 +3187,6 @@
           "Conflict",
           "FlowException",
           "FlowRuntimeError",
-          "FlowLoadConflict",
           "RequirementError",
           "MissingRole",
           "CapabilityMissing",
@@ -3668,7 +3713,7 @@
           "ref": {
             "type": "string",
             "minLength": 1,
-            "description": "<id>:<KEY>, or <name> for a flow no hmz.toml describes."
+            "description": "<place>:<KEY>: the place is the id of the package without its version; for a package reached by a path inside a checkout, the id of its directory there; for any other, its absolute path with its links resolved. <name> for a flow no hmz.toml describes."
           },
           "name": {
             "type": "string"
@@ -3710,6 +3755,11 @@
           },
           "flow_env": {
             "$ref": "#/components/schemas/EnvRole"
+          },
+          "files": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "Left out for a package in a checkout: lowercase hex BLAKE2b of 16 bytes over the names and bytes of every regular file of the package as the load found them, but for what is in a __pycache__ or in a directory whose name begins with `.`."
           }
         }
       },

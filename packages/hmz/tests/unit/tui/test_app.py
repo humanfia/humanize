@@ -17,6 +17,7 @@ from hmz.tui.history import History
 from hmz.tui.interface import state
 from hmz.tui.interface.prompt import Editor
 from hmz.tui.model.flows import Declaration, EnvRole
+from hmz.tui.pick import flowsetup
 from hmz.tui.pick.flowsetup import Declared
 
 if TYPE_CHECKING:
@@ -44,14 +45,17 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> _Opened:
     """The flows and the agents, as the interface finds them, all stood in for."""
     held = _Opened()
 
-    def declared_of(flow: str) -> None:
+    def declaration(flow: str, daemon: str | None = None) -> str:
+        del daemon
         held.declared.append(flow)
+        return "not loaded here"
 
-    def declaration(flow: str) -> Declaration:
+    def told(flow: str) -> Declaration:
         held.asked.append(flow)
         return Declaration(flow, remembered=held.remembered.get(flow, {}))
 
-    monkeypatch.setattr(state, "declared_of", declared_of)
+    # A load: `flows.get` with `load`, which fetches the flow and runs its code.
+    monkeypatch.setattr(flowsetup, "declaration", declaration)
 
     def kept_here(workspace: str, flow: str | None = None) -> dict[str, Any]:
         del workspace
@@ -60,12 +64,8 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> _Opened:
         return dict(held.kept)
 
     monkeypatch.setattr(state, "kept_here", kept_here)
-    monkeypatch.setattr(state, "declaration", declaration)
+    monkeypatch.setattr(state, "told", told)
 
-    def nothing(*_: object) -> None:
-        """No params, as a flow that takes none has."""
-
-    monkeypatch.setattr(state, "params_of", nothing)
     monkeypatch.delenv("TEXTUAL_THEME", raising=False)
     return held
 
@@ -90,11 +90,11 @@ def test_its_own_keys_are_bound(key: str, action: str) -> None:
     assert any((one.key, one.action) == (key, action) for one in bound)
 
 
-def test_it_opens_on_what_this_workspace_was_last_set_up_to_run(
+def test_it_opens_on_what_this_workspace_was_last_set_up_to_run_and_loads_none_of_it(
     opened: _Opened,
 ) -> None:
-    opened.kept["flow"] = "rlar"
-    opened.remembered["rlar"] = {
+    opened.kept["flow"] = "./rlar"
+    opened.remembered["./rlar"] = {
         "agents": {"coder": "claude/opus:high"},
         "envs": {"workspace": "local"},
         "budget": {"cost": 5.0},
@@ -104,8 +104,9 @@ def test_it_opens_on_what_this_workspace_was_last_set_up_to_run(
 
     Humanize()
 
-    assert opened.declared == ["rlar"]
-    assert opened.asked == ["rlar"]
+    # Read off what its hmz.toml says and what was kept for it; nothing of it fetched or run.
+    assert opened.declared == []
+    assert opened.asked == ["./rlar"]
 
 
 def test_with_nothing_remembered_no_flow_is_read(opened: _Opened) -> None:
@@ -116,25 +117,25 @@ def test_with_nothing_remembered_no_flow_is_read(opened: _Opened) -> None:
 
 
 def test_it_opens_on_a_chat_with_the_chat_agent_remembered(opened: _Opened) -> None:
-    opened.kept |= {"flow": "rlar", "chat": "claude/opus:high"}
+    opened.kept |= {"flow": "./rlar", "chat": "claude/opus:high"}
 
     humanize = Humanize()
 
     # On the chat, whatever flow is held ready.
     assert humanize.chatting()
-    assert opened.declared == ["rlar"]
+    assert opened.declared == []
 
 
 def test_a_flow_and_agents_handed_over_win_over_what_was_remembered(
     opened: _Opened,
 ) -> None:
-    opened.kept["flow"] = "rlar"
-    opened.remembered["review"] = {"agents": {"coder": "claude/opus:high"}}
+    opened.kept["flow"] = "./rlar"
+    opened.remembered["./review"] = {"agents": {"coder": "claude/opus:high"}}
 
-    Humanize(flow="review", agents={})
+    Humanize(flow="./review", agents={})
 
-    assert opened.declared == ["review"]
-    assert opened.asked == ["review"]
+    assert opened.declared == []
+    assert opened.asked == ["./review"]
 
 
 def test_it_keeps_what_was_typed_here_before(humanize: Humanize) -> None:

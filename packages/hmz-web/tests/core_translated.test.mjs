@@ -50,8 +50,6 @@ test('an effort is said in the page’s language, a harness and a model as their
     assert.equal(hans.modelName('gpt-6.2-sol'), 'GPT-6.2 Sol')
     assert.equal(hans.modelName('auto'), 'Auto')
     assert.equal(hans.modelName('as configured'), '按配置')
-    assert.equal(hans.verseName('official'), '官方')
-    assert.equal(hans.verseName('acme'), 'acme')
   })
   await written('zh-Hant', () => {
     assert.deepEqual(['xhigh', 'medium', 'none', 'off', 'as configured'].map(hant.effortName), ['超高', '中', '無', '關閉', '依設定'])

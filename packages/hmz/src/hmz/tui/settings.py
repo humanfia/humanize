@@ -116,7 +116,7 @@ if TYPE_CHECKING:
     from .app import Humanize
 
 
-__all__ = ["GROUPS", "MOVED", "PAGES", "Adjusts", "menu", "page_of"]
+__all__ = ["GROUPS", "PAGES", "Adjusts", "menu", "page_of"]
 
 
 #: The groups the pages stand in, as the web page's Settings has them, each with the pages
@@ -153,9 +153,6 @@ _TABS: Final = {
     "language": _LANGUAGE,
 }
 _NAMES: Final = {tab: name for name, tab in _TABS.items()}
-
-#: The page that moved to `/flow`, still taken by `/settings` so that it can say where it went.
-MOVED = "flowverses"
 
 #: The words pages were opened by before they were called what they are, still taken: a word
 #: somebody's fingers know is a word they will type.
@@ -481,10 +478,11 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         if self._flow:
             # A flow no longer on offer was still set up here; its agents are just not counted.
             with contextlib.suppress(*_UNREACHED):
+                # Without `load`: what it was set up with is told with nothing of it run.
                 set_up = _rpc(
                     LOCAL_DAEMON,
                     "flows.get",
-                    {"workspace": self._workspace, "name": self._flow},
+                    {"workspace": self._workspace, "flow": self._flow},
                 )
                 remembered: dict[str, Any] = set_up.get("remembered") or {}
                 self._roles = len(remembered.get("agents") or {})

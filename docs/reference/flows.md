@@ -64,7 +64,7 @@ def load(ref: str) -> Flow
 | Name | Meaning |
 | --- | --- |
 | `flow` | Decorator that turns an async function into a flow, used bare or with keyword arguments. What the flow takes is read off the function's parameter annotations (see [Declare what the flow takes](../builder/flow.md#declare-what-the-flow-takes)) and the keyword arguments, which must agree where both are given. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
-| `load` | Returns the flow named by a ref, ready to call. Raises `FlowRefError`, `FlowNotFound`, `FlowLoadConflict` or `FlowDefinitionError`. |
+| `load` | Returns the flow named by a ref, ready to call. Raises `FlowRefError`, `FlowNotFound` or `FlowDefinitionError`. |
 | `FlowFn` | The shape of a flow function written with collections by name: `async def fn(task, *, agents, envs, params, ctx)`. |
 | `PooledFlowFn` | The same, taking `pools` too. |
 | `Flow` | A callable flow, returned by `flow` and `load`. |
@@ -91,23 +91,23 @@ Refs that `load` takes:
 | Ref | Names |
 | --- | --- |
 | `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
-| `<id>`, `<id>:<key>` | Search the caller's own location for a sibling, then user flows, then flows installed from `official`, then flows installed from other flowverses. Only project callers search `.hmz/flows/` for siblings. Omitting the key requires a single entry point. Otherwise `FlowNotFound` lists the keys. |
-| `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped:shipped`. |
-| `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
-| `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
+| `./<path>`, `../<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | The flow in that directory of the machine the flow runs on. A path beginning with `.` starts from the directory of the calling flow. It is read from the disk at each `load` and imported afresh. |
+| `github.com/<owner>/<repo>[/<dir>][@<version>][:<key>]` | A flow on GitHub: the directory `<dir>` of that repository (its root without one), at a whole commit id, a tag or a branch (the default branch without one), fetched by git over https on the machine the flow runs on when it is first called or what it declares is first read. |
+| `<host>/<repo>[//<dir>][@<version>][:<key>]` | The same on another host, whose repository is everything before `//`. |
 
-A program that is not a running flow may call `load` too, with any ref but `:<key>`. It gets a `Flow` that holds the ref, to hand to [`Hmz.run`](sdk.md): nothing is looked for until you read what the flow declares, such as `expected_params`. That finds the flow on this machine, with the working directory as the project, and imports it. What a flow of a repository or in an archive declares cannot be read there and raises `RuntimeError`, as only the daemon fetches or unpacks one. Calling the flow raises `FlowRuntimeError`.
+Without `:<key>`, the entry point is `main`; a flow without one raises `FlowNotFound`, which lists the keys it has. Any other text, a short name among them, raises `FlowRefError`: nothing is searched for. The whole grammar is in [the command line reference](cli.md#flow-references).
 
-A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](hmz-toml.md)):
+A program that is not a running flow may call `load` too, with any ref but `:<key>`. It gets a `Flow` that holds the ref, to hand to [`Hmz.run`](sdk.md): nothing is looked for until you read what the flow declares, such as `expected_params`. A path is made absolute on this machine, and reading what its flow declares imports the flow there. What a flow named by an id declares cannot be read there and raises `RuntimeError`, as only the daemon fetches. Calling the flow raises `FlowRuntimeError`.
+
+A flow is a directory holding an `hmz.toml` (every key and rule: [hmz.toml](hmz-toml.md)):
 
 ```toml
 format = "0"
 type = "flow"
-id = "shipped"                   # [a-z][a-z0-9_-]*
 name = "Shipped"
 description = "The task as a goal, then a review."
 
-[entries.main]                   # the <key> of <id>:<key>
+[entries.main]                   # the <key> of <ref>:<key>; main when none is named
 function = "__init__:shipped"    # <module>:<function>, the function decorated with @flow
 name = "Shipped"                 # optional: shown instead of the flow's own name
 description = "..."              # optional: shown instead of its docstring
@@ -778,7 +778,6 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `FlowNotFound` | `FlowRuntimeError` | `load` could not find the target flow. |
 | `FlowRefError` | `FlowRuntimeError`, `ValueError` | `load` received an invalid ref, or a relative ref outside a flow. |
 | `FlowDefinitionError` | `FlowRuntimeError` | A flow definition is invalid. |
-| `FlowLoadConflict` | `FlowRuntimeError` | `load` would overwrite a module already imported by another flow in the run. |
 | `RequirementError` | `FlowRuntimeError` | Supplied agents or environments do not meet role declarations (raised before execution). |
 | `MissingRole` | `RequirementError` | A required role was not supplied. |
 | `CapabilityMissing` | `RequirementError` | A supplied agent or environment lacks a declared mixin. |

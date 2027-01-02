@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 #: What every picture of the page is named after.
 _PAGE = "tutorials-two-agents-with-fallback"
 
+#: The flow the page runs, as the catalogue names it.
+_FLOW = "github.com/humanfia/basic-flows/rlar"
 _TASK = "Add a discount code to checkout"
 
 #: The nous the page names: the two of the graph, and the reviewer's.
@@ -344,7 +346,7 @@ def test_an_epic_falls_back(world: World) -> None:
     _careful(world)
     world.says({"discount": _WORK})
     with world.page(desktop=True) as page:
-        go(page, "/new?flow=rlar")
+        go(page, f"/new?flow={_FLOW}")
         roles = page.locator("[data-hmz=options] [data-hmz=role-row]")
         actor = roles.and_(page.locator("[data-role=actor]")).locator(
             "[data-hmz=pick-model]"
@@ -407,7 +409,7 @@ def test_the_same_from_the_command_line(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "rlar",
+            _FLOW,
             "-a",
             f"actor=careful,reviewer={_REVIEWER}",
             "-p",

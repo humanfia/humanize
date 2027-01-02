@@ -4,6 +4,7 @@
 // flows on offer -- each tagged with where it comes from. Kept apart from the page, as plain
 // functions of what they are given, so that they are read the same everywhere and tested alone.
 
+import { isFlowRef } from './flowrefs.js'
 import { t } from './i18n.js'
 
 /**
@@ -119,13 +120,14 @@ function grouped(items, sigil) {
 }
 
 /**
- * What the page does with a line typed in a chat: a name hmz keeps is the page's to serve (`reserved`); a `$` line naming a flow the
- * preference gives to it, and `/flow <name>`, start that flow (`flow`); everything else is said to
- * the chat (`say`), whose host serves the rest of the catalogue and refuses what it cannot take.
+ * What the page does with a line typed in a chat: a name hmz keeps is the page's to serve
+ * (`reserved`); a `$` line whose word is a path or an id, and `/flow <flow>`, start that flow
+ * (`flow`); everything else is said to the chat (`say`), a `$` of any other word to its harness,
+ * whose host serves the rest of the catalogue and refuses what it cannot take.
  *
  * @returns {{kind: 'reserved'|'flow'|'say', name: string, rest: string}}
  */
-export function route(line, entries, prefer) {
+export function route(line) {
   const text = line.trim()
   if (!text || !'/$'.includes(text[0])) return { kind: 'say', name: '', rest: '' }
   const name = text.slice(1).split(/\s+/)[0]
@@ -137,9 +139,7 @@ export function route(line, entries, prefer) {
     }
     return RESERVED.includes(name) ? { kind: 'reserved', name, rest } : { kind: 'say', name: '', rest: '' }
   }
-  const flow = entries.some((one) => one.source === 'flow' && one.name === name)
-  const skill = entries.some((one) => one.source === 'native' && one.sigil === '$' && one.name === name)
-  return flow && (!skill || prefer === 'flow') ? { kind: 'flow', name, rest } : { kind: 'say', name: '', rest: '' }
+  return isFlowRef(name) ? { kind: 'flow', name, rest } : { kind: 'say', name: '', rest: '' }
 }
 
 /** A typed path after `@`, split into the directory it is in and the start of its name. */

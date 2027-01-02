@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 _PAGE = "user-resuming"
 
 #: The flow the page runs, which can be picked up, one that cannot, and the task.
-_FLOW = "stateful_ralph"
-_PLAIN = "goal"
+_FLOW = "github.com/humanfia/basic-flows/stateful_ralph"
+_PLAIN = "github.com/humanfia/basic-flows/goal"
 _TASK = "Add a discount code to checkout"
 
 #: What ends the first epic: a loop that only its budget ends.

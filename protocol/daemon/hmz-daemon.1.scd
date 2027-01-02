@@ -269,8 +269,8 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
 	The proxies *git*, the price list, the news of releases and the archive of
 	Humanize's own drivers are reached through, by these names in small letters
-	too. The archive of a flow, a flowverse or any other driver is downloaded
-	through none.
+	too. The archive of any other driver, and a repository a flow or a catalogue
+	is fetched from, are reached through none.
 
 *UV_TOOL_BIN_DIR*
 	Added by *run* at the end of a login shell's *PATH*, with _~/.local/bin_ and
@@ -305,8 +305,8 @@ _DATA_/secrets.json
 _DATA_/providers/_CLI_/_NAME_/
 	One account, mode 0700.
 
-_DATA_/flows/, _DATA_/flowverses/, _DATA_/envdrivers/, _DATA_/harnessdrivers/
-	What is installed on this machine, a directory for each.
+_DATA_/envdrivers/, _DATA_/harnessdrivers/
+	The drivers installed on this machine, a directory for each.
 
 _DATA_/drivers/_VERSION_/
 	Humanize's own drivers of a release.
@@ -328,11 +328,10 @@ _DATA_/epics/, _DATA_/chats/, _DATA_/ai/
 	its journal, and _host.log_, what its runner wrote.
 
 _WORKSPACE_/.hmz/
-	The flows of a workspace, and the manifests of its env drivers and harness
-	drivers.
+	The manifests of a workspace's env drivers and harness drivers.
 
 _MDIR_/pinned/, _MDIR_/backup/, _MDIR_/models/, _MDIR_/prices.json, _MDIR_/releases.json
-	What was fetched and can be fetched again: repositories flows and drivers
+	What was fetched and can be fetched again: repositories drivers and skills
 	come from, the copy of each backup target that is pushed from, the models
 	harnesses offer, prices, and the latest release.
 
@@ -348,8 +347,7 @@ _CACHE_/envdrivers/, _CACHE_/harnessdrivers/
 
 ~/.cache/hmz/flow-workers/_DIGEST_/
 	On the machine of a _flow_env_, this one or another: the Python environment
-	of its flow workers, kept for the next one with the same digest, and beside
-	it, on another machine, the files of the flows they run.
+	of its flow workers, kept for the next one with the same digest.
 
 _CACHE_/flows/
 	On the machine of a _flow_env_, this one or another: the checkout of a flow

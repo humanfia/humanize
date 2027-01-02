@@ -1,8 +1,8 @@
 """A home that somebody used for a while under an earlier hmz, and what comes of it under this one.
 
 Each of :data:`homes.VERSIONS` has one, as it was left when all of that hmz was killed: accounts,
-machines, settings with what no hmz knows, flowverses and drivers, chats and epics, and what its
-processes leave.
+machines, settings with what no hmz knows, flowverses, flows and drivers, chats and epics, and
+what its processes leave.
 """
 
 from __future__ import annotations
@@ -31,6 +31,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sides import Session, Side
+
+#: The flow the workspace of a home holds, where that hmz kept a workspace's own.
+WORKS = "./.hmz/flows/works:carries"
 
 #: What a home has that is none of hmz's, and is there because a case runs in it.
 _OURS = ("bin", "tmp", "daemon.out", "claude/standin.log", "claude/heard.log")
@@ -216,7 +219,7 @@ def read(on: Side) -> None:
         ("workspaces.list", {"here": where}),
         ("settings.get", {}),
         ("settings.get", {"workspace": where}),
-        ("settings.get", {"workspace": where, "flow": "@local/works:carries"}),
+        ("settings.get", {"workspace": where, "flow": WORKS}),
         ("accounts.list", {}),
         ("nous.list", {}),
         ("machines.list", {}),
@@ -227,13 +230,11 @@ def read(on: Side) -> None:
         ("harnessdrivers.get", {"id": "echo-cli"}),
         ("envdrivers.list", {}),
         ("envdrivers.get", {"id": "skybox"}),
-        ("flowverses.list", {"workspace": where}),
-        ("flowverses.get", {"name": "theirs"}),
-        ("flowverses.get", {"name": "more"}),
-        ("flows.list", {"workspace": where}),
-        ("flows.get", {"workspace": where, "name": "@theirs/inner:one"}),
-        ("flows.get", {"workspace": where, "name": "@more/other"}),
-        ("flows.get", {"workspace": where, "name": "@user/mine"}),
+        ("flows.get", {"workspace": where, "flow": WORKS, "load": True}),
+        ("flows.get", {"workspace": where, "flow": f"{on.data}/hmz/flows/mine"}),
+        # Named as that hmz named them, which this one does not.
+        ("flows.get", {"workspace": where, "flow": "@theirs/inner:one"}),
+        ("flows.get", {"workspace": where, "flow": "@user/mine"}),
         ("flows.backends", {"workspace": where}),
         ("aichan.list", {}),
         ("runs.list", {}),
@@ -361,7 +362,7 @@ def drops(on: Side) -> None:
 
 
 def runs(on: Side) -> None:
-    """The epic that was stopped picked up, another run, and one carried away and brought in."""
+    """The epic that was stopped left as it is, another run, and one carried away and brought in."""
     before = stands(on)
     drops(on)
     client = on.start()
@@ -369,17 +370,10 @@ def runs(on: Side) -> None:
     where = str(on.project)
     sub = attached(client, where)
     good: dict[str, Any] = {
-        "flow": "@local/works:carries", "agents": {"worker": AGENT}, "budget": {"cost": 5},
+        "flow": WORKS, "agents": {"worker": AGENT}, "budget": {"cost": 5},
     }  # fmt: skip
-    again = {"sub": sub, "task": "on with it", "resume": True}
-    if "error" in client.call("epic.start", **again, **good):
-        # The first hmz wrote down no cost of what it stopped.
-        client.call("epic.start", **again, **{**good, "budget": {"duration": 600}})
-    lasts(client)
-    (on.project / "go").touch()
-    client.until(ended)
-    rests(client, sub)
-    (on.project / "go").unlink()
+    # An epic of an earlier release named its flow otherwise: none is this one's to resume.
+    client.call("epic.start", sub=sub, task="on with it", resume=True, **good)
     client.call("epic.start", sub=sub, task="a new one", **good)
     lasts(client)
     (on.project / "go").touch()

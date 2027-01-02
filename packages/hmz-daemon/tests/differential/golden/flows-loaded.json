@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -23,7 +23,8 @@
   {
    "method": "flows.get",
    "params": {
-    "name": "@local/one",
+    "flow": "./flows/one",
+    "load": true,
     "workspace": "<root>/project"
    },
    "result": {
@@ -47,6 +48,13 @@
      }
     ],
     "description": "all of one",
+    "entries": [
+     {
+      "description": "",
+      "key": "main",
+      "name": ""
+     }
+    ],
     "envs": [
      {
       "auto": true,
@@ -68,7 +76,7 @@
       "required": true
      }
     ],
-    "name": "@local/one",
+    "name": "one",
     "params": {
      "additionalProperties": false,
      "description": "What it takes.",
@@ -87,7 +95,7 @@
      "title": "Params",
      "type": "object"
     },
-    "ref": "one:main",
+    "ref": "<root>/project/flows/one:main",
     "remembered": {
      "agents": {},
      "backup": null,
@@ -105,12 +113,13 @@
   },
   {
    "error": {
-    "code": 404,
-    "message": "@local/hollow cannot be set up: <root>/project/.hmz/flows/hollow: [entries.main] names __init__:main, which is not there"
+    "code": 400,
+    "message": "./flows/hollow: <root>/project/flows/hollow: [entries.main] names __init__:main, which is not there"
    },
    "method": "flows.get",
    "params": {
-    "name": "@local/hollow",
+    "flow": "./flows/hollow",
+    "load": true,
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -118,7 +127,7 @@
   {
    "method": "flows.params",
    "params": {
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "params": {
      "rounds": 2
     },
@@ -139,7 +148,7 @@
    },
    "method": "flows.params",
    "params": {
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "params": {
      "rounds": 0
     },
@@ -150,11 +159,11 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one needs an agent for worker."
+    "message": "./flows/one needs an agent for worker."
    },
    "method": "flows.setup",
    "params": {
-    "flow": "@local/one",
+    "flow": "./flows/one",
     "workspace": "<root>/project"
    },
    "session": "test"

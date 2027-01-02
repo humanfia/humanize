@@ -31,13 +31,14 @@
       "then": {"properties": {"spent_before": {"type": "null"}}},
       "properties": {
         "kind": {"const": "flow"},
-        "flow": {"type": "string", "description": "The flow as it was named; in the record of a called flow, its canonical reference."},
+        "flow": {"type": "string", "description": "The flow as it was named; in the record of a called flow, its ref."},
         "task": {"type": "string"},
         "workspace": {"type": "string", "description": "The workspace, as an absolute path."},
         "pid": {"type": "integer", "description": "The process that wrote the epic: one whose process went without ending it is ended failed only where it is the process that went."},
         "resumable": {"type": "boolean", "description": "Whether the flow can be picked up."},
         "attempt": {"type": "string", "description": "What the start that made the epic is called: as its starter reserved it in epic.attach, or one of its runner's own. One start makes one epic at most; a resume is a start of its own. Absent in an epic an earlier Humanize made, and in the record of a called flow."},
-        "ref": {"type": "string", "description": "The flow's canonical reference, where known."},
+        "ref": {"type": "string", "description": "The flow's ref, as FlowSpec.ref of protocol/flow states it, where known."},
+        "files": {"type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Of a flow named by a path: FlowSpec.files of its package as this call found it; left out otherwise."},
         "commits": {"type": "array", "description": "The commit each repository was used at, for a flow named by an id: one for one repository at one version, or at none; left out where there is none. Absent in an epic an earlier Humanize made.", "items": {"type": "object", "required": ["repository", "version", "commit"], "properties": {"repository": {"type": "string", "description": "`<host>/<repository>`."}, "version": {"type": ["string", "null"], "description": "The version the id writes; null for the default branch."}, "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}}}},
         "picked_up": {"type": "string", "description": "The name of the epic this one resumes, for one that resumes another: an epic beside it, of the same workspace, where that one is here. Its `.taken` names this one, save where another had claimed it first -- an import going on from it, which forks the line there -- where the process that put this one in place went before it claimed it, or where an older Humanize picked it up."},
         "spent_before": {"type": ["number", "null"], "minimum": 0, "description": "In an epic that resumes another: what the epics it goes on from spent, in US dollars, as their records counted it when this one began; null where that could not be counted."},
@@ -128,7 +129,7 @@
       "description": "called: the flow called a flow; returned: that call ended, however it ended, with the flow and epic of its called.",
       "required": ["at"],
       "properties": {
-        "flow": {"type": "string", "description": "The called flow's canonical reference."},
+        "flow": {"type": "string", "description": "The called flow's ref."},
         "task": {"type": "string", "description": "What it was called with; of called alone."},
         "epic": {"type": "string", "description": "The file name of the call's record."}
       }

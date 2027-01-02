@@ -8,7 +8,7 @@ use crate::wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
-use super::doubles::{Envs, Installed, Kept, Opened, Opens};
+use super::doubles::{Envs, Kept, Opened, Opens};
 use super::ending::until;
 use super::nearby::Nearby;
 pub use super::wire::{Said, Wire};
@@ -59,7 +59,6 @@ pub struct Bench {
     pub opened: Arc<Opened>,
     pub envs: Arc<Envs>,
     pub kept: Arc<Kept>,
-    pub installed: Arc<Installed>,
     pub person: Arc<FakeOutworlder>,
     pub told: Arc<Heard>,
     pub launch: Launch,
@@ -168,7 +167,6 @@ impl Bench {
             opened: Arc::default(),
             envs: Envs::under(home.path()),
             kept: Kept::under(home.path().join("epics")),
-            installed: Arc::default(),
             person: Arc::default(),
             told: Arc::default(),
             launch,
@@ -223,7 +221,6 @@ impl Bench {
                 },
                 clock: self.clock.clone(),
             },
-            flows: self.installed.clone(),
             controller: self.controller.clone(),
             workers: self.workers.clone(),
         }

@@ -307,8 +307,8 @@ async def writes(task: str, *, agents: Agents, envs: Envs, params: FlowParams,
         kept.write(f"{'resumed' if ctx.resumed else 'started'}: {said}\\n")
 """
 
-#: :data:`WRITES`, as `/flow` offers it from the workspace's own `.hmz/flows`.
-OWN = "@local/writes"
+#: :data:`WRITES`, as `/flow` names it: by its path in the workspace.
+OWN = "./flows/writes"
 
 
 def claude_logged(home: Path, workspace: Path, ident: str, began: float) -> None:
@@ -457,7 +457,7 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def own_flow(workspace: Path, source: str = WRITES) -> None:
     """Puts :data:`WRITES`, or another flow under its name, among the workspace's own flows."""
-    flow = workspace / ".hmz" / "flows" / "writes"
+    flow = workspace / "flows" / "writes"
     flow.mkdir(parents=True)
     (flow / "__init__.py").write_text(source)
     from tests.support.doubles_core import declare
@@ -466,12 +466,14 @@ def own_flow(workspace: Path, source: str = WRITES) -> None:
 
 
 async def set_up_own_flow(pilot: Pilot[None]) -> None:
-    """Picks :data:`OWN` from `/flow`, gives it a dollar to spend, and saves it."""
+    """Names :data:`OWN` on `/flow`, loads it, gives it a dollar to spend, and saves it."""
     await opened(pilot)
-    await typed(pilot, "/flow")
+    await typed(pilot, f"/flow {OWN}")
     await on(pilot, Flows)
-    await opens(pilot, OWN)
-    await shows(pilot, trail("Installed", OWN), "an epic needs one")
+    # Shown from its hmz.toml, with what loading it does said beside the key.
+    await wrapped(pilot, trail("/flow", OWN), "outside the sandbox")
+    await pilot.press("enter")
+    await shows(pilot, trail("/flow", OWN), "an epic needs one")
     await gives_a_budget(pilot)
     await leaves(pilot)
     await shows(pilot, f"Flow set up; `/flow {OWN} <task>` starts it.")

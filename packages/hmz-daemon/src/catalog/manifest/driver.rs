@@ -70,6 +70,7 @@ pub fn read(top: &mut Checked, kind: Kind, program: bool, id: &str) -> Json {
         driver.distinct("env-mixins", "env-mixins names a mixin twice", mixin);
         driver.one_of("pool", &["accelerated", "compute", "none"]);
         driver.flag("here-default");
+        driver.flag("standing");
         let wrong = driver
             .text("address")
             .and_then(|said| Some((pattern::problem(&said)?, said)));
@@ -78,7 +79,7 @@ pub fn read(top: &mut Checked, kind: Kind, program: bool, id: &str) -> Json {
             driver.wrong("address", format!("{said} is no regular expression: {why}"));
         }
         if program {
-            driver.no_other(&["env-mixins", "pool", "here-default", "address"]);
+            driver.no_other(&["env-mixins", "pool", "here-default", "standing", "address"]);
         }
     } else {
         let alias = |one: &str| {

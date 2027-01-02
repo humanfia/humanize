@@ -142,7 +142,7 @@ hmz chat move 20261117T100000.000Z-ab12cd ssh@gpu-box/srv/repo
 For flows, pass `-e ROLE=SPEC` to `hmz run` for each environment role, either as separate flags or comma-separated, using the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar. Pass `--flow-env SPEC` with the same grammar to run the flow process itself somewhere else. A `LocalEnv` role of a flow is the folder the flow runs in: your current folder, or where `--flow-env` puts it. Name it with `-e` to put it somewhere else.
 
 ```sh
-hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop --flow-env ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f ./flows/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop --flow-env ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
 ```
 
 | Spec | Where the role or flow works |
@@ -161,14 +161,13 @@ The driver is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
 ### Use a driver somebody else wrote
 
 A driver for another kind of machine -- a cloud sandbox, a cluster's own scheduler -- is a
-folder or archive you install, the way you install a flow:
+folder or archive you install:
 
 ```sh
-hmz driver env install git+https://github.com/alex/sandbox-driver
-hmz driver env install @team/sandbox
+hmz driver env install git+https://github.com/alex/sandbox-driver@v1.0.0
 ```
 
-The first installs one from its repository, the second one your team's flowverse lists. It
+This installs it from its repository, at the tag after `@`. It also
 installs the Python packages the driver needs with `uv`, or with `pip` without it. Then save a runtime for it, if it
 needs one, as `[machines.<id>.<name>]` in your [settings file](settings.md) with the keys
 its documentation names, and name it on `-e` like any other:

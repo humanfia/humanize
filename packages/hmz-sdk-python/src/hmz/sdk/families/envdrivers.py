@@ -24,7 +24,7 @@ class Installed:
     url: str = ""
     """Where it came from, with nothing signed into it."""
     path: str = ""
-    """The directory of the repository or flowverse it was copied out of."""
+    """The directory of the repository it was copied out of."""
 
 
 @dataclass(frozen=True)
@@ -35,9 +35,7 @@ class Driver:
     name: str
     description: str
     origin: str
-    """`user`, `flowverse` or `builtin`: the place it is found in."""
-    verse: str
-    """The flowverse it was installed out of, "" for any other place."""
+    """`user` or `builtin`: the place it is found in."""
     at: str
     """Its directory, or the archive holding it, on the daemon's machine."""
     object: str
@@ -100,7 +98,6 @@ def driver(one: Mapping[str, Any]) -> Driver:
         one.get("name") or one["id"],
         one.get("description") or "",
         one["origin"],
-        one.get("verse") or "",
         one["at"],
         one["object"],
         tuple(one.get("env_mixins") or ()),
@@ -173,7 +170,6 @@ class EnvDrivers(Family):
     def install(
         self,
         source: str,
-        version: str | None = None,
         *,
         workspace: str | None = None,
         idem: str | None = None,
@@ -181,10 +177,8 @@ class EnvDrivers(Family):
         """Installs a driver, and what it depends on, in place of one installed.
 
         Args:
-          source: `@<flowverse>/<id>` for one a flowverse lists; else a directory or archive
-            on the daemon's machine, as a whole path, `git+<url>[@<ref>][#<dir>]` or an
-            archive's `https://` URL.
-          version: For one a flowverse lists, the version; None for the default.
+          source: A directory or archive on the daemon's machine, as a whole path,
+            `git+<url>[@<ref>][#<dir>]` or an archive's `https://` URL.
           workspace: The absolute workspace path whose `.hmz/envdrivers` sources are skipped.
           idem: The key this is done once under.
 
@@ -196,7 +190,6 @@ class EnvDrivers(Family):
                 "envdrivers.install",
                 idem=idem,
                 source=source,
-                version=version,
                 workspace=workspace,
             )
         )
@@ -208,7 +201,7 @@ class EnvDrivers(Family):
         workspace: str | None = None,
         idem: str | None = None,
     ) -> Kept:
-        """Removes an installed driver: the nearest copy, or `@<flowverse>/<id>`'s.
+        """Removes the user's installed copy of a driver.
 
         Raises:
           hmz.sdk.Refused: 409 while an epic is running; 400 for one not installed but there.

@@ -23,7 +23,7 @@ Humanize sends a report in two cases:
 | The error and where in Humanize it occurred | Anything you typed: no task, prompt, or command |
 | Which flow was running, and what each agent was configured to run | Agent output, or anything from a transcript or session log |
 | Which coding agents are installed, and account names | Files, directory names, or paths outside Humanize itself |
-| Which skills and flowverses are active, by name | Keys, tokens, or account credentials, not even environment variable names |
+| Which skills are active, by name | Keys, tokens, or account credentials, not even environment variable names |
 | The version of Humanize, of Python, and the operating system and architecture | The host name, your user name, the command line |
 
 Before sending a report, Humanize replaces your home directory with `~`, replaces anything shaped like a key with `…`, and truncates every string to 500 characters. Stack frames in your own code appear as `<not Humanize>` with only the line number. Reports never include logs, timings, or profiles.
@@ -103,6 +103,6 @@ Do not report a vulnerability in a public issue. Report it privately at [github.
 - Logs are not scrubbed. Remove keys, tokens, and private data before sharing them.
 - Each unique crash location is reported once per process. A halted epic is reported at most once.
 - Processes read the reporting setting at startup. If you change it in the app, running processes keep the old setting until they restart.
-- Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, and flowverses to a report, as the daemon on this machine lists them; any of these the daemon does not answer within two seconds is left out. Other processes describe only the running flow and its agents.
+- Only the `hmz` terminal interface adds the machine's installed coding agents and accounts to a report, as the daemon on this machine lists them; any of these the daemon does not answer within two seconds is left out. Other processes describe only the running flow and its agents.
 - Only processes that initialize reporting send reports: `hmz`, `hmz run`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
 - See [settings.toml](../reference/settings.md) and [Environment variables](../reference/environment.md) for configuration details, and [Security](security.md) for what agents can access.

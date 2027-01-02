@@ -14,22 +14,18 @@ use crate::catalog::archive::opened;
 use crate::catalog::digest::blake2b;
 use crate::catalog::download::download;
 use crate::catalog::git::{self, Named};
-use crate::catalog::installing::{RECORD, STALE, setup, written};
+use crate::catalog::installing::{RECORD, STALE, away, setup, written};
 use crate::catalog::manifest::{Manifest, read};
 use crate::catalog::names::quoted;
 use crate::catalog::placing::{Holding, Links, Turn, copied, keeps_private, put};
 use crate::catalog::source::{Source, downloaded, is_within, located, name_of};
-use crate::catalog::verses::away;
 use crate::catalog::{Catalog, offloaded};
 
 /// What is asked to be installed, and where what it names is looked for.
 pub struct Wanted {
     pub kind: Kind,
-    /// `@<verse>/<id>` for an env driver a flowverse lists, else a directory or an archive, or the
-    /// URL of a repository or an archive.
+    /// A directory or an archive, or the URL of a repository or an archive.
     pub source: String,
-    /// Of one a flowverse lists alone, "" for the default.
-    pub version: String,
     pub catalog: Catalog,
 }
 
@@ -62,23 +58,13 @@ pub async fn install(
 impl Wanted {
     /// Brings what is named to this machine, and copies it beside its place.
     fn staged(&self) -> Result<Staged, String> {
-        let from = match self.source.strip_prefix('@') {
-            Some(_) if self.kind == Kind::Harness => {
-                return Err(format!(
-                    "{}: flowverses do not list harnesses; install one by its path or URL",
-                    self.source
-                ));
-            }
-            Some(_) => self.listed()?,
-            None if !self.version.is_empty() => {
-                return Err(
-                    "a version is named only for a driver a flowverse lists; put a ref in a git \
-                     URL instead"
-                        .to_owned(),
-                );
-            }
-            None => self.given()?,
-        };
+        if self.source.starts_with('@') {
+            return Err(format!(
+                "{}: a driver is installed by the path of a directory or an archive, or by a URL",
+                quoted(&self.source)
+            ));
+        }
+        let from = self.given()?;
         let From {
             at,
             manifest,
@@ -114,38 +100,12 @@ impl Wanted {
         Ok(Staged {
             plugin: DiscoveredPlugin {
                 manifest,
-                origin: if record.verse.is_empty() {
-                    "user"
-                } else {
-                    "flowverse"
-                }
-                .to_owned(),
+                origin: "user".to_owned(),
                 root: held,
             },
             record,
             place,
             _holding: holding,
-        })
-    }
-
-    /// An env driver a flowverse lists.
-    fn listed(&self) -> Result<From, String> {
-        let (verse, id) = named(&self.source)?;
-        let (one, listed, chosen) = self.catalog.chosen(verse, id, &self.version, Kind::Env)?;
-        let brought = self.catalog.brought(&one, &listed, &chosen, Kind::Env)?;
-        let manifest = self.driver(&brought.at, &self.source)?;
-        Ok(From {
-            root: self.catalog.kept(verse).join(Kind::Env.dir()),
-            record: Installed {
-                id: id.to_owned(),
-                verse: verse.to_owned(),
-                version: chosen.version,
-                commit: brought.commit,
-                url: listed.url,
-                path: brought.path,
-            },
-            at: brought.at,
-            manifest,
         })
     }
 
@@ -179,7 +139,6 @@ impl Wanted {
             root: user(&self.catalog.places, self.kind),
             record: Installed {
                 id: manifest.id.clone(),
-                verse: String::new(),
                 version: "current".to_owned(),
                 commit,
                 url: shown.clone(),
@@ -248,34 +207,17 @@ impl Staged {
         self.plugin.root.clone_from(&self.place);
         Ok(Driver {
             plugin: self.plugin,
-            verse: self.record.verse.clone(),
             at: self.place,
             installed: Some(self.record),
         })
     }
 }
 
-/// `@<verse>/<id>` as the two.
-fn named(said: &str) -> Result<(&str, &str), String> {
-    let parted = said
-        .strip_prefix('@')
-        .and_then(|rest| rest.split_once('/'))
-        .filter(|(verse, id)| !verse.is_empty() && !id.is_empty());
-    parted.ok_or_else(|| format!("{} is not @<flowverse>/<driver>", quoted(said)))
-}
-
-/// Takes an installed driver away: the nearest copy of an id, or the one installed out of the
-/// flowverse `@<verse>/<id>` names. A harness is the user's copy alone. Where it was, or None.
+/// Takes an installed driver away: the user's copy of an id. Where it was, or None.
 pub fn remove(catalog: &Catalog, kind: Kind, said: &str) -> Result<Option<PathBuf>, String> {
     let places = &catalog.places;
-    let (verse, id) = match kind {
-        Kind::Env if said.starts_with('@') => named(said)?,
-        _ => ("", said),
-    };
-    let mut copies = installed(places, kind, id, verse);
-    if kind == Kind::Harness {
-        copies.retain(|at| at.parent() == Some(&user(places, kind)));
-    }
+    let id = said;
+    let copies = installed(places, kind, id);
     if let Some(at) = copies.into_iter().next() {
         let _turn = Turn::at(&at)?;
         if recorded(&at).is_none() {
@@ -286,14 +228,10 @@ pub fn remove(catalog: &Catalog, kind: Kind, said: &str) -> Result<Option<PathBu
     let found = drivers(places, kind);
     let one = found.find(id);
     match one {
-        None if verse.is_empty() && !project(&catalog.workspace, kind, Some(id)).is_empty() => Err(
-            format!("{id} has no installed copy to remove. Project sources stay in place."),
-        ),
-        Some(one)
-            if verse.is_empty()
-                && one.installed.is_none()
-                && (kind == Kind::Env || one.verse.is_empty()) =>
-        {
+        None if !project(&catalog.workspace, kind, Some(id)).is_empty() => Err(format!(
+            "{id} has no installed copy to remove. Project sources stay in place."
+        )),
+        Some(one) if one.installed.is_none() => {
             let whose = if one.is_builtin() {
                 "built into Humanize".to_owned()
             } else {

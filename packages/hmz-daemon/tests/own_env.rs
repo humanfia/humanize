@@ -103,12 +103,16 @@ impl Home {
     }
 
     /// Has a start refused as a conflict, and a check of the same, in words that say all of these,
-    /// and no epic made.
+    /// and no epic made. A check whose flow_env's driver makes what it opens knows nothing of the
+    /// flow to refuse.
     fn refuses(&mut self, start: Value, says: &[&str]) {
-        let checked = self.checks(&start)["error"].clone();
+        let checked = self.checks(&start);
         let error = self.client.call("epic.start", start)["error"].clone();
         assert_eq!(error["code"], 409, "{error}");
-        assert_eq!(checked["message"], error["message"]);
+        match checked["error"].is_null() {
+            true => assert_eq!(checked["result"]["unknown"], true, "{checked}"),
+            false => assert_eq!(checked["error"]["message"], error["message"]),
+        }
         let why = error["message"].as_str().unwrap();
         assert!(says.iter().all(|one| why.contains(one)), "{says:?}: {why}");
         let epics = walkdir::WalkDir::new(self.env.data.join("hmz/epics")).into_iter();

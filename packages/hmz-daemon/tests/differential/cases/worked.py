@@ -187,7 +187,7 @@ async def derives(env, beside, agents):
 async def gives_up(env, beside, agents):
     said = []
     tree = await env.derive_worktree()
-    script = "echo $$ >pid; trap '' TERM; echo a >>log; sleep 60 & wait; echo b >>log"
+    script = "trap '' TERM; echo a >>log; echo $$ >pid; sleep 60 & wait; echo b >>log"
     for one in (env, tree):
         doing = asyncio.create_task(one.exec(script))
         at = Path(str(one.workdir)) / "pid"

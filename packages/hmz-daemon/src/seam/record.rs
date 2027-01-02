@@ -63,7 +63,14 @@ pub trait Record: Send + Sync {
     fn held(&self, line: &SessionLine) -> io::Result<()>;
 
     /// The record of a flow this one called, kept beside it.
-    fn called(&self, flow: &str, task: &str, resumable: bool) -> io::Result<Arc<dyn Record>>;
+    /// `files`: of a flow named by a path, the digest of its files as this call found them.
+    fn called(
+        &self,
+        flow: &str,
+        task: &str,
+        resumable: bool,
+        files: Option<&str>,
+    ) -> io::Result<Arc<dyn Record>>;
 
     /// Writes how it ended and lets go of it. Once: again, it does nothing.
     fn end(&self, how: Ending) -> io::Result<()>;
@@ -109,6 +116,8 @@ pub struct EpicBegins {
     pub cap: Cap,
     /// The commit of each repository it fetched a flow of: `repository`, `version` and `commit`.
     pub commits: Vec<Value>,
+    /// Of a flow named by a path: the digest of its files as the epic found them.
+    pub files: Option<String>,
 }
 
 /// Where records are made.

@@ -66,7 +66,7 @@ While the epic runs, the first row of the monitor shows each limit as spent out 
 Pass a budget to `hmz run` with `-p`. The command refuses to start if you omit a budget, and exits with status `2`.
 
 ```sh
-hmz run -f ralph_loop -a agent=claude/claude-haiku-4-5 \
+hmz run -f github.com/humanfia/basic-flows/ralph_loop -a agent=claude/claude-haiku-4-5 \
   -p budget.duration=1h30m -p budget.cost=5 -p budget.output_tokens=200k \
   "Add a discount code to checkout"
 ```

@@ -13,8 +13,7 @@ ONE: dict[str, Any] = {
     "id": "e2b",
     "name": "E2B",
     "description": "Sandboxes.",
-    "origin": "flowverse",
-    "verse": "team",
+    "origin": "user",
     "at": "/d/e2b",
     "object": "e2b_driver:E2B",
     "env_mixins": ["image"],
@@ -37,8 +36,7 @@ TYPED = Driver(
     "e2b",
     "E2B",
     "Sandboxes.",
-    "flowverse",
-    "team",
+    "user",
     "/d/e2b",
     "e2b_driver:E2B",
     ("image",),
@@ -54,7 +52,7 @@ TYPED = Driver(
 
 KEPT: dict[str, Any] = {
     "env_drivers": [ONE],
-    "shadowed": [ONE | {"origin": "builtin", "installed": None, "verse": ""}],
+    "shadowed": [ONE | {"origin": "builtin", "installed": None}],
     "skipped": [{"at": "/w/x", "why": "it is not TOML"}],
 }
 
@@ -88,14 +86,14 @@ def test_one_is_got_installed_and_removed(client: mock.Mock) -> None:
     )
 
     client.call.return_value = KEPT | {
-        "said": "installed @team/e2b v1",
+        "said": "installed e2b",
         "touched": ONE,
     }
-    kept = EnvDrivers(client).install("@team/e2b", "v1", workspace="/w", idem="k")
-    assert (kept.said, kept.touched) == ("installed @team/e2b v1", TYPED)
+    kept = EnvDrivers(client).install("/srv/e2b", workspace="/w", idem="k")
+    assert (kept.said, kept.touched) == ("installed e2b", TYPED)
     client.call.assert_called_with(
         "envdrivers.install",
-        {"source": "@team/e2b", "version": "v1", "workspace": "/w"},
+        {"source": "/srv/e2b", "workspace": "/w"},
         idem="k",
         seconds=None,
     )

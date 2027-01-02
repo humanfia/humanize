@@ -107,17 +107,17 @@ test('a path after `@` is matched ignoring case, spelled as listed, the same let
   assert.deepEqual(pathItems('', 'D', listed).map((one) => one.name), ['@docs/'])
 })
 
-test('a line is the page’s where hmz keeps its name or it names a flow; everything else is said', () => {
-  assert.deepEqual(route('/settings', entries, 'native'), { kind: 'reserved', name: 'settings', rest: '' })
-  assert.deepEqual(route('/btw what now?', entries, 'native'), { kind: 'reserved', name: 'btw', rest: 'what now?' })
-  assert.deepEqual(route('/flow swe fix the bug', entries, 'native'), { kind: 'flow', name: 'swe', rest: 'fix the bug' })
-  // `/flow` always names a flow, even one that is also a skill.
-  assert.deepEqual(route('/flow ralph go', entries, 'native'), { kind: 'flow', name: 'ralph', rest: 'go' })
-  assert.deepEqual(route('$swe fix it', entries, 'native'), { kind: 'flow', name: 'swe', rest: 'fix it' })
-  // Both: the preference decides.
-  assert.equal(route('$ralph go', entries, 'native').kind, 'say')
-  assert.deepEqual(route('$ralph go', entries, 'flow'), { kind: 'flow', name: 'ralph', rest: 'go' })
-  for (const line of ['$lint', '$nothing here', '/model', '/nope', '!ls', '@src/a.py', 'hello']) assert.equal(route(line, entries, 'native').kind, 'say', line)
+test('A line is the page’s where hmz keeps its name or it names a flow by a path or an id; everything else is said', () => {
+  assert.deepEqual(route('/settings'), { kind: 'reserved', name: 'settings', rest: '' })
+  assert.deepEqual(route('/btw what now?'), { kind: 'reserved', name: 'btw', rest: 'what now?' })
+  assert.deepEqual(route('/flow github.com/humanfia/basic-flows/goal fix the bug'), { kind: 'flow', name: 'github.com/humanfia/basic-flows/goal', rest: 'fix the bug' })
+  // `/flow` always names a flow: what it names is the daemon's to read.
+  assert.deepEqual(route('/flow ralph go'), { kind: 'flow', name: 'ralph', rest: 'go' })
+  // `$`, a path or an id, and a task: an epic of that flow on that task.
+  assert.deepEqual(route('$./flows/mine fix it'), { kind: 'flow', name: './flows/mine', rest: 'fix it' })
+  assert.deepEqual(route('$github.com/humanfia/basic-flows/goal@v1:review look again'), { kind: 'flow', name: 'github.com/humanfia/basic-flows/goal@v1:review', rest: 'look again' })
+  // Any other `$` is the harness's: a skill's name, a short name of before, a price.
+  for (const line of ['$swe fix it', '$ralph go', '$@official/goal go', '$3.20/M is the price', '$lint', '$nothing here', '/model', '/nope', '!ls', '@src/a.py', 'hello']) assert.equal(route(line).kind, 'say', line)
 })
 
 test('the preference says where it comes from', () => {

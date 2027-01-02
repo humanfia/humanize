@@ -191,7 +191,7 @@ fn every_line_an_epic_writes_is_one_of_its_schema() {
     };
     epic.session(&session).unwrap();
     epic.held(&session).unwrap();
-    let called = epic.called("local:g/é", "sub", false).unwrap();
+    let called = epic.called("local:g/é", "sub", false, None).unwrap();
     called.session(&session).unwrap();
     called.end(Ending::Failed("RuntimeError".into())).unwrap();
     let spent = json!({"cost": 0.25, "output_tokens": 3, "seconds": 1.5});
@@ -235,8 +235,8 @@ fn no_two_calls_of_an_epic_share_a_record() {
     let epic = machine.epic(machine.begins()).unwrap();
     // As many as nearly always had two alike, while three random bytes alone told them apart.
     for _ in 0..10_000 {
-        let called = epic.called("local:g", "", false).unwrap();
-        called.called("local:g", "", false).unwrap();
+        let called = epic.called("local:g", "", false, None).unwrap();
+        called.called("local:g", "", false, None).unwrap();
     }
     let made = fs::read_dir(epic.path()).unwrap();
     let made = made.filter(|one| {
@@ -252,7 +252,7 @@ fn no_two_calls_of_an_epic_share_a_record() {
 fn an_epic_going_on_has_no_record_of_a_call_made_before() {
     let machine = Machine::new();
     let epic = machine.epic(machine.begins()).unwrap();
-    let called = epic.called("local:g", "", false).unwrap();
+    let called = epic.called("local:g", "", false, None).unwrap();
     called.end(Ending::Done).unwrap();
     fs::write(epic.path().join("resume.jsonl"), format!("{HEADER}{CALL}")).unwrap();
     epic.end(Ending::Stopped).unwrap();
@@ -1496,7 +1496,7 @@ proptest! {
         }
         let mut records = BTreeSet::new();
         for (flow, task, how) in &calls {
-            let call = epic.called(flow, task, resumable).unwrap();
+            let call = epic.called(flow, task, resumable, None).unwrap();
             call.end(match how {
                 0 => Ending::Done,
                 1 => Ending::Stopped,

@@ -102,8 +102,8 @@ _SAYS = {
 
 
 def _own(world: World, source: str = _CAREFUL) -> None:
-    """Puts the flow among the project's own, as `@local/careful`."""
-    flow = world.workspace / ".hmz" / "flows" / "careful"
+    """Puts the flow among the project's own, as `./flows/careful`."""
+    flow = world.workspace / "flows" / "careful"
     flow.mkdir(parents=True)
     write_flow(flow, source.lstrip())
 
@@ -114,7 +114,7 @@ def _exec(*agents: str) -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/careful",
+        "./flows/careful",
         *given,
         "-p",
         "budget.output_tokens=20000",
@@ -148,8 +148,8 @@ def test_the_app_asks_for_an_agent_per_role(world: World) -> None:
         picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
-        page.get_by_text("@local/careful", exact=True).click()
-        expect(picker.locator("b")).to_have_text("@local/careful")
+        page.get_by_text("./flows/careful", exact=True).click()
+        expect(picker.locator("b")).to_have_text("./flows/careful")
         expect(view.locator('[data-hmz="role-row"]')).to_have_count(2)
         expect(view.get_by_text("Optional")).to_be_visible()
         expect(view.get_by_text("Asking…")).to_have_count(0)
@@ -162,7 +162,7 @@ async def test_the_terminal_asks_for_an_agent_per_role(world: World) -> None:
     _own(world)
     async with world.tui() as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow @local/careful", "enter")
+        await pilot.press(*"/flow ./flows/careful", "enter")
         await on(pilot, Flows)
         await shows(pilot, "reviewer")
         await pilot.pause(0.5)

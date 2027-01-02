@@ -156,7 +156,7 @@ _STALLS = {
 
 def _staged(world: World, source: str = _UNTIL_GREEN) -> None:
     """The flow where the page says to put it, and the tests it runs until they pass."""
-    flows = world.workspace / ".hmz" / "flows"
+    flows = world.workspace / "flows"
     shutil.rmtree(flows)
     (flows / "until_green").mkdir(parents=True)
     write_flow(flows / "until_green", source.lstrip())
@@ -168,7 +168,7 @@ def _exec() -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/until_green",
+        "./flows/until_green",
         "-a",
         f"coder={AGENT}",
         "-p",
@@ -206,7 +206,7 @@ def test_the_loop_runs_until_the_tests_pass(world: World) -> None:
 def test_a_fresh_session_every_round_is_two_sessions_in_the_app(world: World) -> None:
     _staged(world)
     world.says(_SAYS)
-    name = world.epic("@local/until_green", _TASK, budget={"output_tokens": 20000})
+    name = world.epic("./flows/until_green", _TASK, budget={"output_tokens": 20000})
     with world.page(desktop=True, height=460) as page:
         _opened(page, name, [1, 1])
         shots.web(page, f"{_PAGE}-fresh", window="desktop", most=shots.REEL)
@@ -215,7 +215,7 @@ def test_a_fresh_session_every_round_is_two_sessions_in_the_app(world: World) ->
 def test_one_session_for_every_round_is_one_session_in_the_app(world: World) -> None:
     _staged(world, _ONE_SESSION)
     world.says(_SAYS)
-    name = world.epic("@local/until_green", _TASK, budget={"output_tokens": 20000})
+    name = world.epic("./flows/until_green", _TASK, budget={"output_tokens": 20000})
     with world.page(desktop=True, height=460) as page:
         _opened(page, name, [2])
         shots.web(page, f"{_PAGE}-one", window="desktop", most=shots.REEL)

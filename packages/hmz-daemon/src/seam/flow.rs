@@ -1,4 +1,4 @@
-//! Flows: found by a name, asked what they declare, and run.
+//! Flows: found by a path or an id, asked what they declare, and run.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -13,64 +13,74 @@ use super::reach::{Nous, Prices};
 use super::run::{Outworlder, Running};
 use crate::flow::{Printed, Ready};
 
-/// The flow a name means in a workspace, its files on this machine.
+/// The flow a reference names, its files on the machine it was read on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
-    /// The name, as it is to be said to mean this flow again.
+    /// The reference, as it was written.
     pub named: String,
-    /// The directory of its package.
+    /// The directory of its package, on the machine it was read on.
     pub at: PathBuf,
     /// Which of the package's flows it is.
     pub entry: String,
+    /// The id without its version, or the absolute path of its package, links resolved: what its
+    /// `ref` is of, before `:` and its entry.
+    pub place: String,
+    /// The entry's name and line in its `hmz.toml`, or the package's where the entry says none.
+    pub name: String,
+    pub description: String,
+    /// Every entry its `hmz.toml` has: key, name and line.
+    pub entries: Vec<(String, String, String)>,
     /// The package's format: `0` runs in Humanize's own worker, `1` in what `exec` says.
     pub format: String,
     /// `[exec].command` of a format 1 package.
     pub exec: Option<Vec<String>>,
+    /// `[exec].setup` of its package, as its `hmz.toml` says it.
+    pub setup: Option<Vec<String>>,
     /// The PEP 508 requirements of what it imports beside `hmz.flows`, as its package writes them.
     pub dependencies: Vec<String>,
     /// Where it was named by an id: the commit fetched, which a worker on another machine is
     /// fetched at too.
     pub pinned: Option<crate::flow_ids::Pinned>,
+    /// Whether it was read on the machine of the flow_env, being another than this one.
+    pub far: bool,
 }
 
-/// Who names a flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NamedBy<'a> {
-    User,
-    /// A flow that runs, from the directory it is in where it says that.
-    Flow(Option<&'a Path>),
-}
+impl Found {
+    /// Its `ref`: its place, `:` and its entry.
+    pub fn reference(&self) -> String {
+        format!("{}:{}", self.place, self.entry)
+    }
 
-impl<'a> NamedBy<'a> {
-    /// The directory of the flow that asks.
-    pub fn from(self) -> Option<&'a Path> {
-        match self {
-            Self::User => None,
-            Self::Flow(from) => from,
-        }
+    /// The id without its version, for a flow named by an id.
+    pub fn id_place(&self) -> Option<String> {
+        self.pinned.as_ref().map(|_| self.place.clone())
+    }
+
+    /// The directory of its checkout, or of the copy its setup ran in, for a flow named by an id.
+    pub fn root(&self) -> Option<String> {
+        self.pinned.as_ref().map(|one| one.fetched.root.clone())
     }
 }
 
-/// What flows there are, by name.
+/// The machine a flow is read on.
+pub use crate::flow_ids::fetching::Machine;
+
+/// Flows, by a path or an id.
 #[async_trait]
 pub trait Flows: Send + Sync {
-    /// Finds a flow, fetching what is not here yet: `FlowNotFound` where there is none, saying what
-    /// may have been meant.
-    async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure>;
-    /// The same, for a flow named by an id whose repository an epic already has at a commit for
-    /// that version: at that commit, with no host asked where its checkout is there.
-    async fn find_at(
+    /// Finds a flow, on the machine `on`: a path taken from the directory `from` there, an id
+    /// fetched there at `commit` where that is given, and set up: `FlowNotFound` where there is
+    /// none, `FlowRefError` for a text that is no path and no id.
+    async fn find(
         &self,
-        workspace: &Path,
+        from: &Path,
         named: &str,
-        by: NamedBy<'_>,
+        on: &Machine,
         commit: Option<&str>,
-    ) -> Result<Found, Failure> {
-        let _ = commit;
-        self.find(workspace, named, by).await
-    }
-    /// The flows a workspace offers by a bare name, each with what it is about.
-    async fn offered(&self, workspace: &Path) -> Vec<(String, String)>;
+    ) -> Result<Found, Failure>;
+    /// What the `hmz.toml` of a flow says, fetching nothing and running nothing: for an id, of a
+    /// checkout already there, or as the catalogue lists it.
+    async fn look(&self, from: &Path, named: &str, on: &Machine) -> Result<Found, Failure>;
 }
 
 /// Asks flows what they declare, in a worker started for it.

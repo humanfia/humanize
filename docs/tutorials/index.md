@@ -12,7 +12,7 @@ Each tutorial walks through one job from start to finish. Follow the steps in or
 Run agents with Humanize Desktop, the browser page, the terminal or the command line.
 
 - [Finish your first task in Humanize Desktop](first-task-desktop.md): install the app, add an account, chat and run a flow on a small task with a budget.
-- [Finish your first task in the terminal](first-task-terminal.md): install the CLI, open the terminal interface, install a flow, give it a task and read the output.
+- [Finish your first task in the terminal](first-task-terminal.md): install the CLI, open the terminal interface, pick a flow, give it a task and read the output.
 - [Use Humanize from a browser and your phone](browser-and-phone.md): open the page with `hmz-web`, reach it from your phone and add a second machine with its secret.
 - [Leave a long task running overnight](overnight-run.md): set a time and cost budget, leave the task running and review what it did.
 - [Run two coding agents with a fallback](two-agents-with-fallback.md): set up two coding agents and build a virtual nous that falls back from one to the other.
@@ -28,7 +28,7 @@ Write flows in Python.
 - [Build an actor–reviewer loop under test](review-loop.md): combine two roles and a typed verdict, testing the loop first, with no agent.
 - [Build a flow that asks you](ask-the-person.md): ask a question with a form, answer it in the app and the terminal, and stand in for the person in tests.
 - [Fan out agents across git worktrees](parallel-worktrees.md): run agents in parallel in separate worktrees and keep the best one.
-- [Publish a flow to a flowverse](publish-a-flow.md): add a manifest, cut a release and install the flow from a flowverse.
+- [Publish a flow](publish-a-flow.md): tag a release, run the flow by its id and list it in a catalogue.
 - [Drive Humanize from Python](drive-from-python.md): start a flow from a script, follow its events and answer its questions.
 
 ## Extending Humanize

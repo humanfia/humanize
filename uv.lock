@@ -978,12 +978,14 @@ name = "hmz-flowrt"
 version = "0.0.0"
 source = { editable = "packages/hmz-flowrt" }
 dependencies = [
+    { name = "packaging" },
     { name = "pydantic" },
     { name = "typing-extensions" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "packaging", specifier = ">=26.2" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "typing-extensions", specifier = ">=4.13" },
 ]

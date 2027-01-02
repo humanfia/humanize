@@ -1,8 +1,7 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time, those of protocol/sdk/effects.yaml among them:
-# {user:...} what the user names in the interface;
-# {flowverse:url} and {ref:url} the url of a ref to a flowverse and to a flow.
+# {user:...} what the user names in the interface.
 # Daemons are dialled, started and provisioned through hmz.sdk alone.
 # Beside what stands below, all of protocol/sdk/effects.yaml but
 #   filesystem.read: ${XDG_DATA_HOME}/hmz/providers/**, {arg:archive}, {flow:dir}/hmz.toml
@@ -20,8 +19,6 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/history.jsonl
     - ${XDG_STATE_HOME}/hmz/navigator.json
     - ${XDG_STATE_HOME}/hmz/web-port
-    - ${XDG_DATA_HOME}/hmz/flowverses/**
-    - ${XDG_DATA_HOME}/hmz/flows/**
     - ${XDG_RUNTIME_DIR}/hmz/prices.json
     - ${TMPDIR}/hmz-{uid}/prices.json
     - "{user:archive}"  # a .hmzepic the user names
@@ -30,8 +27,6 @@ filesystem:
   write:
     - ${XDG_STATE_HOME}/hmz/history.jsonl  # appended
     - ${XDG_STATE_HOME}/hmz/navigator.json
-    - ${XDG_DATA_HOME}/hmz/flowverses/**
-    - ${XDG_DATA_HOME}/hmz/flows/**  # Copy here
     - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/*  # a file of an env, for the editor
     - ${XDG_CACHE_HOME}/hmz/faces/hmz.*/*.html  # a face of a flow, for the browser
     - "{user:destination}"  # an exported archive
@@ -44,18 +39,10 @@ filesystem:
   delete:
     - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/  # that copy
     - ${TMPDIR}/hmz.*/**
-    - ${XDG_DATA_HOME}/hmz/flowverses/**  # a flowverse or a flow removed
   tmpdir: true
 
 network:
-  outbound:
-    - git+https://github.com:443/humanfia/flowverse  # the official flowverse
-    - https://github.com:443/{owner}/{repo}  # a flow's repository, by git
-    - "git+https://{flowverse:url}"  # a flowverse the user names, by git or as an archive
-    - "https://{flowverse:url}"
-    - "git+https://{ref:url}"  # a flow the user names, by git or as an archive
-    - "https://{ref:url}"
-    - "git+https://{flow:repository}"
+  outbound: []
   listen: []
 
 env:

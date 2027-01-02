@@ -359,9 +359,9 @@ fn an_epic_runs_where_its_flow_was_asked() {
     let workspace = env.workspace.to_string_lossy().into_owned();
     let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
     let mut start = tasked(&env, &sub, "return");
-    // One that is remembered is offered by its name.
+    // One elsewhere in the workspace, by its path.
     let offered = offered(&env);
-    start["flow"] = json!("@local/tasked");
+    start["flow"] = json!("./flows/tasked");
     for (remember, loaded) in [(false, 1), (true, 2)] {
         start["remember"] = json!(remember);
         client.does("epic.start", start.clone());
@@ -448,11 +448,15 @@ fn what_a_driver_prints_is_in_the_log_of_its_epic() {
     leaves(&env, &mut client);
 }
 
-/// The flow of a repository, which the daemon leaves to its runner to check. Its worker finds a
-/// file by each of these names beside it.
+/// The flow of a repository, named by its id, which the daemon leaves to its runner to check: the
+/// user's git is sent to a directory for it. Its worker finds a file by each of these names beside
+/// it, and keeps its notes in [`flow_notes`], made empty.
 fn fetched(env: &IsolatedEnv, marks: &[&str]) -> String {
     tasked(env, &json!(null), "return");
-    let at = env.workspace.join("tasked");
+    let srv = env.tmp.path().canonicalize().unwrap().join("srv");
+    let at = srv.join("team/tasked");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::rename(env.workspace.join("tasked"), &at).unwrap();
     for mark in marks {
         std::fs::write(at.join(mark), "").unwrap();
     }
@@ -467,7 +471,29 @@ fn fetched(env: &IsolatedEnv, marks: &[&str]) -> String {
         git.env("GIT_CONFIG_GLOBAL", "/dev/null");
         assert!(git.status().unwrap().success());
     }
-    format!("git+file://{}", at.display())
+    let settings = env.config.join("git/config");
+    let mut said = std::fs::read_to_string(&settings).unwrap_or_default();
+    said += &format!(
+        "[url \"file://{}/\"]\n\tinsteadOf = https://git.example/\n",
+        srv.display()
+    );
+    std::fs::write(settings, said).unwrap();
+    let noted = flow_notes(env);
+    let _ = std::fs::remove_dir_all(&noted);
+    std::fs::create_dir_all(&noted).unwrap();
+    "git.example/team/tasked".to_owned()
+}
+
+/// Where the worker of a flow named by an id keeps its notes, as its checkout is written by nobody.
+fn flow_notes(env: &IsolatedEnv) -> PathBuf {
+    env.tmp.path().join("notes")
+}
+
+/// A daemon whose workers keep their notes in [`flow_notes`].
+fn noting(env: &IsolatedEnv) -> common::DaemonGuard {
+    let mut command = env.cmd();
+    command.env("FLOW_NOTES", flow_notes(env));
+    env.spawns(command)
 }
 
 /// The worker started for the flow of a repository, once it is.
@@ -506,7 +532,7 @@ fn goes_after(runner: i32, worker: i32) {
 fn goes_as_it_loads(marks: &[&str]) {
     let env = IsolatedEnv::new();
     let flow = fetched(&env, marks);
-    let _daemon = env.spawn_foreground();
+    let _daemon = noting(&env);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace, "slot": "exec:a"});
@@ -604,7 +630,8 @@ fn a_runner_lets_go_of_a_driver_nobody_uses() {
 fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let env = IsolatedEnv::new();
     let hanging = Hanging(env.data.join("hmz/harnessdrivers/double/pids"));
-    let _daemon = env.spawn_foreground();
+    std::fs::create_dir_all(flow_notes(&env)).unwrap();
+    let _daemon = noting(&env);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace, "slot": ""});
@@ -653,7 +680,7 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
 fn a_runner_that_refused_a_start_leaves_no_worker() {
     let env = IsolatedEnv::new();
     let flow = fetched(&env, &["lingers"]);
-    let _daemon = env.spawn_foreground();
+    let _daemon = noting(&env);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace, "slot": "exec:a"});
@@ -1436,29 +1463,6 @@ fn a_host_stops_while_a_start_waits_for_a_driver_that_hangs() {
     assert_eq!(recorded(&env), 0);
 }
 
-/// What a workspace is to remember of a start is refused before its host is told of it.
-#[test]
-fn a_start_that_cannot_be_remembered_starts_nothing_in_its_runner() {
-    let env = IsolatedEnv::new();
-    let _daemon = env.spawn_foreground();
-    let mut client = RpcClient::connect(&env.sock());
-    client.hello();
-    let at = json!({"workspace": env.workspace});
-    let sub = client.does("epic.attach", at)["sub"].clone();
-    let mut start = tasked(&env, &sub, "return");
-    // One named by where it is cannot be, which is told once all else was checked.
-    start["remember"] = json!(true);
-    let asking = env.tmp.path().join("asking");
-    apart(&env, &notes("worker", &asking));
-    let said = client.call("epic.start", start);
-    let why = said["error"]["message"].as_str().unwrap();
-    assert!(why.contains("not a flow on offer"), "{said}");
-    // The one the daemon asked: that of its runner would be another.
-    let all = lines(&asking);
-    assert!(all.len() == 1 && all[0].starts_with("worker "), "{all:?}");
-    assert_eq!(recorded(&env), 0);
-}
-
 /// What is wrong with a start is told in the words of a check of it, whatever stands in the way of
 /// any start; and what that is, of one nothing is wrong with.
 #[test]
@@ -1517,7 +1521,7 @@ fn a_flow_reads_in_the_workspace_whoever_asks_it() {
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let at = env.workspace.join(".hmz/flows/reads");
+    let at = env.workspace.join("flows/reads");
     std::fs::create_dir_all(&at).unwrap();
     let manifest = "format = \"0\"\ntype = \"flow\"\nid = \"reads\"\nname = \"reads\"\n\
                     [entries.reads]\nfunction = \"__init__:reads\"\n";
@@ -1533,7 +1537,7 @@ fn a_flow_reads_in_the_workspace_whoever_asks_it() {
     let sub = client.does("epic.attach", json!({"workspace": env.workspace}))["sub"].clone();
     let start = |notes: &str, remember: bool| {
         json!({
-            "sub": sub, "flow": "@local/reads", "task": "it", "params": {"notes": notes},
+            "sub": sub, "flow": "./flows/reads:reads", "task": "it", "params": {"notes": notes},
             "budget": {"duration": 60}, "remember": remember,
         })
     };
@@ -1559,4 +1563,53 @@ fn a_flow_reads_in_the_workspace_whoever_asks_it() {
 /// A call as it is sent, its answer not waited for.
 fn asks(method: &str, params: Value) -> String {
     json!({"jsonrpc": "2.0", "id": "start", "method": method, "params": params}).to_string()
+}
+
+/// While an epic goes, the host it runs on is listed with the flow calls going in it: its own
+/// flow's alone, by the flow's place and entry.
+#[test]
+fn a_running_host_lists_the_calls_going_in_its_epic() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let running = client.does("hosts.running", json!({}))["running"].clone();
+    let [host] = running.as_array().unwrap().as_slice() else {
+        panic!("{running}");
+    };
+    let calls = host["calls"].as_array().unwrap();
+    let [call] = calls.as_slice() else {
+        panic!("{host}");
+    };
+    let place = call["ref"].as_str().unwrap_or_default();
+    assert!(place.ends_with("tasked:main"), "{call}");
+    assert_eq!(
+        (&call["depth"], &call["parent"], &call["task"]),
+        (&json!(1), &Value::Null, &json!("wait")),
+        "{call}"
+    );
+    assert!(call["since"].is_number() && call["id"].is_u64(), "{call}");
+    assert!(
+        call["resumable"].is_boolean() && call["name"].is_string(),
+        "{call}"
+    );
+    client.does("epic.stop", json!({"sub": sub}));
+    hears(&mut client, "ended");
+    let running = client.does("hosts.running", json!({}))["running"].clone();
+    let going = running
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|one| one["state"] == "going");
+    assert!(
+        going
+            .flat_map(|one| one["calls"].as_array().unwrap())
+            .count()
+            == 0,
+        "{running}"
+    );
 }

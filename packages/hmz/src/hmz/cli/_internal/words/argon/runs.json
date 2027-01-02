@@ -1005,6 +1005,21 @@
    "wants": "flow execution environment: DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR",
    "where": "CLI help or error text",
    "text": "flow execution environment: DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR"
+  },
+  {
+   "wants": "example of `hmz run --resume`",
+   "where": "what an example line of --help does, lower case start, no full stop, under 20 words",
+   "text": "resume `stateful_ralph` of the public catalogue here as `hmz run --resume` would, with an hour more"
+  },
+  {
+   "wants": "example of `hmz run start`",
+   "where": "what an example line of --help does, lower case start, no full stop, under 20 words",
+   "text": "start the flow `goal` of the public catalogue in the current directory and return"
+  },
+  {
+   "wants": "argument -f/--flow",
+   "where": "argument or option description in --help, lower case start, no full stop",
+   "text": "the flow to run: a path or an id, as `hmz run -f` takes one"
   }
  ]
 }

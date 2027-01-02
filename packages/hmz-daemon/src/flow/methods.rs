@@ -10,7 +10,7 @@ use crate::wire::flow::{
     EnvDeriveParams, EnvDestroyParams, EnvExecParams, EnvReadParams, EnvReadResult,
     EnvReleaseParams, EnvRewindParams, EnvSetenvParams, EnvSnapshotParams, EnvSnapshotResult,
     EnvSnapshotsParams, EnvSnapshotsResult, EnvStatusParams, EnvStatusResult, EnvWriteParams,
-    ErrorKind, FlowResolveParams, Nothing, OutworlderOpenParams, OutworlderOpenResult,
+    ErrorKind, FlowFetchParams, Nothing, OutworlderOpenParams, OutworlderOpenResult,
     OutworlderRunParams, OutworlderShowParams, OutworlderStatusParams, OutworlderStatusResult,
     PoolAcquireParams, ProfileWriteParams, RequestId, SessionCloseParams, SessionKeepParams,
     SessionOpenParams, SessionOpenResult, SessionStatusParams, SessionStatusResult,
@@ -76,9 +76,9 @@ impl Epic {
 
     async fn of_calls(&self, method: &str, said: Value) -> Result<Value, Fault> {
         match method {
-            method::FLOW_RESOLVE => {
-                let said: FlowResolveParams = read(said)?;
-                let resolved = self.installed.resolves(&said).await;
+            method::FLOW_FETCH => {
+                let said: FlowFetchParams = read(said)?;
+                let resolved = self.installed.fetches(&said).await;
                 for one in self.installed.fetched_there() {
                     self.notices(&one.notice());
                 }

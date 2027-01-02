@@ -350,8 +350,7 @@ fn an_archive_is_downloaded_through_no_proxy() {
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let url = format!("https://{own}/theirs.tar.gz");
-    client.call("flowverses.add", json!({"url": url, "name": "theirs"}));
-    client.call("flowverses.fetch", json!({"name": "theirs"}));
+    client.call("envdrivers.install", json!({"source": url}));
     let said = direct.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!(said[0], 0x16);
     assert!(asked.try_recv().is_err(), "the proxy was asked");

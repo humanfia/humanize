@@ -45,6 +45,14 @@ def test_req_flow_012_manifest_and_namespace() -> None:
     del executable["exec"]
     assert not _takes("flow", executable)
 
+    # A catalogue's entry names a flow by its id; a driver behind a ref keeps its URL.
+    ref = _manifest("ref", "1")
+    by_url = {"of": "flow", "url": "git+https://example.com/flows#one"}
+    assert not _takes("ref", {**ref, "ref": by_url})
+    driver = {"of": "env-driver", "url": "git+https://example.com/drivers#one"}
+    assert _takes("ref", {**ref, "ref": driver})
+    assert not _takes("ref", {**ref, "ref": {"of": "flowverse", "url": "x"}})
+
 
 @pytest.mark.parametrize("written", ["0", "1"])
 def test_req_flow_012_what_a_flow_depends_on(written: str) -> None:
@@ -90,9 +98,9 @@ def test_a_flow_imports_what_it_lists(tmp_path: Path, listed: bool) -> None:
 def _manifest(kind: str, written: str) -> dict[str, Any]:
     """A valid `hmz.toml` of a flow or a ref, in one format or the other."""
     if kind == "ref":
-        ref = {"of": "flow", "url": "git+https://example.com/flows#one"}
+        ref = {"of": "flow", "id": "github.com/o/flows/one", "description": "One."}
         return {"format": written, "type": "ref", "ref": ref}
-    said = {"format": written, "type": "flow", "id": "one", "name": "One"}
+    said = {"format": written, "type": "flow", "name": "One"}
     if written == "0":
         return {**said, "entries": {"go": {"function": "__init__:go"}}}
     return {**said, "exec": {"command": ["./worker"]}, "entries": {"go": {}}}

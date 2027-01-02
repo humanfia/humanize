@@ -52,7 +52,7 @@ def _env(name: str, *, auto: bool = False) -> dict[str, Any]:
 
 #: What `flows.get` answers of each flow there is: `talk` only somebody at the prompt.
 _DECLARED: dict[str, dict[str, Any]] = {
-    "loop": {
+    "./loop": {
         "name": "loop",
         "resumable": True,
         "agents": [_agent("coder"), _agent("you", auto=True), _agent("reviewer")],
@@ -60,7 +60,7 @@ _DECLARED: dict[str, dict[str, Any]] = {
         "params": _schema(_Params),
         "remembered": {},
     },
-    "talk": {
+    "./talk": {
         "name": "talk",
         "agents": [_agent("you", auto=True)],
         "params": {"properties": {}, "type": "object"},
@@ -85,12 +85,14 @@ class _Daemon:
                 raise Refused("Value error, a message needs commit=true", code=400)
             return {"params": given}
         assert method == "flows.get"
-        name = str(params["name"])
+        # Asked only to be loaded: nothing here is a flow told of from its hmz.toml alone.
+        assert params.get("load") is True
+        name = str(params["flow"])
         self.asked.append(name)
         if self.refusal:
             raise Refused(f"{name} cannot be set up: {self.refusal}", code=404)
         if name not in self.declared:
-            raise Refused(f"{name} is not a flow on offer here.", code=404)
+            raise Refused(f"No package at {name}.", code=404)
         return self.declared[name]
 
     def close(self) -> None:
@@ -108,7 +110,7 @@ def daemon() -> Iterator[_Daemon]:
 
 
 def test_declared_of_splits_who_is_chosen_from_who_is_here() -> None:
-    declared = flowsetup.declared_of("loop")
+    declared = flowsetup.declared_of("./loop")
 
     assert declared is not None
     assert declared.agents == (
@@ -126,7 +128,7 @@ def test_declared_of_splits_who_is_chosen_from_who_is_here() -> None:
 
 
 def test_declared_of_a_flow_of_only_somebody_at_the_prompt_chooses_no_agent() -> None:
-    declared = flowsetup.declared_of("talk")
+    declared = flowsetup.declared_of("./talk")
 
     assert declared is not None
     assert declared.roles == ()
@@ -134,28 +136,28 @@ def test_declared_of_a_flow_of_only_somebody_at_the_prompt_chooses_no_agent() ->
 
 
 def test_declared_of_a_flow_that_will_not_load_is_none() -> None:
-    assert flowsetup.declared_of("missing") is None
+    assert flowsetup.declared_of("./missing") is None
 
 
 def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
     daemon: _Daemon,
 ) -> None:
-    flowsetup.declared_of("loop")
-    flowsetup.params_model("loop")
-    assert daemon.asked == ["loop"]
+    flowsetup.declared_of("./loop")
+    flowsetup.params_model("./loop")
+    assert daemon.asked == ["./loop"]
 
-    flowsetup.forget_declared("loop")
-    flowsetup.declared_of("loop")
-    assert daemon.asked == ["loop", "loop"]
+    flowsetup.forget_declared("./loop")
+    flowsetup.declared_of("./loop")
+    assert daemon.asked == ["./loop", "./loop"]
 
 
 def test_a_daemon_not_reached_is_asked_again() -> None:
     with mock.patch("hmz.sdk.Client.local", side_effect=OSError("not up")):
-        assert flowsetup.declared_of("loop") is None
-    assert flowsetup.declared_of("loop") is not None
+        assert flowsetup.declared_of("./loop") is None
+    assert flowsetup.declared_of("./loop") is not None
 
 
-@pytest.mark.parametrize(("flow", "fields"), [("talk", None), ("gone", None)])
+@pytest.mark.parametrize(("flow", "fields"), [("./talk", None), ("./gone", None)])
 def test_params_model_is_none_for_no_fields_or_no_flow(
     flow: str, fields: list[str] | None
 ) -> None:
@@ -163,15 +165,15 @@ def test_params_model_is_none_for_no_fields_or_no_flow(
 
 
 def test_params_model_is_one_model_however_often_it_is_asked() -> None:
-    model = flowsetup.params_model("loop")
+    model = flowsetup.params_model("./loop")
 
     flowsetup.forget_declared()
     assert model is not None
-    assert flowsetup.params_model("loop") is model
+    assert flowsetup.params_model("./loop") is model
 
 
 def test_params_of_reads_what_was_kept_through_the_flows_model() -> None:
-    taken = flowsetup.params_of("loop", {"rounds": "7"})
+    taken = flowsetup.params_of("./loop", {"rounds": "7"})
 
     assert taken is not None
     assert taken.model_dump() == {"rounds": 7, "goal": ""}
@@ -180,10 +182,10 @@ def test_params_of_reads_what_was_kept_through_the_flows_model() -> None:
 @pytest.mark.parametrize(
     ("flow", "kept"),
     [
-        ("loop", {}),
-        ("loop", {"rounds": "many"}),
-        ("talk", {"rounds": 1}),
-        ("gone", {"rounds": 1}),
+        ("./loop", {}),
+        ("./loop", {"rounds": "many"}),
+        ("./talk", {"rounds": 1}),
+        ("./gone", {"rounds": 1}),
     ],
 )
 def test_params_of_is_none_where_nothing_kept_still_reads(
@@ -193,7 +195,7 @@ def test_params_of_is_none_where_nothing_kept_still_reads(
 
 
 def test_why_not_says_nothing_of_a_flow_that_loads() -> None:
-    assert flowsetup.why_not("loop") == ""
+    assert flowsetup.why_not("./loop") == ""
 
 
 @pytest.mark.parametrize(
@@ -208,11 +210,11 @@ def test_why_not_says_the_first_line_of_what_the_daemon_refused_it_with(
 ) -> None:
     daemon.refusal = refused
 
-    assert flowsetup.why_not("loop") == said
+    assert flowsetup.why_not("./loop") == said
 
 
 def test_why_not_a_flow_not_on_offer_says_so() -> None:
-    assert flowsetup.why_not("gone") == "gone is not a flow on offer here."
+    assert flowsetup.why_not("./gone") == "No package at ./gone."
 
 
 def test_placed_says_nothing_of_a_spec_that_reads(
@@ -337,7 +339,7 @@ async def test_a_param_is_named_by_its_title_and_by_its_key_without_one() -> Non
     from textual.app import App
     from textual.widgets import OptionList
 
-    form = flowsetup.Configures("loop", _Titled, None)
+    form = flowsetup.Configures("./loop", _Titled, None)
 
     class _Host(App[None]):
         def on_mount(self) -> None:
@@ -380,7 +382,7 @@ async def _set(typed: dict[str, str], model: type[BaseModel] = _Shaped) -> list[
     """What **Set** answers a sheet of `model` with once `typed` is written over it."""
     from textual.app import App
 
-    form = flowsetup.Configures("loop", model, None)
+    form = flowsetup.Configures("./loop", model, None)
     answered: list[Any] = []
 
     class _Host(App[None]):
@@ -422,8 +424,8 @@ async def test_set_still_refuses_what_neither_reading_gives_the_model() -> None:
 async def test_a_sheet_of_the_schema_the_daemon_answers_takes_what_the_flows_own_does(
     daemon: _Daemon, typed: dict[str, str]
 ) -> None:
-    daemon.declared["shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
-    model = flowsetup.params_model("shaped")
+    daemon.declared["./shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
+    model = flowsetup.params_model("./shaped")
     assert model is not None
 
     (own,) = await _set(typed)
@@ -436,8 +438,8 @@ async def test_a_sheet_of_the_schema_the_daemon_answers_takes_what_the_flows_own
 async def test_a_sheet_of_the_schema_the_daemon_answers_refuses_what_the_flow_would(
     daemon: _Daemon, typed: dict[str, str]
 ) -> None:
-    daemon.declared["shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
-    model = flowsetup.params_model("shaped")
+    daemon.declared["./shaped"] = {"name": "shaped", "params": _schema(_Shaped)}
+    model = flowsetup.params_model("./shaped")
     assert model is not None
 
     assert await _set(typed) == []
@@ -463,7 +465,7 @@ async def test_a_param_left_blank_that_is_unset_by_default_stays_unset(
 ) -> None:
     from textual.app import App
 
-    form = flowsetup.Configures("loop", _Capped, None)
+    form = flowsetup.Configures("./loop", _Capped, None)
     answers: list[BaseModel | None] = []
 
     class _Host(App[None]):
@@ -491,7 +493,7 @@ async def test_what_the_flow_itself_refuses_is_said_on_the_sheet_and_answers_not
         asked.append(params)
         return "Value error, a message needs commit=true" if params["cost"] else ""
 
-    form = flowsetup.Configures("loop", _Capped, None, checks=checks)
+    form = flowsetup.Configures("./loop", _Capped, None, checks=checks)
     answers: list[BaseModel | None] = []
 
     class _Host(App[None]):
@@ -516,7 +518,9 @@ async def test_what_the_flow_itself_refuses_is_said_on_the_sheet_and_answers_not
 
 
 def test_params_are_refused_in_the_words_the_daemon_refused_them_with() -> None:
-    refused = flowsetup.params_refused("loop", {"message": "Add it"})
+    refused = flowsetup.params_refused("./loop", {"message": "Add it"})
 
     assert refused == "Value error, a message needs commit=true"
-    assert flowsetup.params_refused("loop", {"message": "Add it", "commit": True}) == ""
+    assert (
+        flowsetup.params_refused("./loop", {"message": "Add it", "commit": True}) == ""
+    )

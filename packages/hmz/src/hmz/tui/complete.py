@@ -1,12 +1,10 @@
 """What the editor offers to finish, which is the only way anything is typed here.
 
 A command line is typed, never filled in on a form: `/` offers the commands, `/settings`
-its pages, and `/flow` the flows there are -- the ones Humanize ships, the ones installed out
-of a flowverse, and this project's own and yours. Never a flow a flowverse only lists: that is
-one to install from `/flow` before there is anything to run. So does `$`, which is the flow
+its pages, and `/flow` the flows the catalogue lists, by id. So does `$`, which is the flow
 said outright rather than chosen from a menu: the same list, under the sigil that starts one.
-A flow anywhere else is a path, and a path is typed: looking for one would mean reading every
-Python file below here to see which declare a flow, which is a guess, and far too slow to make
+Any other flow is a path or an id, and is typed: looking for one would mean reading every
+directory below here to see which hold an hmz.toml, which is a guess, and far too slow to make
 between keystrokes.
 
 `coganchor cog` is not offered: it is not something to do to a flow while it runs, and
@@ -31,10 +29,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hmz.tui.flows.refs import Named
 from hmz.tui.words import t
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Container, Sequence
 
     from hmz.sdk.frontend import NativeCommand
 
@@ -127,7 +126,7 @@ def offered(
       that a reader can predict. Never the word itself, and nothing at
       all for a word that has been written out already, whether it is a command or a flow: it
       is finished, and enter over an open list takes what is under the cursor rather than
-      sending the line -- so `/flow`, with `/flowverses` beside it in the list, would be a
+      sending the line -- so `/flow`, with `/flows` beside it in the list, would be a
       command nobody could send, and `$rlar`, with `$rlar2` beside it, a flow nobody could
       start.
     """
@@ -188,88 +187,74 @@ def offered(
     return [offer for offer in offers if offer.startswith(tail) and offer != tail]
 
 
-#: How long one reading of the flows stands for. Reading them means asking this machine's
-#: daemon, which imports and runs every flow file there is, and a `$` asks for them on every
-#: keystroke of the name after it -- twice, since the offers are reconsidered when the cursor
-#: moves as well as when the text does. A moment's cache is the difference between a list
-#: that keeps up with typing and one that does not, and the flows there are change when a
-#: flow is installed or a file is written, neither of which happens between two keystrokes.
-_FOR = 2.0
+#: How long one reading of the catalogue stands for. Reading it has this machine's daemon fetch
+#: the catalogue's repository, and what it lists changes as somebody publishes a flow, never
+#: between two keystrokes of the name after a `$`.
+_FOR = 600.0
 
-#: The last reading of the flows: the directory it was read in, which bucket of `_FOR`
-#: seconds, and the names -- and whether a reading of them is under way off the event loop.
-_HELD: dict[str, tuple[int, tuple[str, ...]]] = {}
+#: The last reading of the catalogue: which bucket of `_FOR` seconds, and the ids -- and
+#: whether a reading of it is under way off the event loop.
+_HELD: list[tuple[int, tuple[str, ...]]] = []
 _READING = threading.Lock()
 
 
-def flow_names() -> tuple[str, ...]:
-    """The name of every flow there is to run, as a `$` line names one.
+def flow_names() -> Named:
+    """The flows a `$` line names: any path or id, those of the catalogue offered as it is typed.
 
     Returns:
-      Each as it is offered, read as the offers are -- up to a moment ago -- since what a
-      line typed in a chat is depends on them, and that is asked of every line.
+      What a name is looked up in -- a path or an id is a flow, with no daemon asked -- and
+      what is walked for what to offer, the catalogue read as :func:`_flows` reads it.
     """
-    return _flows()
+    return Named(_flows)
 
 
 def _flows() -> tuple[str, ...]:
-    """Every flow there is to run, by name, read where it is offered rather than kept here.
+    """The ids the catalogue lists, as it listed them up to a while ago, never waited for.
 
-    Asked of this machine's daemon, `flows.list` -- the one place that works out what each is
-    called, since a name that drifted is a name nothing would take. As it was up to a moment
-    ago rather than as it is this instant: once a reading is older than that, the next one is
-    made off the event loop and this answers with the last until it lands. Only the first in
-    a directory is waited for, there being nothing to offer before it -- and the interface
-    asks for that one off the loop as it opens.
+    The first reading, and each once the last is older than :data:`_FOR`, is made off the event
+    loop; until it lands this answers with the last, or nothing.
 
     Returns:
-      One name per flow, in the order the daemon lists them.
+      One id per flow, in the order the daemon lists them.
     """
-    where, moment = str(Path.cwd()), int(time.monotonic() / _FOR)
-    held = _HELD.get(where)
-    if held is None:
-        return _read(where, moment)
-    if held[0] != moment and _READING.acquire(blocking=False):
+    moment = int(time.monotonic() / _FOR)
+    held = _HELD[0] if _HELD else None
+    if (held is None or held[0] != moment) and _READING.acquire(blocking=False):
 
         def again() -> None:
             try:
-                _read(where, moment)
+                _read(moment)
             finally:
                 _READING.release()
 
         threading.Thread(target=again, name="flows-offered", daemon=True).start()
-    return held[1]
+    return held[1] if held is not None else ()
 
 
-def _read(where: str, moment: int) -> tuple[str, ...]:
-    """One reading of the flows on offer in a directory, kept as the last.
+def _read(moment: int) -> tuple[str, ...]:
+    """One reading of the catalogue, kept as the last.
 
     Args:
-      where: The directory, whose own flows are among them.
       moment: Which bucket of time it is kept under.
 
     Returns:
-      Their names, or nothing for a daemon that was not reached -- which is kept for the
+      Its ids, or the last read for a daemon that was not reached -- which is kept for the
       moment too, so that it is asked again once that has passed rather than at every
-      keystroke, the last names read standing meanwhile.
+      keystroke.
     """
-    from .pick.calls import flows_here
+    from .pick.calls import catalogued
 
-    names = flows_here(where)
+    names = catalogued()
     if names is None:
-        was = _HELD.get(where)
-        names = was[1] if was is not None else ()
-    # The new reading in before the others go, so that a keystroke never finds none.
-    _HELD[where] = (moment, names)
-    for other in [one for one in _HELD if one != where]:
-        _HELD.pop(other, None)
+        names = _HELD[0][1] if _HELD else ()
+    _HELD[:] = [(moment, names)]
     return names
 
 
 def tagged(
     offer: str,
     natives: Sequence[NativeCommand],
-    flows: Collection[str],
+    flows: Container[str],
     prefer: str,
 ) -> str:
     """What one offer made in a chat is, said beside it: the harness's own, or a flow.

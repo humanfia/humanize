@@ -22,10 +22,10 @@ use super::specs::EnvSpec;
 use super::waking::beside;
 use crate::catalog::names::plain;
 use crate::flow::{Printed, Ready};
-use crate::flow_names::refs::unprotected;
+use crate::flow_names::reading;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Admitted, Found, Launch, NamedBy};
+use crate::seam::flow::{Admitted, Found, Launch, Machine};
 use crate::seam::money::{Budget, Cap};
 use crate::seam::reach::{Nous, Prices, Route as Turn};
 
@@ -138,14 +138,41 @@ impl Admission {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let found = grounds.flows.find(workspace, &named, NamedBy::User).await;
-        let found = found.map_err(turned_down)?;
-        let params = object(said.get("params"));
-        let declares = &grounds.declares;
-        let asked = match asks {
-            Asks::Stays(printed) => declares.stays(&found, params, printed).await,
-            Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
+        // Read on the machine of the flow_env given, where that is there before it is opened; else
+        // on this one.
+        let given_env = said.get("flow_env").and_then(Value::as_str);
+        let given_env = given_env.filter(|one| !one.trim().is_empty());
+        let on = match (given_env, &grounds.loads) {
+            (Some(given), Some(_)) => reading::reach(&grounds.places, workspace, Some(given)).await,
+            _ => Ok(reading::Reach::Here {
+                from: workspace.to_owned(),
+            }),
         };
+        let on = on.map_err(turned_down)?;
+        let (machine, from) = match on.machine() {
+            Some(machine) => (machine, on.from().to_owned()),
+            None => (Machine::Here, workspace.to_owned()),
+        };
+        let found = grounds.flows.find(&from, &named, &machine, None).await;
+        let found = match found {
+            Ok(found) => found,
+            Err(why) => {
+                on.close().await;
+                return Err(turned_down(why));
+            }
+        };
+        let params = object(said.get("params"));
+        let declares = match (on.far(), &grounds.loads) {
+            (Some(far), Some(loads)) => loads(workspace, Some(far)),
+            _ => grounds.declares.clone(),
+        };
+        let asked = match asks {
+            Asks::Stays(printed) if on.far().is_none() => {
+                declares.stays(&found, params, printed).await
+            }
+            _ => declares.both(&found, params).await.map(|both| (both, None)),
+        };
+        on.close().await;
         let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
@@ -559,14 +586,6 @@ pub async fn check_awake(
     workspace: &Path,
     said: &Map<String, Value>,
 ) -> Result<(Map<String, Value>, Admission), RpcError> {
-    let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
-    if flow.starts_with("git+") {
-        let why = unprotected(flow).unwrap_or_else(|| {
-            let shown = plain(flow);
-            format!("{shown} is fetched from another machine; check it once fetched.")
-        });
-        return Err(RpcError::bad_request(why));
-    }
     let admits = async {
         let admission = Admission::new(grounds.clone(), workspace, said.clone()).await?;
         Ok((admission.check().await?, admission))

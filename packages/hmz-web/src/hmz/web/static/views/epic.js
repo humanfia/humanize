@@ -1297,15 +1297,16 @@ export function mount(root, { parts, query }) {
 
   /**
    * Reads the catalogue again where the host changed or a turn ended since it was read; the
-   * workspace's flows and its preference are read once besides, for a chat no host holds or one
-   * not yet answered.
+   * flows of the public catalogue and the workspace's preference are read once besides, for a
+   * chat no host holds or one not yet answered.
    */
   function followCatalogue(detail, run) {
     if (!flowsHere) {
       flowsHere = []
-      call('flows.list', { workspace: detail.workspace }).then(
+      // The flows the catalogue lists, by their ids: any other path or id is named as well.
+      call('catalog.list', {}).then(
         (found) => {
-          flowsHere = found.flows.map((one) => ({ sigil: '$', name: one.name, about: one.about || '', how: '', source: 'flow' }))
+          flowsHere = found.flows.map((one) => ({ sigil: '$', name: one.id, about: one.description || '', how: '', source: 'flow' }))
           offeredAnew()
         },
         () => {},
@@ -1525,11 +1526,8 @@ export function mount(root, { parts, query }) {
       complete: (text, caret) => completing(now(), text, caret),
       submit: async (text) => {
         const detail = now()
-        // A `$` line is read against the catalogue, which a chat going is asked for where it
-        // has not answered yet: said unread, a flow it names would be refused.
-        const live = seen && seen.going && seen.going.live && here.slot
-        if (live && !(catalogue && catalogue.slot === here.slot) && /^\s*\$/.test(text)) await readCatalogue().catch(() => {})
-        const line = route(text, entries(), preference(detail).prefer)
+        // A `$` line of a path or an id starts that flow; any other is the harness's.
+        const line = route(text)
         if (line.kind === 'reserved') return hmzServes(detail, line.name, line.rest)
         if (line.kind === 'flow') return startFlow(detail.workspace, line.name, line.rest)
         return say(text)
@@ -1594,12 +1592,13 @@ export function mount(root, { parts, query }) {
   }
 
   /**
-   * Starts a flow a chat's line names, as New › Flow starts it, set up as this workspace last
-   * set that flow up; with no task, New › Flow is opened on it to be told one.
+   * Starts a flow a chat's line names by a path or an id, as New › Flow starts it, set up as this
+   * workspace last set that flow up: sending the line is the press that fetches and runs it. With
+   * no task, New › Flow is opened on it to be told one, and loads nothing.
    */
   async function startFlow(workspace, flow, task) {
     if (!flow || !task) return go(`/new?${new URLSearchParams({ ...given({ workspace }), ...(flow ? { flow } : {}) })}`)
-    const { remembered } = await call('flows.get', { name: flow, workspace })
+    const { remembered } = await call('flows.get', given({ workspace, flow }))
     const started = await ask(workspace, 'start', { ...remembered, flow, task })
     go(`/live?${new URLSearchParams(given({ workspace: started.workspace, slot: started.slot }))}`)
   }

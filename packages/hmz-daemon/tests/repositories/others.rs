@@ -1,17 +1,41 @@
-//! The repositories somebody else than the user named: a flow that runs, a project, and the author
-//! of a driver.
+//! The repositories somebody else than the user named: a flow that runs, and the author of a
+//! driver.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::common::flows::leaves;
 use super::common::pythons::hosting;
-use super::refs::{WITHHELD, hosts};
 use super::{
-    ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE,
-    WHOSE, commits, driver, flow, put, refers, script, wrong,
+    ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, WHOSE,
+    commits, driver, flow, git, put, refers, script, wrong,
 };
+
+/// What a refusal ends with where git was not given what answers any question.
+pub const WITHHELD: &str = "; as somebody else than you named it, git was not given GIT_ASKPASS, \
+                            SSH_ASKPASS and GIT_CONFIG_COUNT: a sign-in for it takes a credential \
+                            helper set up for its host";
+
+/// The host of the user's own repositories, `team.example`, which serves `srv`; and
+/// `elsewhere.example`, which serves `elsewhere`: a flow `named` tagged `v1.0.0` and a driver
+/// `named-env`. And the user's settings that send git to them.
+pub fn hosts(home: &Home) -> (Host, Host, String) {
+    let theirs = |name: &str| home.at("elsewhere").join(name);
+    flow(&theirs("named"), "named", &[]);
+    driver(&theirs("named-env"), "named-env");
+    for id in ["named", "named-env"] {
+        commits(&theirs(id));
+        git(&theirs(id), &["tag", "v1.0.0"]);
+    }
+    let (of_team, other) = (Host::of(home), Host::under(home, "elsewhere"));
+    let stands = [
+        NOWHERE,
+        &of_team.stands_for("team.example"),
+        &other.stands_for("elsewhere.example"),
+    ];
+    let stands = stands.concat();
+    (of_team, other, stands)
+}
 
 /// A user who signs in by a program that answers any question alone, the host of what they name,
 /// `team.example`, and the one that only somebody else does, `elsewhere.example`.
@@ -29,13 +53,6 @@ pub fn signs_in() -> (Home, Host, Host) {
         home.given.insert(name.into(), value.into());
     }
     (home, team, other)
-}
-
-/// A project whose `.hmz/flows` names a flowverse.
-fn project(home: &Home, name: &str, url: &str) -> PathBuf {
-    let at = home.at("project");
-    refers(&at.join(".hmz/flows").join(name), "flowverse", url);
-    at
 }
 
 /// That a call was refused, saying what git was not given, and that the host it had asked was told
@@ -59,31 +76,14 @@ fn calls(home: &Home, client: &mut RpcClient, of: &str) -> Vec<Value> {
     home.hears(client, &[])
 }
 
-/// REQ-DAEMON-052: what a flow calls is not signed
-/// in to by what answers any question, and the same named by the user is.
+/// REQ-DAEMON-053: what a flow calls by an id is not signed in to by what answers any question.
 #[test]
 fn a_flow_that_another_calls_is_not_the_users() {
     let (home, _team, other) = signs_in();
     let (_daemon, mut client) = home.starts();
-    let url = "git+https://elsewhere.example/named";
-    let told = calls(&home, &mut client, url);
+    let told = calls(&home, &mut client, "elsewhere.example/named@v1.0.0");
     let ended = told.last().unwrap();
     assert_ne!(ended["how"], "done", "{ended}");
-    let told = json!(told).to_string();
-    assert!(
-        told.contains("https://elsewhere.example/named could not be") && told.contains(WITHHELD),
-        "{told}"
-    );
-    is_told_nothing(&other);
-    let workspace = &home.env.workspace;
-    let sub = client.does("epic.attach", json!({ "workspace": workspace }))["sub"].clone();
-    let start = json!({ "sub": sub, "flow": url, "task": "x", "agents": {} });
-    client.call("epic.start", start);
-    leaves(&home.env, &mut client);
-    assert!(!other.heard().is_empty(), "the user names it");
-    // Nor once the user has named it.
-    let told = calls(&home, &mut client, url);
-    assert_ne!(told.last().unwrap()["how"], "done");
     is_told_nothing(&other);
 }
 
@@ -99,45 +99,8 @@ fn a_private_flow_that_another_calls_runs_by_a_saved_sign_in() {
     put(&at, &format!("{stands}{helps}"));
     home.given = [team.trusted()].into();
     let (_daemon, mut client) = home.starts();
-    let url = "git+https://elsewhere.example/named";
-    let told = calls(&home, &mut client, url);
+    let told = calls(&home, &mut client, "elsewhere.example/named@v1.0.0");
     assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
-    assert!(!other.heard().is_empty());
-}
-
-/// One in a directory is no more the
-/// user's than the project is.
-#[test]
-fn the_refs_of_a_projects_flowverse_are_not_the_users() {
-    let (home, _team, other) = signs_in();
-    let (_daemon, mut client) = home.starts();
-    let near = home.at("project/near");
-    put(&near.join("hmz.toml"), VERSE);
-    for (id, at) in [("tagged", ""), ("named", "@v1.0.0")] {
-        let url = format!("git+https://elsewhere.example/{id}{at}");
-        refers(&near.join(id), "flow", &url);
-        let url = format!("git+https://elsewhere.example/{id}-env{at}");
-        refers(&near.join(format!("{id}-env")), "env-driver", &url);
-    }
-    let project = project(&home, "near", "../../../near");
-    let listed = json!({ "workspace": project, "name": "near" });
-    let listed = client.does("flowverses.get", listed);
-    is_told_nothing(&other);
-    let skipped = listed["skipped"].to_string();
-    for id in ["tagged", "tagged-env"] {
-        let why = format!("elsewhere.example/{id}: ");
-        assert!(skipped.contains(&why), "{id}: {skipped}");
-    }
-    let said = json!({ "workspace": project, "flow": "@near/named" });
-    is_refused(&client.call("flowverses.install", said), &other);
-    let said = json!({ "workspace": project, "flow": "@near/tagged" });
-    let said = client.call("flowverses.install", said);
-    assert_eq!(said["error"]["code"], 400, "{said}");
-    assert_eq!(other.heard(), [""; 0]);
-    // The user who names the same is asked.
-    let mine = json!({ "url": near, "name": "mine" });
-    client.does("flowverses.add", mine);
-    client.does("flowverses.install", json!({ "flow": "@mine/named" }));
     assert!(!other.heard().is_empty());
 }
 
@@ -162,28 +125,6 @@ fn a_driver_behind_a_ref_is_not_the_users() {
     assert!(!installed.exists());
     client.does("envdrivers.install", json!({ "source": leads }));
     assert!(installed.exists() && !other.heard().is_empty());
-}
-
-/// A flowverse at a URL that a project names, A flowverse that both name.
-#[test]
-fn a_flowverse_at_a_url_a_project_names_is_not_the_users() {
-    let (home, _team, other) = signs_in();
-    let theirs = home.at("elsewhere/flows");
-    put(&theirs.join("hmz.toml"), VERSE);
-    commits(&theirs);
-    let url = "git+https://elsewhere.example/flows";
-    let (_daemon, mut client) = home.starts();
-    client.does("flowverses.add", json!({ "url": url, "name": "team" }));
-    assert!(!other.heard().is_empty(), "the user names it");
-    let project = project(&home, "team", url);
-    refers(&project.join(".hmz/flows/near"), "flowverse", url);
-    let fetch = |name: &str| json!({ "workspace": project, "name": name });
-    is_refused(&client.call("flowverses.fetch", fetch("near")), &other);
-    client.does("flowverses.fetch", fetch("team"));
-    assert!(!other.heard().is_empty(), "the user names it too");
-    // What was fetched for the user is taken on as theirs no more once only the project names it.
-    std::fs::remove_dir_all(home.env.data.join("hmz/flows/team")).unwrap();
-    is_refused(&client.call("flowverses.fetch", fetch("team")), &other);
 }
 
 /// `effects.yaml`, `env.read`: each git that is started for what somebody else
@@ -216,13 +157,9 @@ fn a_git_for_what_somebody_else_named_is_told_by_its_host() {
         ("key", "ssh://git@github.com", false),
     ];
     for (name, ..) in hosts {
-        let at = |kind: &str| home.at("srv").join(format!("{name}-{kind}"));
-        flow(&at("flow"), &format!("{name}-flow"), &[]);
-        driver(&at("env"), &format!("{name}-env"));
-        put(&at("verse").join("hmz.toml"), VERSE);
-        for kind in ["flow", "env", "verse"] {
-            commits(&at(kind));
-        }
+        let at = home.at("srv").join(format!("{name}-env"));
+        driver(&at, &format!("{name}-env"));
+        commits(&at);
     }
     let (_daemon, mut client) = home.starts();
     for (name, host, is_github) in hosts {
@@ -250,21 +187,12 @@ fn a_git_for_what_somebody_else_named_is_told_by_its_host() {
                 assert!(asked.starts_with("-c core.askPass= "), "git {asked}");
             }
         };
-        let project = project(&home, name, &url("verse"));
-        let fetch = json!({ "workspace": project, "name": name });
         home.told();
-        client.does("flowverses.fetch", fetch.clone());
-        checks("verse", &[" clone "]);
-        client.does("flowverses.fetch", fetch);
-        checks("verse", &[" fetch ", " reset "]);
         let leads = home.at("srv").join(format!("{name}-leads"));
         refers(&leads, "env-driver", &url("env"));
         commits(&leads);
         client.does("envdrivers.install", json!({ "source": url("leads") }));
         checks("env", &[" ls-remote ", " clone "]);
-        let told = calls(&home, &mut client, &url("flow"));
-        assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
-        checks("flow", &[" ls-remote ", " clone "]);
     }
 }
 
@@ -484,31 +412,41 @@ fn req_daemon_053_a_skill_that_is_not_fetched_again_is_told_in_the_log() {
     let to = std::fs::File::create(&log).unwrap();
     home.given.insert("GH_TOKEN".into(), "of-the-users".into());
     let (_daemon, mut client) = home.starts_saying(home.env.cmd(), to.into());
-    let installed = |id: &str| {
-        let at = home.env.data.join("hmz/flowverses/theirs/installed");
-        std::fs::read_to_string(at.join(id).join("skills/one/SKILL.md")).unwrap()
-    };
+    // What the daemon says, and what its runners do: in `daemon.log`, and in the `host.log` of the
+    // epic they run as they do. Whenever it was said.
+    let runners = home.env.runtime().join("hmz/daemon.log");
+    let epics = home.env.data.join("hmz/epics");
     let says = || {
-        let said = std::fs::read_to_string(&log).unwrap();
-        let mut said = said.lines().map(str::to_owned);
-        said.find(|line| line.contains("elsewhere.example"))
+        let mut said = std::fs::read_to_string(&log).unwrap();
+        said += &std::fs::read_to_string(&runners).unwrap_or_default();
+        let each = |at: &Path| std::fs::read_dir(at).into_iter().flatten().flatten();
+        for workspace in each(&epics) {
+            for epic in each(&workspace.path()) {
+                said += &std::fs::read_to_string(epic.path().join("host.log")).unwrap_or_default();
+            }
+        }
+        let mut said = said
+            .lines()
+            .filter(|line| line.contains("elsewhere.example"));
+        let line = said.next()?;
+        Some(line[line.find("hmz-daemon: ").unwrap_or(0)..].to_owned())
     };
-    for (id, text) in [("first", "old"), ("second", "new")] {
+    for text in ["old", "new"] {
         put(&skill, text);
         super::git(
             &skills,
             &["commit", "--quiet", "--allow-empty", "--all", "-m", "x"],
         );
-        let said = home.installs(&mut client, id, &url);
-        assert_eq!((installed(id).as_str(), says()), (text, None), "{said}");
+        let ended = home.runs(&mut client, &url);
+        assert_eq!((&ended["how"], says()), (&json!("done"), None), "{ended}");
     }
     put(&skill, "newer");
     super::git(&skills, &["commit", "--quiet", "--all", "-m", "x"]);
     put(&configured, &stands);
     other.hears();
-    home.installs(&mut client, "third", &url);
+    let ended = home.runs(&mut client, &url);
+    assert_eq!(ended["how"], "done", "{ended}");
     is_told_nothing(&other);
-    assert_eq!(installed("third"), "new");
     let said = says().expect("nothing is said of it");
     let begins = "hmz-daemon: https://elsewhere.example/skills could not be fetched again, so its \
                   skills are those fetched before: ";
@@ -556,8 +494,9 @@ fn req_daemon_053_a_refusal_names_what_was_not_given_for_its_host() {
             "GH_TOKEN and GIT_CONFIG_PARAMETERS",
         ),
     ] {
-        let said = home.installs(&mut client, id, &[format!("https://{at}/me/x#x")]);
-        let why = said["error"]["message"].as_str().unwrap();
+        let ended = home.runs(&mut client, &[format!("https://{at}/me/x#x")]);
+        assert_ne!(ended["how"], "done", "{id}: {ended}");
+        let why = ended.to_string();
         let ends = format!(
             "; as somebody else than you named it, git was not given {names}: a sign-in for it \
              takes a credential helper set up for its host"
@@ -653,8 +592,8 @@ fn req_daemon_053_what_is_stored_apart_is_asked_of_github_alone() {
             std::os::unix::fs::symlink(&skills, link).unwrap();
         }
         let url = format!("https://github.com/me/skills{end}#one");
-        let said = home.installs(&mut client, id, &[url]);
-        assert!(said.get("result").is_some(), "{said}");
+        let ended = home.runs(&mut client, &[url]);
+        assert_eq!(ended["how"], "done", "{id}: {ended}");
         let said = std::fs::read_to_string(&asked).unwrap();
         std::fs::remove_file(&asked).unwrap();
         assert!(said.contains("password=token"), "{id}: {said}");
@@ -718,8 +657,8 @@ fn req_daemon_053_what_is_stored_apart_is_asked_over_ssh_by_its_repository() {
                 put(&skill, &id);
                 super::git(&skills, &["commit", "--quiet", "--all", "-m", "x"]);
                 let url = format!("https://github.com/me/skills{end}#one");
-                let said = home.installs(&mut client, &id, &[url]);
-                assert!(said.get("result").is_some(), "{said}");
+                let ended = home.runs(&mut client, &[url]);
+                assert_eq!(ended["how"], "done", "{id}: {ended}");
                 let said = std::fs::read_to_string(&asked).unwrap();
                 std::fs::remove_file(&asked).unwrap();
                 for line in said.lines() {

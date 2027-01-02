@@ -31,8 +31,7 @@ fn placed(grounds: &Grounds, said: &Map<String, Value>) -> Result<(), RpcError> 
 }
 
 /// Checks an epic to start as its host does, and what is to be remembered of it. One naming no
-/// flow is left to the host to refuse, and one of a flow fetched from another machine to it to
-/// check.
+/// flow is left to the host to refuse.
 pub async fn checks(
     grounds: &Grounds,
     workspace: &Path,
@@ -47,11 +46,8 @@ pub async fn checks(
         why.code = conflict(why.code);
         why
     };
-    let mut declared = None;
-    if !flow.starts_with("git+") {
-        let checked = check(grounds, workspace, said).await.map_err(refused)?;
-        declared = Some(checked.1.declared().1.clone());
-    }
+    let checked = check(grounds, workspace, said).await.map_err(refused)?;
+    let declared = Some(checked.1.declared().1.clone());
     if said.get("remember") != Some(&Value::Bool(true)) {
         return Ok(None);
     }

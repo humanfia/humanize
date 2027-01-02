@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::processes::runs;
 use super::{IsolatedEnv, RpcClient, double};
 
-const MANIFEST: &str = "format = \"1\"\ntype = \"flow\"\nid = \"tasked\"\nname = \"tasked\"\n\
+const MANIFEST: &str = "format = \"1\"\ntype = \"flow\"\nname = \"tasked\"\n\
                         [exec]\ncommand = [\"python3\", \"flow_worker.py\"]\n\
                         [entries.main]\nfunction = \"tasked:main\"\n";
 
@@ -47,10 +47,10 @@ pub fn tasked(env: &IsolatedEnv, sub: &Value, task: &str) -> Value {
     })
 }
 
-/// Has the flow of [`tasked`] be one of the project's own, which is what is offered by a name:
-/// `@local/tasked`. Answers where it is.
+/// Moves the flow of [`tasked`] to `flows/tasked` in the workspace, named by the path
+/// `./flows/tasked`. Answers where it is.
 pub fn offered(env: &IsolatedEnv) -> PathBuf {
-    let at = env.workspace.join(".hmz/flows/tasked");
+    let at = env.workspace.join("flows/tasked");
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
     std::fs::rename(env.workspace.join("tasked"), &at).unwrap();
     at

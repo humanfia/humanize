@@ -57,7 +57,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 #: A flow that asks the person something of its own between two turns of its one agent: a
-#: question that is part of no conversation, put as `@local/writes` so that `/flow` sets it up.
+#: question that is part of no conversation, put at `./flows/writes` so that `/flow` sets it up.
 ASKS = """
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowContext, FlowParams
 from hmz.flows import LocalEnv, Outworlder, flow

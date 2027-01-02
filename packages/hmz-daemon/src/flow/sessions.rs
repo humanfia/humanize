@@ -209,8 +209,14 @@ impl Record for Noted {
     fn held(&self, line: &SessionLine) -> io::Result<()> {
         self.record.held(line)
     }
-    fn called(&self, flow: &str, task: &str, resumable: bool) -> io::Result<Arc<dyn Record>> {
-        self.record.called(flow, task, resumable)
+    fn called(
+        &self,
+        flow: &str,
+        task: &str,
+        resumable: bool,
+        files: Option<&str>,
+    ) -> io::Result<Arc<dyn Record>> {
+        self.record.called(flow, task, resumable, files)
     }
     fn end(&self, how: Ending) -> io::Result<()> {
         self.record.end(how)

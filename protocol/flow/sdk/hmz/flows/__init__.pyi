@@ -117,7 +117,6 @@ __all__ = [
     "FlowDepthExceeded",
     "FlowException",
     "FlowFn",
-    "FlowLoadConflict",
     "FlowNotFound",
     "FlowParams",
     "FlowRefError",
@@ -571,7 +570,7 @@ class Agent(Protocol):
     repository's `skills/`, `<url>` all of them; the flow's own skill wins a name
     clash. The repository is one reached over `https` or `ssh`, `<user>@<host>:<path>`
     included, or a path or `file` URL on the daemon's machine; a flow that names one by
-    any other scheme is refused as it is installed or started. Skills are resolved
+    any other scheme is refused as it is started. Skills are resolved
     before the role's first turn, missing ones raising
     `FlowDefinitionError`, and are given only to the session, never installed into a
     harness's user configuration.
@@ -2288,53 +2287,50 @@ class Usage(pydantic.BaseModel):
     api_equivalent: float = 0.0
 
 def load(ref: str) -> Flow:
-    """The flow `ref` names, resolved relative to the calling module.
+    """The flow `ref` names.
 
-    One ref from one module resolves to the same flow throughout an epic, which loads
-    flows as their files were when it started. A `git+` ref is fetched lazily, once per
-    URL and rev per epic, and pinned to that commit. A ref, stripped of surrounding
-    whitespace, is one of:
+    `ref`, stripped of surrounding whitespace, is read by the rule `flow-ref` below; any
+    other text raises `FlowRefError`, whose message gives the forms that can be used:
 
-    - `:KEY` -- the entry point `KEY` of the calling flow; in a module no `hmz.toml`
-      describes, the flow `KEY` defined beside the caller.
-    - `[@verse/]id[:KEY]` -- a bare `id` is looked up in the calling flow's flowverse
-      (`local`, `user`, or the one it was installed from), then in `user`, then in
-      flows installed from `official`, then in flows installed from other flowverses.
-      Among these other flowverses, those named by a ref come before those without a
-      ref. Each group is sorted by flowverse name. Use `@verse/` for that flowverse
-      alone. Only a project flow can find a sibling in `local` by bare name.
-    - `.../`, `/...` or `~...` `[:KEY]` -- the flow directory at that path, or the
-      archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
-    - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
-      absent), or the archive `subdir` names, of the repository at `rev` (default branch
-      where absent); URL scheme `https`, `ssh` or `file`.
+    - `:ENTRY` -- another entry of the very package the calling module was imported with,
+      whatever has been loaded from the same directory since.
+    - A path `[:ENTRY]` -- the package in that directory of the worker's machine. A path
+      that begins with `.` is taken from the directory of the package the calling module
+      was loaded from. It is read from the disk at each `load`, as it is then, and
+      imported afresh: each `load` keeps one more copy of its modules in memory.
+    - An id `[:ENTRY]` -- the package in that directory of that repository at that
+      version, fetched on the worker's machine when the flow is first called or what it
+      declares is first read, and not before.
 
-    A flow is a directory holding an `hmz.toml` (`format = "0"` or `"1"`, `type = "flow"`, an
-    `id` matching `[a-z][a-z0-9_-]*`, and one `[entries.KEY]` table per entry point, each
-    with `function = "MODULE:ATTR"`, which an entry of format 1 may leave out and then cannot
-    be loaded), or an archive holding one at its root or in its one
-    top-level directory. Within `local`, `user` and an installed flowverse, every such
-    directory or archive at any depth is a flow, nothing below one is searched, and names
-    starting with `.` or `_` are skipped. `KEY` names an entry point; without `:KEY` the
-    flow must declare exactly one, else `FlowNotFound` lists its keys. `MODULE` is a
-    dotted path from the flow's directory, `__init__` being its own `__init__.py`; the
-    directory is imported as a package so its modules import one another relatively, and
-    is on `sys.path` during package import. Afterwards, plain names remain available
-    for sibling `.py` files and packages with `__init__.py` present at load time whose
-    names are Python identifiers. Both forms import the same module. `ATTR` must be a
-    function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
+    Where no entry is named, it is `main`. Nothing is looked for in any other place.
 
-    A `dependencies` list in `hmz.toml` names, as PEP 508 requirements, what the flow imports
-    beyond the standard library and `hmz.flows`. A flow runs in its caller's worker, so a
-    caller lists what the flows it loads list.
+    A package is a directory holding an `hmz.toml` (`format = "0"` or `"1"`, `type =
+    "flow"`, and one `[entries.KEY]` table per entry, each with `function =
+    "MODULE:ATTR"`, which an entry of format 1 may leave out and then cannot be loaded).
+    `MODULE` is a dotted path from the package's directory, `__init__` being its own
+    `__init__.py`; `ATTR` must be a function decorated with `flow`. Each package loaded
+    is imported under a module name that no other package in the process has, and no
+    directory is put on `sys.path`. A module of a package that imports a module at the
+    top of its own package by a plain name (`import prompts`) gets that module of its own
+    package, as `from . import prompts` does; `importlib.import_module("prompts")` finds
+    nothing by it. While an epic runs, the modules of a package run as the `load` that
+    answered it found them, whatever has been written to its directory since; a file the
+    flow opens by itself is read as it then is.
 
-    Outside a flow worker, a ref other than `:KEY` is answered with a `Flow` that holds it,
-    a path made absolute, and nothing is looked for: `hmz.sdk.Hmz.run` takes it, and has
-    the daemon find the flow. Reading what it declares finds it on this machine, with the
-    working directory as the project, and imports it here, once. That raises what is
-    listed below but for `FlowRefError`, and `RuntimeError` for a `git+` ref and an
-    archive, which only the daemon fetches and unpacks. Awaiting it raises as any flow
-    does outside every epic.
+    The `ref` of a flow so loaded is its place, `:` and its entry. The place is the id
+    without its version; for a package reached by a path inside a checkout, the id of
+    its directory there; for any other, the absolute path with its links resolved.
+
+    A `dependencies` list in `hmz.toml` names, as PEP 508 requirements, what the package
+    imports beyond the standard library and `hmz.flows`. A flow runs in its caller's
+    worker and uses what is installed in its Python: nothing is installed for a flow
+    that is loaded.
+
+    Outside a flow worker, a path or an id is answered with a `Flow` that holds it, a path
+    made absolute on this machine, and nothing is looked for: `hmz.sdk.Hmz.run` takes it.
+    Reading what a flow loaded by a path declares imports the package at that path of
+    this machine; for one loaded by an id it raises `RuntimeError`, as only the daemon
+    fetches. Awaiting it raises as any flow does outside every epic.
 
     ```
     flow-ref   = own / path [":" entry] / id [":" entry]
@@ -2375,12 +2371,21 @@ def load(ref: str) -> Flow:
       `insteadOf` where there is one.
 
     Raises:
-        FlowRefError: `ref` is malformed, or `:KEY` with no calling flow.
-        FlowNotFound: Nothing is found, or a repository cannot be fetched.
-        FlowLoadConflict: Importing would replace a module a running epic uses.
-        FlowDefinitionError: The flow is written wrong, its `hmz.toml` is missing or
-            invalid, an entry point names no `flow`, its module raises, or it lists a
-            dependency its caller does not.
+        FlowRefError: `ref` is no `flow-ref`; `:ENTRY` in a module of no loaded package;
+            a relative path that leads out of the checkout of a fetched package, links
+            followed, or to a directory whose name the rule `segment` refuses.
+        FlowNotFound: No package is where the path or the id says, which the message
+            names; where a near form is there, the message gives it (`./x:y/` for a
+            directory with a colon, `./` before an id's text that is also a directory,
+            where `//` goes, `@<ref>` for `tree/<ref>/`). Or the package has no entry of
+            the name taken, and the message lists those its `hmz.toml` has.
+        FlowDefinitionError: The package is written wrong; its `hmz.toml` is missing or
+            invalid, or is a ref, whose target the message gives and which is followed
+            nowhere; an entry names no `flow`; its module raises; a requirement of its
+            `dependencies` that nothing installed in the worker's Python meets, which
+            the message names, before any module of it is imported; or a path inside a
+            checkout leads to a package with an `[exec].setup`, and the message gives
+            the id to load it by.
     """
 
 # Exceptions
@@ -2401,8 +2406,6 @@ class FlowRefError(FlowRuntimeError, ValueError): ...
 
 class FlowDefinitionError(FlowRuntimeError):
     """A flow written wrong, a flow module that raises on import, or a skill not found."""
-
-class FlowLoadConflict(FlowRuntimeError): ...
 
 class RequirementError(FlowRuntimeError):
     """What a flow call is given does not meet its declaration; nothing of it ran."""

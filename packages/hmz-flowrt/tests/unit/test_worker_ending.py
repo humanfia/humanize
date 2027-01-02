@@ -653,7 +653,7 @@ def test_a_task_waiting_on_a_repository_flow_ends_with_the_run(tmp_path: Path) -
         """
 async def calls():
     try:
-        await load("git+file:///far@main")("far", **NONE)
+        await load("git.test/far/flows@main")("far", **NONE)
     finally:
         ctx.state["wound"] = "up"
 keeps(calls())
@@ -661,9 +661,9 @@ await asyncio.sleep(0.3)
 """,
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.on["flow.resolve"] = Ask.held
+        daemon.on["flow.fetch"] = Ask.held
         assert started(daemon, at, **GIVEN).result() == {"value": None}
-        assert len(daemon.seen("flow.resolve")) == 1
+        assert daemon.seen("flow.fetch") == [{"id": "git.test/far/flows@main"}]
         assert daemon.kept[None] == {"wound": '"up"'}
 
 

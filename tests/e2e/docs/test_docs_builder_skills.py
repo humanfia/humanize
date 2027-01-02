@@ -111,8 +111,8 @@ _VENDORED = (
 
 
 def _own(world: World, source: str = _GUARDED, *, skill: bool = True) -> None:
-    """Puts the flow among the project's own, as `@local/guarded`, with its skill."""
-    flow = world.workspace / ".hmz" / "flows" / "guarded"
+    """Puts the flow among the project's own, as `./flows/guarded`, with its skill."""
+    flow = world.workspace / "flows" / "guarded"
     flow.mkdir(parents=True)
     write_flow(flow, source.lstrip())
     if skill:
@@ -175,7 +175,7 @@ def _exec() -> list[str]:
         "hmz",
         "run",
         "-f",
-        "@local/guarded",
+        "./flows/guarded",
         "-a",
         f"coder={AGENT}",
         "-a",
@@ -223,8 +223,8 @@ def test_the_app_says_what_each_role_is_held_to(world: World) -> None:
         picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
-        page.get_by_text("@local/guarded", exact=True).click()
-        expect(picker.locator("b")).to_have_text("@local/guarded")
+        page.get_by_text("./flows/guarded", exact=True).click()
+        expect(picker.locator("b")).to_have_text("./flows/guarded")
         expect(view.locator('[data-hmz="role-row"]')).to_have_count(2)
         expect(view.get_by_text("Asking…")).to_have_count(0)
         name = view.locator('[data-role="reviewer"] .setup-name')

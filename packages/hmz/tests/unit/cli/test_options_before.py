@@ -222,9 +222,9 @@ def test_no_color_may_be_given_on_both_sides_of_run(
         raise SystemExit(2)
 
     monkeypatch.setattr("hmz.sdk.lines.read", reads)
-    line = ["--no-color", "run", "--no-color", "-f", "x", "--", "--no-color"]
+    line = ["--no-color", "run", "--no-color", "-f", "./x", "--", "--no-color"]
     assert _ends(line) == 2
-    assert read == [["-f", "x", "--", "--no-color"]]
+    assert read == [["-f", "./x", "--", "--no-color"]]
 
 
 @pytest.mark.usefixtures("small")

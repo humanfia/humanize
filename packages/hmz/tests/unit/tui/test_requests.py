@@ -57,8 +57,7 @@ class Asking:
         def nothing(*_: object, **__: object) -> dict[str, Any]:
             return {}
 
-        for name in ("kept_here", "declared_of", "params_of"):
-            monkeypatch.setattr(state, name, nothing)
+        monkeypatch.setattr(state, "kept_here", nothing)
         self.app = app = Humanize()
 
         def link(said: dict[str, Any], _: float | None) -> dict[str, Any]:

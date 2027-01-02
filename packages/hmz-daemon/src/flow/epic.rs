@@ -147,6 +147,8 @@ pub struct Epic {
     /// The turns under way, and the budgets over each.
     pub bound: Mutex<Turns>,
     pub skills: Mutex<HashMap<(String, String), super::begin::Bringing>>,
+    /// Each flow named by a path whose files were found changed since the epic it resumes.
+    pub changed: Mutex<std::collections::HashSet<String>>,
     /// How many sessions each role of an outworlder opened, which numbers the next.
     pub asked: Mutex<HashMap<String, u64>>,
     /// How many turns of agents are under way.
@@ -213,6 +215,7 @@ impl Epic {
             derived: Mutex::default(),
             bound: Mutex::default(),
             skills: Mutex::default(),
+            changed: Mutex::default(),
             asked: Mutex::default(),
             turning: Mutex::default(),
             unaccounted: AtomicBool::new(false),

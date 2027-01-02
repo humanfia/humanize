@@ -172,8 +172,7 @@ fn agent(turns: Vec<Takes>) -> Arc<FakeAgent> {
 /// interpreter of this repository, with records made as the daemon makes them.
 pub fn packs(bench: &mut Bench, source: &str, entries: &[&str], entry: &str) -> Declaring {
     let at = bench.launch.flow.at.clone();
-    let mut manifest =
-        "format = \"1\"\ntype = \"flow\"\nid = \"demo\"\nname = \"demo\"\n".to_owned();
+    let mut manifest = "format = \"1\"\ntype = \"flow\"\nname = \"demo\"\n".to_owned();
     for one in entries {
         manifest += &format!("[entries.{one}]\nfunction = \"__init__:{one}\"\n");
     }
@@ -190,11 +189,17 @@ pub fn packs(bench: &mut Bench, source: &str, entries: &[&str], entry: &str) -> 
     bench.records = Some(Arc::new(Making(bench.places())));
     Declaring {
         places: bench.places(),
-        flows: bench.installed.clone(),
+        far: None,
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
         workers: bench.workers.clone(),
     }
+}
+
+/// What the refs of the flow of a bench begin with: it is named by its path.
+fn place(bench: &Bench) -> String {
+    let at = bench.launch.flow.at.canonicalize().unwrap();
+    at.to_string_lossy().into_owned()
 }
 
 /// An epic of one of the flows above, declared and its params written by the worker itself.
@@ -293,7 +298,7 @@ async fn a_deadline_reaches_the_flow_after_the_answer() {
             std::fs::rename(word.with_extension("part"), &word).unwrap();
             let up = json!([
                 "DurationExceeded",
-                "demo:waits: its budget's duration is spent"
+                format!("{}:waits: its budget's duration is spent", place(&bench))
             ]);
             assert_eq!(ran.await.unwrap().unwrap(), Outcome::Done(up));
             assert_eq!(printed(&bench), [format!("answered {}", said.len())]);
@@ -307,17 +312,20 @@ async fn a_deadline_reaches_the_flow_after_the_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_goes_on_after_its_own_deadline_alone() {
     let own = || Takes::Fails(Failure::new("DurationExceeded", "coder: too long"));
-    let up = json!([
-        "DurationExceeded",
-        "demo:catches: its budget's duration is spent"
-    ]);
+    let up = |bench: &Bench| {
+        json!([
+            "DurationExceeded",
+            format!("{}:catches: its budget's duration is spent", place(bench))
+        ])
+    };
     for (task, takes, says) in [
-        ("own", own(), json!("went on")),
-        ("call", Takes::Waits, up.clone()),
-        ("both", Takes::Waits, up),
+        ("own", own(), None),
+        ("call", Takes::Waits, Some(up)),
+        ("both", Takes::Waits, Some(up)),
     ] {
         limited(async {
             let mut bench = bench("hard", vec![takes]).await;
+            let says = says.map_or_else(|| json!("went on"), |up| up(&bench));
             task.clone_into(&mut bench.launch.task);
             let running = bench.loads().await.unwrap();
             let ran = tokio::spawn(running.run(bench.told.clone()));

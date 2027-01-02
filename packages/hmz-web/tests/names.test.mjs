@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { EFFORTS, effortName, harnessName, learnHarnesses, modelName, modelRoute, verseName } from '../src/hmz/web/static/names.js'
+import { EFFORTS, effortName, harnessName, learnHarnesses, modelName, modelRoute } from '../src/hmz/web/static/names.js'
 import { BUILTIN_DRIVERS } from './harnesses.mjs'
 
 test('every harness the daemon names is named as its driver names the product, by any of its names', () => {
@@ -121,21 +121,4 @@ test('whoever routes a model is no part of its name, and one of no family is sai
   // Who routes it, as its id says before its last `/`.
   assert.deepEqual(['azure/azure_ai/claude-opus-4-5', 'anthropic/claude-sonnet-5', 'gpt-5', ''].map(modelRoute), ['azure/azure_ai', 'anthropic', '', ''])
   assert.deepEqual(['bedrock/us.anthropic.claude-opus-5-v1:0', 'anthropic.claude-opus-5'].map(modelRoute), ['bedrock/us.anthropic', 'anthropic'])
-})
-
-test("Humanize's own flowverse is named with a capital, and another as it was called", () => {
-  assert.equal(verseName('official'), 'Official')
-  for (const raw of ['acme', 'theirs', 'officially', 'OFFICIAL', '']) assert.equal(verseName(raw), raw)
-})
-
-test('a flow is told from the entry point it names, and a version by whether it is ready', async () => {
-  const { entryOf, flowOf, versionName } = await import('../src/hmz/web/static/names.js')
-  assert.equal(flowOf('@theirs/demo:x'), '@theirs/demo')
-  assert.equal(flowOf('demo:x'), 'demo')
-  assert.equal(flowOf('@theirs/demo'), '@theirs/demo')
-  assert.equal(flowOf(''), '')
-  assert.equal(entryOf('@theirs/demo:x'), 'x')
-  assert.equal(entryOf('demo'), '')
-  assert.equal(versionName({ version: 'v1.0.0', prerelease: false }), 'v1.0.0')
-  assert.equal(versionName({ version: 'v2.0.0-rc.1', prerelease: true }), 'v2.0.0-rc.1 (pre)')
 })

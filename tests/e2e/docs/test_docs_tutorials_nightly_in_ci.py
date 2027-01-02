@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 
 from tests.e2e.docs import shots
 from tests.support.homes import setting
-from tests.support.integration import place_loop
 
 if TYPE_CHECKING:
     from tests.e2e.docs.conftest import World
@@ -37,7 +36,7 @@ _NIGHTLY = """\
 #!/bin/sh
 # What the nightly job runs. More options of `hmz run` go after it: a budget is required.
 hmz run \\
-  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \\
+  -f github.com/humanfia/basic-flows/ralph_loop@ralph_loop-v0.3.0 \\
   -a agent=claude/claude-opus-4-1:high \\
   "$@" "$(cat TASK.md)"
 """
@@ -85,16 +84,14 @@ def _git(at: Path, *argv: str) -> None:
 
 
 def _released(tmp_path: Path) -> None:
-    """Stages the release of `ralph_loop` the line names: its repository, tagged.
+    """Stages the release of `ralph_loop` the line names: the tag of its repository.
 
-    The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`.
+    The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`, where the
+    stand-in loops are published as `humanfia/basic-flows`.
     """
-    repo = tmp_path / "no-github" / "humanfia" / "flows"
-    place_loop("ralph_loop", repo / "ralph_loop")
-    _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", "ralph_loop")
-    _git(repo, "tag", "ralph_loop-v0.2.0")
+    _git(
+        tmp_path / "no-github" / "humanfia" / "basic-flows", "tag", "ralph_loop-v0.3.0"
+    )
 
 
 def _project(world: World) -> None:

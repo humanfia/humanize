@@ -25,7 +25,7 @@ async fn a_chat_that_is_slow_to_open_is_answered_by_its_name() {
         agents: Arc::new(slow),
         ..had.talks.1.clone()
     };
-    let talks = Arc::new(Talks(had.places.clone(), parts, &[]));
+    let talks = Arc::new(Talks(had.places.clone(), parts));
     had.host = Had::hosts(&had.root, &had.places, &talks, "chat:0a");
     let before = Instant::now();
     let named = had.starts("hello").await;

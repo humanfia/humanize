@@ -133,7 +133,13 @@ impl Record for Writing {
         self.write("held", said)
     }
 
-    fn called(&self, flow: &str, task: &str, resumable: bool) -> io::Result<Arc<dyn Record>> {
+    fn called(
+        &self,
+        flow: &str,
+        task: &str,
+        resumable: bool,
+        files: Option<&str>,
+    ) -> io::Result<Arc<dyn Record>> {
         if self.own.record == CHATTED {
             return Err(io::Error::other("a chat calls no flow"));
         }
@@ -155,6 +161,9 @@ impl Record for Writing {
         began.insert("workspace".into(), json!(own.workspace));
         began.insert("resumable".into(), json!(resumable));
         began.insert("under".into(), json!(self.own.record));
+        if let Some(files) = files {
+            began.insert("files".into(), json!(files));
+        }
         own.writes("began", began, false)?;
         Ok(Arc::new(Self {
             own: Arc::new(own),
@@ -430,6 +439,9 @@ fn began(begins: &EpicBegins, workspace: &str, from: Option<&Taking>) -> Map<Str
     }
     if !begins.commits.is_empty() {
         say("commits", json!(begins.commits));
+    }
+    if let Some(files) = &begins.files {
+        say("files", json!(files));
     }
     if begins.ai {
         say("ai", json!(true));

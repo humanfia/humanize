@@ -29,6 +29,7 @@ from tests.e2e.web.doubles_browser import (
     drawn,
     elsewhere,
     go,
+    loaded,
     opened,
     settled,
     stop,
@@ -179,8 +180,17 @@ async def talk(
 '''
 
 
+#: The project's own `talk`, named by its path from the folder it is the project of.
+_TALK_AT = "./flows/talk"
+
 #: A new epic of the project's own `talk`: a chat is of no flow, and a flow's epic is set up.
-_NEW = "/new?flow=%40local%2Ftalk"
+_NEW = f"/new?flow={urllib.parse.quote(_TALK_AT, safe='')}"
+
+
+def _new(page: Page) -> None:
+    """Opens a new epic of the project's own `talk`, and loads it: its set-up is drawn."""
+    go(page, _NEW)
+    loaded(page)
 
 
 def _options(page: Page) -> None:
@@ -195,12 +205,12 @@ _EPIC = re.compile(r".*#/epics/[^/?]+$")
 @pytest.fixture
 def talking(project: Path) -> None:
     """The project's own `talk`, offered from the start."""
-    write_flow(project / ".hmz" / "flows", "talk", _TALK)
+    write_flow(project / "flows", "talk", _TALK)
 
 
 def _start_talk(page: Page, task: str) -> None:
     """Starts the project's own `talk` from the API, as a page would, and opens its graph."""
-    started = _starts(page, "@local/talk", task)
+    started = _starts(page, _TALK_AT, task)
     go(page, f"/live?{urllib.parse.urlencode({'workspace': started['workspace']})}")
     page.wait_for_url(re.compile(r".*#/epics/[^/]+$"))
     expect(page.locator("[data-hmz=graph-session]").first).to_be_visible()
@@ -211,7 +221,7 @@ def test_a_new_epic_offers_each_role_the_models_its_cli_runs(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        go(page, _NEW)
+        _new(page)
         # The role is a row of the panel beside the form, in sight with nothing pressed:
         # its name, and the nous that fills it on a chip.
         row = page.locator(
@@ -411,7 +421,7 @@ def test_the_graph_is_dragged_anywhere_zoomed_by_the_wheel_and_recentred(
 def test_a_model_no_cli_would_list_is_typed(tmp_path: Path, engine: str) -> None:
     (tmp_path / "bin" / "models-refused").touch()
     with served() as site, opened(site, engine=engine) as page:
-        go(page, _NEW)
+        _new(page)
         chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
         chip.click()
         menu = page.get_by_role("menu", name="Nous")
@@ -668,7 +678,8 @@ def test_a_new_epic_opens_on_no_flow_and_keeps_a_flows_set_up_in_a_panel(
             "Pick a flow to run first: open Flow under the box and choose one."
         )
         expect(flow).to_be_focused()
-        # The menu of Flow, over its picker: the flows, and where one is installed; no None.
+        # The menu of Flow, over its picker: a path or an id typed, the flows the catalogue
+        # lists, and where it is looked through; no None.
         flow.click()
         menu = page.get_by_role("menu", name="Flow")
         expect(menu.get_by_role("menuitem", name="Open Flows")).to_be_visible()
@@ -680,13 +691,25 @@ def test_a_new_epic_opens_on_no_flow_and_keeps_a_flows_set_up_in_a_panel(
         chip, box = _at(page, "[data-hmz=start] [data-hmz=flow]"), menu.bounding_box()
         assert box
         assert box["y"] + box["height"] <= chip["y"]
-        menu.get_by_role("menuitem", name="@local/talk").click()
-        # Picked, its panel opens beside the form, and the refusal is gone.
-        expect(panel.locator("[data-hmz=role-row]").first).to_be_visible()
+        menu.get_by_label("A path or an id").fill(_TALK_AT)
+        menu.get_by_role("button", name="Show", exact=True).click()
+        # Picked, it is read from its hmz.toml alone, and the refusal is gone: beside Load
+        # are its path, the machine, and that its code runs there as the user, outside the
+        # sandbox.
         expect(view.locator("[data-hmz=start] .composer-said")).to_be_empty()
+        expect(flow).to_have_attribute("aria-label", "Flow: talk")
+        page.wait_for_url(re.compile(r".*flow=\.%2Fflows%2Ftalk"))
+        said = view.locator("[data-hmz=new-load]")
+        expect(said.locator("[data-hmz=load-path]")).to_have_text(_TALK_AT)
+        expect(said.locator("[data-hmz=load-machine]")).to_have_text("This machine")
+        expect(said.locator("[data-hmz=load-runs]")).to_contain_text(
+            "runs there as you, outside the sandbox"
+        )
+        expect(panel.locator("[data-hmz=role-row]")).to_have_count(0)
+        # Loaded, its roles are drawn in the panel beside the form.
+        loaded(page)
+        expect(panel.locator("[data-hmz=role-row]").first).to_be_visible()
         expect(panel).to_have_attribute("aria-label", "Flow setup")
-        expect(flow).to_have_attribute("aria-label", "Flow: @local/talk")
-        page.wait_for_url(re.compile(r".*flow=%40local%2Ftalk"))
         # The heading alone in a 44px bar: the flow is picked under the box, never there.
         assert _at(page, "[data-hmz=bar]")["height"] == 44
         expect(view.locator("[data-hmz=bar] h1")).to_have_text("New epic")
@@ -1184,12 +1207,12 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         stop(page)
 
 
-@pytest.mark.usefixtures("loops")
 def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
-    project: Path, engine: str
+    project: Path, engine: str, loops: Path
 ) -> None:
     chasers = ["-a", f"first_chaser={AGENT}", "-a", f"second_chaser={AGENT}"]
-    ran = hmz_run("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
+    chase = str(loops / "flame_chase")
+    ran = hmz_run("-f", chase, *chasers, "-p", "budget.duration=2s", "work")
     assert ran.returncode == 0, ran.stderr
     (at,) = every()
     origin, record = at.name, at / JOURNAL
@@ -1202,6 +1225,7 @@ def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
     with served() as site, opened(site, engine=engine) as page:
         go(page, f"/epics/{origin}")
         page.get_by_role("link", name="Resume").first.click()
+        loaded(page)
         minutes = page.get_by_label("Longest it may take, in minutes")
         expect(minutes).to_have_value("525600")
         page.locator("[data-hmz=composer-text]").press("Enter")
@@ -1213,7 +1237,8 @@ def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
         stop(page)
 
         # Kept for the flow as settings says a year, and a new epic of it opens on it.
-        go(page, "/new?flow=flame_chase")
+        go(page, f"/new?flow={urllib.parse.quote(chase, safe='')}")
+        loaded(page)
         expect(minutes).to_have_value("525600")
 
 
@@ -1724,47 +1749,37 @@ def test_a_newer_release_is_offered_under_the_machine(engine: str) -> None:
         )
 
 
-@pytest.mark.usefixtures("talking")
 def test_a_flow_is_opened_and_started_from_the_flows(engine: str) -> None:
-    # The user's own `talk`, on offer whatever the workspace, beside the project's.
-    write_flow(data() / "flows", "talk", _TALK)
+    # The user's own `talk`, named by its path: on offer whatever the workspace.
+    talk = write_flow(data() / "flows", "talk", _TALK)
     with served() as site, opened(site, engine=engine) as page:
-        # Flows is the daemon's and no folder's: it names and picks no workspace, and lists
-        # no project's own flows.
+        # Flows is the daemon's and no folder's: it names and picks no workspace.
         page.get_by_role("link", name="Flows").click()
-        card = page.locator(".card[data-flow='@user/talk']")
-        expect(card).to_be_visible()
+        expect(page.locator("[data-hmz=catalog]")).to_contain_text("Catalogue")
         expect(page.locator("[data-hmz=workspace-picker]")).to_have_count(0)
-        expect(page.locator(".card[data-flow='@local/talk']")).to_have_count(0)
         # A workspace an address names is left out of the page and of its address.
         go(page, f"/flows?workspace={site.here}")
-        expect(card).to_be_visible()
         expect(page.locator("[data-hmz=bar] .bar-sub")).to_have_count(0)
-        expect(page.locator(".card[data-flow='@local/talk']")).to_have_count(0)
         page.wait_for_url(lambda url: "workspace" not in url)
-        # No flow is marked a default, and none is copied into a folder.
-        expect(
-            page.locator("[data-hmz=flows] .node-tag", has_text="Default")
-        ).to_have_count(0)
-        card.click(button="right")
-        menu = page.locator(".popover.context")
-        expect(menu.get_by_role("menuitem", name="New epic")).to_be_visible()
-        expect(menu.get_by_role("menuitem", name="Copy here")).to_have_count(0)
-        page.keyboard.press("Escape")
-        card.click()
-        expect(page.locator(".flow-detail h2")).to_have_text("@user/talk")
-        # What it says of the flow names no folder the page is on: it is on none.
-        facts = page.locator(".flow-detail .facts")
+        named = page.locator("[data-hmz=flow-named]")
+        named.get_by_label("A path or an id").fill(talk)
+        named.get_by_role("button", name="Show", exact=True).click()
+        shown = page.locator(".flow-detail")
+        expect(shown.locator("[data-hmz=flow-ref]")).to_contain_text(talk)
+        # Nothing copies it into a folder, nor marks it a default.
+        expect(shown.get_by_role("button", name="Copy here")).to_have_count(0)
+        expect(shown.locator(".node-tag", has_text="Default")).to_have_count(0)
+        # What it declares is read by the press alone, and names no folder the page is on.
+        expect(shown.locator("[data-hmz=flow-declared]")).to_be_empty()
+        shown.locator("[data-hmz=flow-load]").click()
+        facts = shown.locator("[data-hmz=flow-declared] .facts")
         expect(facts).to_contain_text("workspace (the folder the epic runs in)")
         expect(facts).not_to_contain_text("this directory")
         expect(facts.locator("dt", has_text="resumable").locator("+ dd")).to_have_text(
             re.compile("^(yes|no)$")
         )
-        expect(
-            page.locator(".flow-detail").get_by_role("button", name="Copy here")
-        ).to_have_count(0)
         page.get_by_role("link", name="New epic").last.click()
-        expect(page.locator("[data-hmz=flow] b")).to_have_text("@user/talk")
+        expect(page.locator("[data-hmz=flow] b")).to_have_text("talk")
 
 
 def test_on_a_phone_the_sidebar_is_a_drawer(project: Path, engine: str) -> None:
@@ -2085,7 +2100,7 @@ def test_a_setup_is_kept_by_starting_an_epic_or_saving_it_and_by_nothing_else(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        go(page, _NEW)
+        _new(page)
         _options(page)
         chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
         expect(chip).to_have_text("Claude Code Haiku 4.5 Default")
@@ -2097,7 +2112,7 @@ def test_a_setup_is_kept_by_starting_an_epic_or_saving_it_and_by_nothing_else(
         # Nothing saves it but a start or Save setup: the form holds no Save.
         expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
         page.reload()
-        go(page, _NEW)
+        _new(page)
         expect(chip).to_have_text("Claude Code Haiku 4.5 Default")
         expect(page.get_by_label("Most it may cost, in dollars")).to_have_value("")
 
@@ -2113,7 +2128,7 @@ def test_a_setup_is_kept_by_starting_an_epic_or_saving_it_and_by_nothing_else(
         ).to_be_visible()
         assert "#/new" in page.url
         page.reload()
-        go(page, _NEW)
+        _new(page)
         expect(chip).to_have_text("Claude Code Opus 4.1 Default")
         expect(page.get_by_label("Most it may cost, in dollars")).to_have_value("5")
 
@@ -2127,7 +2142,7 @@ def test_a_setup_is_kept_by_starting_an_epic_or_saving_it_and_by_nothing_else(
         page.locator("[data-hmz=composer-text]").press("Enter")
         page.wait_for_url(_EPIC)
         stop(page)
-        go(page, _NEW)
+        _new(page)
         expect(chip).to_have_text("Claude Code Opus 4.1 Default")
         expect(page.get_by_label("Most it may cost, in dollars")).to_have_value("5")
 
@@ -2137,7 +2152,7 @@ def test_a_new_epic_says_what_the_daemon_would_refuse_over_the_box(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        go(page, _NEW)
+        _new(page)
         said = page.locator("[data-hmz=new-check]")
         # Nothing bounds it yet: the daemon's own sentence, over the box, by Start.
         expect(said.locator(".error")).to_contain_text("requires a budget")
@@ -2168,7 +2183,7 @@ def test_a_start_with_nothing_bounding_it_is_refused_where_the_budget_is_set(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        go(page, _NEW)
+        _new(page)
         expect(
             page.locator("[data-role=assistant] [data-hmz=pick-model]")
         ).to_have_text("Claude Code Haiku 4.5 Default")
@@ -2188,7 +2203,7 @@ def test_a_start_says_it_is_starting_until_the_epic_opens(
 ) -> None:
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        go(page, _NEW)
+        _new(page)
         wire.holds("epic.start")
         _options(page)
         expect(
@@ -2212,14 +2227,16 @@ def test_a_workspace_read_marks_the_flow_drawn_until_it_is_read(
 ) -> None:
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        go(page, _NEW)
-        expect(page.locator("[data-hmz=flow] b")).to_have_text("@local/talk")
+        _new(page)
+        expect(page.locator("[data-hmz=flow] b")).to_have_text("talk")
         expect(page.locator("[data-hmz=options]")).not_to_have_class(
             re.compile("stale")
         )
         wire.holds("flows.get")
         page.locator("[data-hmz=flow]").click()
-        page.get_by_role("menuitem", name=re.compile("talk")).first.click()
+        menu = page.get_by_role("menu", name="Flow")
+        menu.get_by_label("A path or an id").fill(_TALK_AT)
+        menu.get_by_role("button", name="Show", exact=True).click()
         expect(page.locator(".greeting-about [role=status]")).to_have_text("Reading…")
         expect(page.locator("[data-hmz=options]")).to_have_class(re.compile("stale"))
         wire.waits(page)
@@ -2236,7 +2253,7 @@ def test_the_flow_and_its_environment_are_profiled_apart(
 ) -> None:
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        go(page, _NEW)
+        _new(page)
         _options(page)
         flow = page.get_by_label("Profile flow")
         environment = page.get_by_label("Profile environment")
@@ -2254,7 +2271,7 @@ def test_the_flow_and_its_environment_are_profiled_apart(
         stop(page)
         # Kept by the start, each apart.
         page.reload()
-        go(page, _NEW)
+        _new(page)
         expect(flow).to_be_checked()
         expect(environment).not_to_be_checked()
         environment.check()
@@ -2375,7 +2392,7 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
         assert _call(page, "settings.get")["backup"]["defaults"] == ["t"]
         page.keyboard.press("Escape")
 
-        go(page, _NEW)
+        _new(page)
         _options(page)
         expect(page.locator("[data-hmz=backup] input[value=t]")).to_be_checked()
         expect(
@@ -2416,9 +2433,9 @@ def test_an_epic_backed_up_elsewhere_is_downloaded_and_opened(
     engine: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    loops: None,
+    loops: Path,
 ) -> None:
-    name = backed_up_elsewhere(tmp_path, monkeypatch)
+    name = backed_up_elsewhere(tmp_path, monkeypatch, loops / "goal")
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/settings/backup")
         page.locator("[data-hmz=download]").click()
@@ -2639,10 +2656,10 @@ def test_asides_each_ask_one_picked_at_their_start_and_say_while_they_answer(
 def test_a_new_view_read_under_ai_chans_drawer_takes_no_focus_out_of_it(
     project: Path, engine: str, link: str, held: str, read: str
 ) -> None:
-    write_flow(data() / "flows", "talk", _TALK)
+    talk = write_flow(data() / "flows", "talk", _TALK)
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        go(page, "/flows?flow=@user/talk")
+        go(page, f"/flows?flow={urllib.parse.quote(talk, safe='')}")
         page.locator("[data-hmz=aichan-toggle]").first.click()
         drawer = page.locator("[data-hmz=aichan]")
         drawer.locator("[data-hmz=aichan-new]").click()

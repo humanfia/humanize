@@ -1,14 +1,11 @@
-"""How epics are found and ordered in a list of them, and flows by the names they had."""
+"""How epics are found and ordered in a list of them."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
-from hmz.sdk.frontend import ENDINGS, MINE, OFFICIAL, Ran
+from hmz.sdk.frontend import ENDINGS, Ran
 from hmz.sdk.frontend import epic_found as found
-from hmz.sdk.frontend import flow_renamed as renamed
 
 
 def test_every_way_an_epic_goes_is_listed_going_first_and_killed_last() -> None:
@@ -32,23 +29,3 @@ def test_a_chat_is_found_as_a_chat_whatever_flow_it_names() -> None:
     assert found(chat, "done", flow="chat")
     assert not found(chat, "done", flow="ralph")
     assert not found(chat, "done", text="ralph")
-
-
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("local/x", "@local/x"),
-        ("user/x:sub", "@user/x:sub"),
-        ("official/x", "x"),
-        ("theirs/x", "@theirs/x"),
-        ("nowhere/x", "nowhere/x"),
-        ("@local/x", "@local/x"),
-        ("x", "x"),
-        ("local/a/b", "local/a/b"),
-        ("./local/x", "./local/x"),
-    ],
-)
-def test_a_flow_asked_for_by_its_old_name_is_said_by_its_new_one(
-    name: str, expected: str
-) -> None:
-    assert renamed(name, (OFFICIAL, *MINE, "theirs")) == expected

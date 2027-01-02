@@ -1,0 +1,119 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "5.2.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "5.2.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/theirs"
+   },
+   "result": {
+    "catalog": "git.example/theirs",
+    "flows": [
+     {
+      "description": "the first",
+      "id": "git.example/theirs//a",
+      "versions": [
+       "v2.0.0-rc.1",
+       "v1.1.0",
+       "v1.0.0",
+       "not-a-version"
+      ]
+     },
+     {
+      "description": "",
+      "id": "git.example/other",
+      "versions": [
+       "v0.1.0"
+      ]
+     },
+     {
+      "description": "",
+      "id": "git.example/gone",
+      "versions": []
+     }
+    ],
+    "skipped": [
+     {
+      "at": "flows/broken",
+      "why": "hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
+     },
+     {
+      "at": "flows/plain",
+      "why": "a flow is not taken here, only ref, a ref to a flow"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "catalog.list",
+   "params": {
+    "catalog": "git.example/theirs@v1.0.0"
+   },
+   "result": {
+    "catalog": "git.example/theirs@v1.0.0",
+    "flows": [
+     {
+      "description": "the first",
+      "id": "git.example/theirs//a",
+      "versions": [
+       "v2.0.0-rc.1",
+       "v1.1.0",
+       "v1.0.0",
+       "not-a-version"
+      ]
+     },
+     {
+      "description": "",
+      "id": "git.example/other",
+      "versions": [
+       "v0.1.0"
+      ]
+     },
+     {
+      "description": "",
+      "id": "git.example/gone",
+      "versions": []
+     }
+    ],
+    "skipped": [
+     {
+      "at": "flows/broken",
+      "why": "hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
+     },
+     {
+      "at": "flows/plain",
+      "why": "a flow is not taken here, only ref, a ref to a flow"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

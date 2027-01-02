@@ -69,12 +69,7 @@ if TYPE_CHECKING:
     from hmz.sdk._internal.model.nous import names_of as nous_named
     from hmz.sdk._internal.model.nous import shown as graph_shown
     from hmz.sdk._internal.model.nous import spec as nous_spec
-    from hmz.sdk._internal.model.verses import LOCAL, MINE, OFFICIAL, plain
-    from hmz.sdk._internal.model.verses import called as flow_called
-    from hmz.sdk._internal.model.verses import fetched_at as verse_fetched_at
-    from hmz.sdk._internal.model.verses import kept_at as verse_kept_at
-    from hmz.sdk._internal.model.verses import renamed as flow_renamed
-    from hmz.sdk._internal.model.verses import split as flow_split
+    from hmz.sdk._internal.model.urls import plain
     from hmz.sdk._internal.places import machine, private_directory, scratch
     from hmz.sdk._internal.reach.connector import RELEASE_HINT as CONNECTOR_HINT
     from hmz.sdk._internal.reach.daemon import hint as daemon_hint
@@ -105,11 +100,8 @@ __all__ = [
     "ENDINGS",
     "FLOW",
     "IMPORTED",
-    "LOCAL",
     "LONGEST",
-    "MINE",
     "NOTICES",
-    "OFFICIAL",
     "SWARM",
     "AgentSpec",
     "Asked",
@@ -158,9 +150,6 @@ __all__ = [
     "effort_written",
     "env_where",
     "epic_found",
-    "flow_called",
-    "flow_renamed",
-    "flow_split",
     "graph_of",
     "graph_shown",
     "knock",
@@ -196,8 +185,6 @@ __all__ = [
     "unanswered",
     "validate_env_spec",
     "variables",
-    "verse_fetched_at",
-    "verse_kept_at",
     "write_whole",
 ]
 
@@ -211,11 +198,8 @@ _WRITTEN = {
     "ENDINGS": "hmz.sdk._internal.model.epics",
     "FLOW": "hmz.sdk._internal.model.epics",
     "IMPORTED": "hmz.sdk._internal.model.machines",
-    "LOCAL": "hmz.sdk._internal.model.verses",
     "LONGEST": "hmz.sdk._internal.rpc.lines",
-    "MINE": "hmz.sdk._internal.model.verses",
     "NOTICES": "hmz.sdk._internal.model.notices",
-    "OFFICIAL": "hmz.sdk._internal.model.verses",
     "SWARM": "hmz.sdk._internal.model.accounts",
     "AgentSpec": "hmz.sdk._internal.model.kinds",
     "Asked": "hmz.sdk.families.accounts",
@@ -256,9 +240,6 @@ _WRITTEN = {
     "effort_written": "hmz.sdk._internal.model.accounts",
     "env_where": "hmz.sdk._internal.model.kinds",
     "epic_found": "hmz.sdk._internal.model.epics",
-    "flow_called": "hmz.sdk._internal.model.verses",
-    "flow_renamed": "hmz.sdk._internal.model.verses",
-    "flow_split": "hmz.sdk._internal.model.verses",
     "graph_of": "hmz.sdk._internal.model.nous",
     "graph_shown": "hmz.sdk._internal.model.nous",
     "listener": "hmz.sdk._internal.reach.routes",
@@ -273,7 +254,7 @@ _WRITTEN = {
     "parse_duration": "hmz.sdk._internal.model",
     "parse_params": "hmz.sdk._internal.model.budget",
     "parted": "hmz.sdk._internal.model.agents",
-    "plain": "hmz.sdk._internal.model.verses",
+    "plain": "hmz.sdk._internal.model.urls",
     "private_directory": "hmz.sdk._internal.places",
     "read_line": "hmz.sdk.lines",
     "remote": "hmz.sdk._internal.reach.link",
@@ -285,8 +266,6 @@ _WRITTEN = {
     "start_daemon": "hmz.sdk._internal.reach.local",
     "validate_env_spec": "hmz.sdk.lines",
     "variables": "hmz.sdk._internal.model.accounts",
-    "verse_fetched_at": "hmz.sdk._internal.model.verses",
-    "verse_kept_at": "hmz.sdk._internal.model.verses",
     "write_whole": "hmz.sdk._internal.atomic",
 }
 
@@ -304,9 +283,6 @@ _THERE = {
     "effort_written": "written",
     "env_where": "where",
     "epic_found": "found",
-    "flow_called": "called",
-    "flow_renamed": "renamed",
-    "flow_split": "split",
     "graph_shown": "shown",
     "notice_preferences": "preferences",
     "nous_loops": "loops",
@@ -318,8 +294,6 @@ _THERE = {
     "settings_locked": "locked",
     "start_daemon": "start",
     "variables": "env",
-    "verse_fetched_at": "fetched_at",
-    "verse_kept_at": "kept_at",
     "write_whole": "writes",
 }
 

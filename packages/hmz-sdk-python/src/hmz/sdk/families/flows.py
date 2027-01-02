@@ -18,27 +18,13 @@ __all__ = [
     "Backends",
     "Checked",
     "Declared",
+    "Entry",
     "EnvRole",
-    "Flow",
     "Flows",
-    "Forked",
     "Model",
-    "Offered",
     "Parsed",
     "Running",
 ]
-
-
-@dataclass(frozen=True)
-class Flow:
-    """One flow on offer."""
-
-    whose: str
-    """Where it came from: a project's (`local`), the user's, or a flowverse's."""
-    name: str
-    """What it is started by."""
-    about: str
-    """What it says of itself, in a line."""
 
 
 @dataclass(frozen=True)
@@ -58,20 +44,6 @@ class Running:
     """Where the call that made it is in the same list, None for none."""
     resumable: bool = False
     """Whether its flow says it can be picked up again."""
-
-
-@dataclass(frozen=True)
-class Offered:
-    """What a workspace has to run."""
-
-    flows: tuple[Flow, ...]
-    """Every flow on offer there, in the daemon's order."""
-    flow: str
-    """The flow last set up there, "" where none was."""
-    running: tuple[Running, ...]
-    """The flows running there now."""
-    answer: dict[str, Any]
-    """Everything the daemon answered."""
 
 
 @dataclass(frozen=True)
@@ -119,13 +91,29 @@ class EnvRole:
 
 
 @dataclass(frozen=True)
+class Entry:
+    """One entry of a flow's package, as its `hmz.toml` declares it."""
+
+    key: str
+    name: str
+    """Its name, "" where the package gives none."""
+    description: str
+    """Its line, "" where the package gives none."""
+
+
+@dataclass(frozen=True)
 class Declared:
-    """What a flow declares, and what a workspace last ran it with."""
+    """What a flow declares, and what a workspace last ran it with.
+
+    Asked without `load`, or for a flow_env where nothing is read before a start (`unknown`),
+    only `name`, `ref`, `description`, `entries` and `remembered` are said: `resumable` is
+    None, `resumes` False, and `agents`, `envs` and `params` empty.
+    """
 
     name: str
     ref: str
     description: str
-    resumable: bool
+    resumable: bool | None
     resumes: bool
     """Whether an epic of it there is to be picked up now."""
     resumed: str
@@ -139,6 +127,12 @@ class Declared:
     `profile_flow`, `profile_environment` and `backup`."""
     answer: dict[str, Any]
     """Everything the daemon answered."""
+    entries: tuple[Entry, ...] = ()
+    """Every entry of its package's `hmz.toml`."""
+    fetched: tuple[dict[str, Any], ...] = ()
+    """The repositories a flow named by an id was used from, as their notices say them."""
+    unknown: bool = False
+    """Whether what it declares is told only once an epic of it has started."""
 
 
 @dataclass(frozen=True)
@@ -205,18 +199,6 @@ class Backends:
     """Everything the daemon answered."""
 
 
-@dataclass(frozen=True)
-class Forked:
-    """A flow copied into a workspace."""
-
-    said: str
-    """What was done, in the daemon's words."""
-    at: str
-    """Where the copy is."""
-    name: str
-    """The qualified name of the copy, including any requested entry key."""
-
-
 def _models(said: Sequence[Mapping[str, Any]]) -> tuple[Model, ...]:
     return tuple(Model(one["name"], tuple(one.get("efforts") or ())) for one in said)
 
@@ -226,8 +208,8 @@ def _declared(said: Mapping[str, Any]) -> Declared:
         name=said["name"],
         ref=said["ref"],
         description=said["description"],
-        resumable=bool(said["resumable"]),
-        resumes=bool(said["resumes"]),
+        resumable=None if said.get("resumable") is None else bool(said["resumable"]),
+        resumes=bool(said.get("resumes")),
         resumed=str(said.get("resumed") or ""),
         agents=tuple(
             AgentRole(
@@ -240,7 +222,7 @@ def _declared(said: Mapping[str, Any]) -> Declared:
                 tuple(one.get("clis") or ()),
                 bool(one.get("multiple", False)),
             )
-            for one in said["agents"]
+            for one in said.get("agents") or ()
         ),
         envs=tuple(
             EnvRole(
@@ -261,11 +243,17 @@ def _declared(said: Mapping[str, Any]) -> Declared:
                 one.get("max_gpu_memory"),
                 one.get("driver") or "",
             )
-            for one in said["envs"]
+            for one in said.get("envs") or ()
         ),
-        params=dict(said["params"]),
-        remembered=dict(said["remembered"]),
+        params=dict(said.get("params") or {}),
+        remembered=dict(said.get("remembered") or {}),
         answer=dict(said),
+        entries=tuple(
+            Entry(one["key"], one.get("name") or "", one.get("description") or "")
+            for one in said.get("entries") or ()
+        ),
+        fetched=tuple(dict(one) for one in said.get("fetched") or ()),
+        unknown=bool(said.get("unknown")),
     )
 
 
@@ -284,56 +272,45 @@ class Flows(Family):
     """The flows a daemon can run, and what runs them."""
 
     METHODS: ClassVar = (
-        "flows.list",
         "flows.get",
         "flows.backends",
         "flows.setup",
         "flows.check",
         "flows.parse",
         "flows.params",
-        "flows.fork",
     )
 
-    def list(self, workspace: str | None = None) -> Offered:
-        """The flows on offer, with those of a workspace where one is named.
-
-        Args:
-          workspace: The workspace, an absolute path of the daemon's machine, which need not
-            exist; None for the flows that are no project's.
-        """
-        said = self._call("flows.list", workspace=workspace)
-        return Offered(
-            tuple(
-                Flow(one["whose"], one["name"], one["about"]) for one in said["flows"]
-            ),
-            said["flow"],
-            tuple(
-                Running(
-                    one["ref"],
-                    one["name"],
-                    one["depth"],
-                    one["since"],
-                    one["task"],
-                    int(one.get("id") or 0),
-                    one.get("parent"),
-                    bool(one.get("resumable")),
-                )
-                for one in said["running"]
-            ),
-            dict(said),
-        )
-
-    def get(self, name: str, workspace: str | None = None) -> Declared:
+    def get(
+        self,
+        flow: str,
+        workspace: str | None = None,
+        *,
+        flow_env: str | None = None,
+        load: bool = False,
+    ) -> Declared:
         """What a flow declares, and what the workspace last ran it with.
 
         Args:
-          name: The flow, as `list` names it.
-          workspace: The workspace, as `list` takes it.
+          flow: The flow: a path or an id, as `hmz run -f` takes one.
+          workspace: The workspace, an absolute path of the daemon's machine; a relative
+            path is taken from it.
+          flow_env: Where the flow itself runs, as `-e` spells an env; None: chosen for it.
+          load: Whether the flow's code is read, fetching and running it where an epic of
+            it would run; without it, what its `hmz.toml` says alone.
 
         Raises:
-          hmz.sdk.Refused: 404, if it is not a flow on offer there, or will not load.
+          hmz.sdk.Refused: 400, for no flow reference, or a flow that will not load; 404,
+            for no package where it says, or no entry of that name.
         """
-        return _declared(self._call("flows.get", workspace=workspace, name=name))
+        return _declared(
+            self._call(
+                "flows.get",
+                workspace=workspace,
+                flow=flow,
+                flow_env=flow_env,
+                load=load or None,
+            )
+        )
 
     def backends(self) -> Backends:
         """The harnesses installed, their accounts and models, and what an env can be on."""
@@ -370,7 +347,7 @@ class Flows(Family):
 
         Args:
           workspace: The workspace.
-          flow: The flow, as `list` names it.
+          flow: The flow: a path or an id, as `hmz run -f` takes one.
           agents: What each agent role runs, by role, as `-a` writes one after `<role>=`
             (or a sequence of specs for a `multiple=True` role).
           envs: What each environment role is, likewise with `-e`.
@@ -385,8 +362,9 @@ class Flows(Family):
           The flow, as `get` answers it once written.
 
         Raises:
-          hmz.sdk.Refused: 404 for a flow not on offer or that will not load; 400 for an
-            agent that is not one, a role left without one, no budget, or an unknown target.
+          hmz.sdk.Refused: 404 for no package where the flow says; 400 for no flow
+            reference, a flow that will not load, an agent that is not one, a role left
+            without one, no budget, or an unknown target.
         """
         return _declared(
             self._call(
@@ -423,7 +401,7 @@ class Flows(Family):
 
         Args:
           workspace: The workspace.
-          flow: The flow: a name, a path or a ref, as `hmz run -f` takes one.
+          flow: The flow: a path or an id, as `hmz run -f` takes one.
           agents: What each agent role runs, as `setup` takes it.
           envs: What each environment role is.
           flow_env: Flow execution environment spec (`DRIVER[@MACHINE][/WORKDIR]` or
@@ -473,7 +451,7 @@ class Flows(Family):
         """Reads `-a` and `-e` as `hmz run` reads them in a workspace, starting nothing.
 
         Accepts no flow reference and loads no flow. Use `check` to check a flow
-        with its roles. A workspace flow needs `@local/<id>` or a path.
+        with its roles.
 
         Args:
           agents: What each `-a` was given: `<role>=<spec>`, several comma-separated.
@@ -528,39 +506,29 @@ class Flows(Family):
         params: Mapping[str, Any] | None = None,
         *,
         workspace: str | None = None,
+        flow_env: str | None = None,
     ) -> dict[str, Any]:
         """Reads a flow's params through the flow's own class, validators and all.
 
         Args:
-          flow: The flow, as `list` names it.
+          flow: The flow: a path or an id, as `hmz run -f` takes one.
           params: Its params, field by field, None for its defaults.
-          workspace: The workspace whose flows are on offer, None for those no project's.
+          workspace: The workspace a relative path is taken from.
+          flow_env: Where the flow itself runs, as `-e` spells an env; None: chosen for it.
 
         Returns:
           The params as the class writes them back.
 
         Raises:
           hmz.sdk.Refused: 400, with the first error the class raised, as
-            `<field>: <message>`; 404, for a flow not on offer or that will not load.
+            `<field>: <message>`; 404, for no package where the flow says; 409, for a
+            flow_env where nothing is read before an epic starts.
         """
         said = self._call(
             "flows.params",
             workspace=workspace,
             flow=flow,
+            flow_env=flow_env,
             params=None if params is None else dict(params),
         )
         return dict(said["params"])
-
-    def fork(self, workspace: str, flow: str, *, idem: str | None = None) -> Forked:
-        """Copies a flow into a workspace, to be changed there.
-
-        Args:
-          workspace: The workspace.
-          flow: The flow, as `list` names it.
-          idem: The key this is done once under.
-
-        Raises:
-          hmz.sdk.Refused: 400, with why it was not copied.
-        """
-        said = self._call("flows.fork", idem=idem, workspace=workspace, flow=flow)
-        return Forked(said["said"], said["at"], said["name"])

@@ -154,7 +154,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _written(workspace: Path) -> dict[str, Any]:
     """The file once every writer of the settings has written what it writes."""
-    write_flow(workspace / ".hmz" / "flows", "goes", GOES)
+    write_flow(workspace / "flows", "goes", GOES)
     at = str(workspace.resolve())
     with Client.local() as hmz:
         hmz.settings.set(
@@ -207,12 +207,12 @@ def _written(workspace: Path) -> dict[str, Any]:
                 },
             },
         )
-        # And how a flow on offer is.
+        # And how one is by `flows.setup`, which reads it.
         hmz.call(
             "flows.setup",
             {
                 "workspace": at,
-                "flow": "@local/goes",
+                "flow": "./flows/goes",
                 "agents": {"builder": "codex/gpt-5:auto"},
                 "envs": {"work": "local/x"},
                 "params": {"rounds": 3},

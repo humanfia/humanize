@@ -24,8 +24,6 @@ pub use programs::{WORKS, is_our_worker, started};
 pub use python::{Lacking, NAMED, Python, bare, find as python, hosted, hosted_for, named, there};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
-use crate::catalog::scan::children;
-use crate::catalog::verses::{INSTALLED, directories};
 use crate::places::Places;
 use crate::rpc::RpcError;
 
@@ -47,7 +45,7 @@ impl Kind {
         }
     }
 
-    /// The directory packages of it are kept in, of the data directory and of a flowverse.
+    /// The directory packages of it are kept in, of the data directory.
     pub fn dir(self) -> &'static str {
         match self {
             Self::Flow => "flows",
@@ -302,32 +300,12 @@ impl Hosting {
     }
 }
 
-/// Every package of a kind installed, by id: the nearest of the user's, a flowverse's and Humanize's own.
+/// Every driver of a kind installed, by id: the user's over Humanize's own.
 ///
 /// Read off manifests alone: what Humanize's own are is known whether or not they are there yet.
 pub fn discover_plugins(places: &Places, kind: Kind) -> BTreeMap<String, DiscoveredPlugin> {
-    if kind != Kind::Flow {
-        let found = waited(|| finding::drivers(places, kind).drivers).into_iter();
-        return found.map(|one| (one.id().to_owned(), one.plugin)).collect();
-    }
-    let mut found = BTreeMap::new();
-    let mut theirs = vec![("user", places.flows_dir())];
-    let verses = directories(&places.flowverses_dir()).into_iter();
-    theirs.extend(verses.map(|one| ("flowverse", one.join(INSTALLED))));
-    for (origin, place) in theirs {
-        for root in children(&place) {
-            if let Ok(manifest) = load_manifest(&root, kind) {
-                found
-                    .entry(manifest.id.clone())
-                    .or_insert(DiscoveredPlugin {
-                        manifest,
-                        origin: origin.to_owned(),
-                        root,
-                    });
-            }
-        }
-    }
-    found
+    let found = waited(|| finding::drivers(places, kind).drivers).into_iter();
+    found.map(|one| (one.id().to_owned(), one.plugin)).collect()
 }
 
 /// Does what waits for the disk or for a program, as opening archives, reading whole packages, an

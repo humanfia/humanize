@@ -352,19 +352,19 @@ class Epics:
     def resumed(self, flow: str) -> str | None:
         """The epic `resume=True` of a flow here picks up, as the daemon chooses it.
 
-        Asked of the flow as it is on offer (`flows.get`), by its canonical ref: the newest
+        Asked of the flow as its code declares it (`flows.get`), by its ref: the newest
         epic of it that is the newest of its line, passing over one running and one that
         saved no progress. What else stands in the way of picking that one up (`barred`)
         refuses the run then: never an older one in its place.
 
         Args:
-          flow: The flow, as it is offered.
+          flow: The flow: a path or an id, as `hmz run -f` takes one.
 
         Raises:
-          Refused: 404, for a flow that is not on offer here or will not load.
+          Refused: 404, for no package where the flow says; 400, for one that will not load.
         """
         with self._client() as client:
-            return client.flows.get(flow, self._here()).resumed or None
+            return client.flows.get(flow, self._here(), load=True).resumed or None
 
     def attempt(self, attempt: str) -> tuple[str, str]:
         """Where one start of an epic of this workspace is, by what it is called (`Run.attempt`).

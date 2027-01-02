@@ -46,7 +46,6 @@ __all__ = [
     "FlowDefinitionError",
     "FlowDepthExceeded",
     "FlowException",
-    "FlowLoadConflict",
     "FlowNotFound",
     "FlowRefError",
     "FlowRuntimeError",
@@ -86,16 +85,15 @@ __all__ = [
 class FlowNotFound(FlowRuntimeError):
     """Raised by `load` for a ref that names no flow.
 
-    The flowverse, the flow directory or the subflow is not there, or a bare ref matched no
-    flow and no single visible one.
+    No package is where a path or an id says, or it has no entry of the name taken.
     """
 
 
 class FlowRefError(FlowRuntimeError, ValueError):
     """Raised by `load` for a ref that is not written as a ref.
 
-    Also for `:<subflow>` and `<flow>:<subflow>` asked for outside a flow, where there is no
-    flow or flowverse for them to be relative to.
+    Also for `:<entry>` asked for outside a loaded package, where there is none for it to be
+    relative to.
     """
 
 
@@ -106,14 +104,6 @@ class FlowDefinitionError(FlowRuntimeError):
     `params` and `ctx`; collections that are not `AgentCollection`/`EnvCollection` subclasses
     or whose values are not agents and environments; params that are not a `FlowParams`
     subclass; two flows under one name in one module.
-    """
-
-
-class FlowLoadConflict(FlowRuntimeError):
-    """Raised by `load` when a flow cannot be imported without replacing another.
-
-    Two flows of one run whose modules would sit in `sys.modules` under the same package name,
-    from different directories.
     """
 
 

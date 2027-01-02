@@ -11,7 +11,7 @@ A flow is an `async def` function decorated with `@flow`. Its parameters declare
 
 ## Write a flow
 
-Import everything from `hmz.flows` and save this file as `.hmz/flows/tidy/__init__.py` in your project:
+Import everything from `hmz.flows` and save this file as `flows/tidy/__init__.py` in your project:
 
 ```python
 from hmz.flows import Agent, FlowContext, FlowParams, LocalEnv, flow
@@ -43,12 +43,11 @@ async def tidy_once(task: str, coder: Agent) -> str:
 
 `coder: Agent` declares an agent role named `coder`, `workspace: LocalEnv` an environment role named `workspace`, and `params: Params` a parameter named `rounds`. The rest is standard Python.
 
-Then describe the flow in `.hmz/flows/tidy/hmz.toml`, beside it. Each `[entries.<key>]` table declares one entry point, and `function` names the `@flow` function it runs as `<module>:<function>`:
+Then describe the flow in `flows/tidy/hmz.toml`, beside it. Each `[entries.<key>]` table declares one entry point, and `function` names the `@flow` function it runs as `<module>:<function>`:
 
 ```toml
 format = "0"
 type = "flow"
-id = "tidy"
 name = "Tidy"
 description = "Do the task, then read it over and fix it."
 
@@ -118,84 +117,66 @@ The decorator returns a `Flow` object exposing `description`, `expected_agents`,
 
 ## Put the flow where Humanize finds it
 
-Place your flows in one of two folders. Humanize reads them directly without an installation step and reloads them automatically when you edit the files.
-
-| Folder | Flowverse | Scope |
-| --- | --- | --- |
-| `.hmz/flows/` in the project | `local` | Runs started in this project. |
-| `~/.local/share/hmz/flows/` | `user` | All your projects on this machine. |
-
-Humanize searches each folder all the way down. Every directory holding an `hmz.toml` is a flow, and so is every `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive holding one at its root or inside its one top-level directory. Nothing inside a flow is searched further, so the layout around your flows is up to you:
+A flow is a directory holding an `hmz.toml`. Keep it where you like; a common place is `flows/` in the project. There is no installation step: name the flow by its path, starting with `./`, `../`, `/` or `~/`, and Humanize reads it where it is, afresh each time an epic of it starts.
 
 ```text
-.hmz/flows/
-├── tidy/                  a flow: @local/tidy:main and @local/tidy:once
-│   ├── hmz.toml           what the flow is called and its entry points
-│   ├── __init__.py        the flows
-│   ├── prompts.py         imported as `prompts` or `.prompts`
-│   └── skills/            skills the flow brings
-├── team/
-│   └── review.tar.gz      an archive of a flow whose id is review: @local/review
-└── _notes/                not searched: its name starts with `_`
+flows/
+└── tidy/                  a flow: ./flows/tidy and ./flows/tidy:once
+    ├── hmz.toml           what the flow is called and its entry points
+    ├── __init__.py        the flows
+    ├── prompts.py         imported as `prompts` or `.prompts`
+    └── skills/            skills the flow brings
 ```
 
-Names starting with `_` or `.` are skipped, and so is a directory with no `hmz.toml` anywhere below it. A flow whose `hmz.toml` cannot be read, or whose `id` another flow in the same folder already has, is skipped with the reason, which `hmz flow list` prints after the flows. An archive is unpacked once into Humanize's cache (see [Files](../reference/files.md#the-cache-directory)) and loaded from there. Use `skills/` in the flow's directory for skills it brings (see [Skills and permissions](skills.md)).
+A relative path is taken on the machine of the flow env, from its directory. Use `skills/` in the flow's directory for skills it brings (see [Skills and permissions](skills.md)). To share the flow, put it in a repository and name it by its id; see [Publish a flow](publishing.md).
 
 ## Declare several entry points
 
-A flow can declare any number of entry points, in any of its modules. Append `:<key>` to the flow name, as in `@local/tidy:once`. You can omit the key when the flow declares just one entry point. Otherwise, Humanize refuses the name and lists the keys. A `name` or `description` on an entry point is shown instead of the function's own name and docstring.
+A flow can declare any number of entry points, in any of its modules. Append `:<key>` to the flow's path or id, as in `./flows/tidy:once`. A name without a key runs the entry point `main`; a flow with no `main` must be named with a key. A `name` or `description` on an entry point is shown instead of the function's own name and docstring.
 
-## Reference a flow by name
+## Name a flow
 
-Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
-
-![A bare name searches user flows, official installs and other installs. A project flow needs @local/ or a path.](/diagrams/builder-flow-2.svg)
-
-Qualify the name to target a specific source:
+A flow is named by its path or by its id, never by a short name:
 
 | Syntax | Target |
 | --- | --- |
-| `tidy` | Search your user flows, then flows installed from `official`, then flows installed from other flowverses. The first match must declare one entry point. |
-| `tidy:once` | The entry point `once` of the flow `tidy`. |
-| `@local/tidy:main` | The project flow in `.hmz/flows/`. |
-| `@user/tidy:main` | Your user flow in `~/.local/share/hmz/flows/`. |
-| `@theirs/review` | A flow installed from the `theirs` flowverse. |
-| `./drafts/tidy:main` | A path starting with `.`, `/`, or `~` to a flow directory or archive. |
-| `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A flow directory (or archive) in a git repository, run directly without installing: here RLCR, at one of its tags. |
+| `./flows/tidy` | The entry point `main` of the flow in `flows/tidy/`. |
+| `./flows/tidy:once` | The entry point `once` of that flow. |
+| `~/flows/tidy` | A path from your home directory on the machine of the flow env. |
+| `github.com/alex/review-flow` | The flow at the root of that GitHub repository, on its default branch. |
+| `github.com/humanfia/basic-flows/goal@goal-v0.3.0` | The flow in the directory `goal` of that repository, at that tag. |
 
-Pickers list flows from `official` first, then other flowverses, then the project and finally your user flows. Both pickers and bare name lookup put the other flowverses in two groups. Those named by a ref come first, followed by those without a ref. Each group is sorted by flowverse name.
-
-A name finds only your own flows and installed flows. If you name an uninstalled flow from a known flowverse, the run is refused with a message that says where to install it. See [Find and install flows](../user/flows.md) and the [catalogue of official flows](https://humanfia.ai/flows/).
+An id is fetched by git, over https, on the machine of the flow env; a version is a whole commit id, a tag or a branch. A short name such as `tidy` is refused before the daemon is called, with a message that gives the forms above. The whole grammar is in [the command line reference](../reference/cli.md#flow-references); [Find and name flows](../user/flows.md) shows the catalogue that lists published ones.
 
 ## Run the flow
 
 ### In the app
 
 1. Click **New epic**.
-2. Click **Flow** under the message box and select `@local/tidy:main`.
+2. Click **Flow** under the message box and select `./flows/tidy:main`.
 3. Assign an agent to `coder` under **Agents**, set `rounds` under **Parameters**, set a budget, enter your task, and press <kbd>enter</kbd>.
 
-![Humanize Desktop's New epic page: the Flow menu lists @local/tidy:main and @local/tidy:once with their descriptions, and picking @local/tidy:main shows the coder role and the rounds parameter](/shots/builder-flow-app.svg)
+![Humanize Desktop's New epic page: the Flow menu lists ./flows/tidy:main and ./flows/tidy:once with their descriptions, and picking ./flows/tidy:main shows the coder role and the rounds parameter](/shots/builder-flow-app.svg)
 
 *The description under each flow name is the entry point's `description` in `hmz.toml`.*
 
 ### In the terminal
 
-1. Type `/flow @local/tidy:main` in `hmz`.
+1. Type `/flow ./flows/tidy:main` in `hmz`.
 2. Assign an agent to `coder`, set the parameters and budget, and select **Save**.
-3. Type `/flow @local/tidy:main <task>` to start the run.
+3. Type `/flow ./flows/tidy:main <task>` to start the run.
 
-![The terminal interface after /flow @local/tidy:main: a row for the coder role, then params, budget, profiling and backup, and a Save button](/shots/builder-flow-tui.svg)
+![The terminal interface after /flow ./flows/tidy:main: a row for the coder role, then params, budget, profiling and backup, and a Save button](/shots/builder-flow-tui.svg)
 
 ### From the command line
 
 ```sh
-hmz run -f @local/tidy:main -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code to checkout"
+hmz run -f ./flows/tidy:main -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code to checkout"
 ```
 
 Pass `-a` for each agent role, `-e` for each environment role, and `-p` for parameters and budget limits. Every run requires a budget. You can omit `-e` for `workspace` because `LocalEnv` defaults to the current directory. See [Start an epic](../user/epics.md) for all CLI flags.
 
-![hmz run -f @local/tidy:main in a terminal: the agent edits a file and answers, then is told to read it again, runs the tests and answers again](/shots/builder-flow-exec.svg)
+![hmz run -f ./flows/tidy:main in a terminal: the agent edits a file and answers, then is told to read it again, runs the tests and answers again](/shots/builder-flow-exec.svg)
 
 ### From Python
 
@@ -205,7 +186,7 @@ Start the flow from a program with `hmz.sdk`. Run it from the project folder:
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "@local/tidy:main",
+    "./flows/tidy:main",
     "Add a discount code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"duration": 600},
@@ -222,7 +203,6 @@ A flow imports the standard library, `hmz.flows` and what that depends on, such 
 ```toml
 format = "0"
 type = "flow"
-id = "tidy"
 name = "Tidy"
 dependencies = [
   "httpx>=0.28",
@@ -249,7 +229,6 @@ A flow runs in a process of its own, a *flow worker*. For a flow in Python, as o
 ```toml
 format = "1"
 type = "flow"
-id = "tidy"
 name = "Tidy"
 
 [exec]
@@ -260,7 +239,7 @@ setup = ["make", "build"]
 description = "Do the task, then read it over and fix it."
 ```
 
-Humanize runs `setup` once, as the flow is installed, and starts `command` in the flow's directory. The program connects to the Unix socket that `HMZ_FLOW_CALLBACK=<token>:<socket>` names and speaks JSON-RPC 2.0 over it, one JSON object a line. It asks for work with `worker.take`: `flow.describe`, to say which roles and params an entry takes, and `flow.run`, to run it. While it runs, it opens sessions, runs agents and works in environments with calls such as `session.open`, `agent.run` and `env.exec`, and answers each piece of work with `worker.done`. Every call is in [`protocol/flow/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/flow/openrpc.json).
+For a flow named by its id, Humanize runs `setup` once per commit on each machine, in its own copy of the fetched directory, and starts `command` there. A flow named by its path runs no `setup`: build it yourself, and Humanize starts `command` in the flow's directory. The program connects to the Unix socket that `HMZ_FLOW_CALLBACK=<token>:<socket>` names and speaks JSON-RPC 2.0 over it, one JSON object a line. It asks for work with `worker.take`: `flow.describe`, to say which roles and params an entry takes, and `flow.run`, to run it. While it runs, it opens sessions, runs agents and works in environments with calls such as `session.open`, `agent.run` and `env.exec`, and answers each piece of work with `worker.done`. Every call is in [`protocol/flow/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/flow/openrpc.json).
 
 Everything a flow gets from Humanize -- budgets, agents, environments, the record of the run -- is the same whichever way it is written.
 
@@ -268,7 +247,7 @@ Everything a flow gets from Humanize -- budgets, agents, environments, the recor
 
 Humanize validates a Python flow's definition before starting a run and raises `FlowDefinitionError` if any rule is broken.
 
-![hmz run refuses @local/tidy:main because the function cannot take a positional task](/shots/builder-flow-wrong.svg)
+![hmz run refuses ./flows/tidy:main because the function cannot take a positional task](/shots/builder-flow-wrong.svg)
 
 A valid flow meets these requirements:
 
@@ -281,10 +260,10 @@ A valid flow meets these requirements:
 
 ## Good to know
 
-- Humanize ships with no built-in flows; every flow is either written by you or installed from a flowverse.
-- To customize an installed flow, copy it into your project and edit the copy (see [Publish and version a flow](publishing.md)).
+- Humanize ships with no built-in flows; every flow is either written by you or named by the id of a published one.
+- To customize a published flow, copy its directory into your project, edit the copy, and name it by its path.
 - Importing `hmz.flows` is cheap: it loads pydantic and none of Humanize's runtime, which is imported when `@flow` first decorates a function.
 - A flow and its role classes can be declared inside a function: the role annotations are resolved when the flow is first used.
-- Listing flows reads only their `hmz.toml` files. Showing, checking, setting up or running a flow imports it, in its worker. The terminal also loads flows to read saved setups.
-- Humanize puts the flow directory on `sys.path` only during package import. Afterwards, plain names work for sibling `.py` files and packages with `__init__.py` that were present at load time and have Python identifier names. For other siblings, use relative imports. Loading two flows with the same id, or the same top-level module name (two flows that each keep a `prompts.py`), in a single run raises `FlowLoadConflict`.
+- Looking at a flow in a picker reads only its `hmz.toml`. Showing, checking, setting up or running a flow imports it, in its worker. The terminal also loads flows to read saved setups.
+- Each flow is imported under a module name of its own, and its directory is never put on `sys.path`. A module that imports a module at the top of its own flow by a plain name (`import prompts`) gets its own flow's, as `from . import prompts` does, so two flows that each keep a `prompts.py` can be loaded in one run; `importlib.import_module("prompts")` finds nothing by that name.
 - Legacy name formats like `local/tidy` or paths missing a leading `./` are rejected with a message showing the updated syntax. A flow without an `hmz.toml` is not found.

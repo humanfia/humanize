@@ -2,6 +2,8 @@
 # the checkout of it there, and answers where. Run by /bin/sh, with `set -eu`, as:
 #   UNTOLD fetch HOST REPOSITORY DIRECTORY VERSION KNOWN
 #   UNTOLD setup HOST REPOSITORY DIRECTORY COMMIT -- ARGV...
+#   UNTOLD tags HOST REPOSITORY "" "" ""
+#   UNTOLD look HOST REPOSITORY DIRECTORY VERSION ""
 # UNTOLD names, one word each, what of the environment no git here is to have: what answers
 # whatever host asks, git's settings given by variables, and GitHub's tokens where GitHub does not
 # have the repository. VERSION is "" for the default branch; KNOWN the commit it is to be, or "".
@@ -284,34 +286,28 @@ version=$1 known=$2
 url="https://$host/$repository"
 private
 
-# Where the user's own settings send the repository, and by what it may then be asked: that alone
-# beside https. No server sends git on: an address another answers for is another flow.
-led=$(hold ls-remote --get-url -- "$url" 2>/dev/null) || led=$url
-allowed=https
-if [ "$led" != "$url" ]; then
-  helper=${led%%::*}
-  scheme=${led%%://*}
-  if [ "$helper" != "$led" ] && [ "${helper#*[/:]}" = "$helper" ]; then
-    allowed="https:$helper"
-  elif [ "$scheme" != "$led" ] && [ "${scheme#*/}" = "$scheme" ]; then
-    allowed="https:$scheme"
-  else
-    case $led in
-      /* | ./* | ../* | file:*) allowed=https:file ;;
-      *:*) allowed=https:ssh ;;
-      *) allowed=https:file ;;
-    esac
-  fi
-fi
-export GIT_ALLOW_PROTOCOL=$allowed
-asks() { hold -c http.followRedirects=false "$@"; }
-
 first=1
 for one in "$base"/*; do
   case ${one##*/} in ????????????????????????????????????????) [ -d "$one" ] && first=0 ;; esac
 done
 
 tagged() { printf '%s' "tag:$1" | git hash-object --stdin; }
+
+if [ "$mode" = look ]; then
+  # The checkout this machine has of the version, as it was fetched last: no host is asked.
+  commit=
+  if [ -n "$version" ] && [ "${#version}" = 40 ] && [ -z "$(printf '%s' "$version" | tr -d 0-9a-f)" ]; then
+    commit=$version
+  elif [ -n "$version" ] && [ -f "$base/-tag-$(tagged "$version")" ]; then
+    commit=$(cat "$base/-tag-$(tagged "$version")")
+  elif [ -f "$base/-used-$(printf '%s' "version:$version" | git hash-object --stdin)" ]; then
+    commit=$(cat "$base/-used-$(printf '%s' "version:$version" | git hash-object --stdin)")
+  fi
+  [ -n "$commit" ] && is_whole "$base/$commit" "$base/-tree-$commit" || refused unkept
+  within "$base/$commit"
+  printf 'hmz-fetched\ncommit %s\nroot %s\nat %s\nfirst 0\nbefore \n' "$commit" "$base/$commit" "$at"
+  exit 0
+fi
 commit= kind= is_tag=
 if [ -n "$known" ]; then
   commit=$known kind=commit
@@ -326,8 +322,95 @@ fi
 scratch=$(mktemp -d "$base/-new.XXXXXX")
 trap 'chmod -R u+w "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT
 
+# Where the user's own settings send the repository, and by what it may then be asked: that alone
+# beside https. No server sends git on: an address another answers for is another flow. It is
+# asked in a repository of its own, for what the user says of one by where it is to hold as well.
+made "$scratch/r"
+hold --git-dir="$scratch/r" config remote.origin.url "$url"
+led=$(hold --git-dir="$scratch/r" ls-remote --get-url -- "$url" 2>/dev/null) || led=$url
+allowed=https
+if [ "$led" != "$url" ]; then
+  helper=${led%%::*}
+  scheme=${led%%://*}
+  if [ "$helper" != "$led" ] && [ "${helper#*[/:]}" = "$helper" ]; then
+    allowed="https:$helper"
+    # And what the helper asks by, at that address alone.
+    inner=${led#*::}
+    case $inner in http://* | git://*) allowed="$allowed:${inner%%://*}" ;; esac
+  elif [ "$scheme" != "$led" ] && [ "${scheme#*/}" = "$scheme" ]; then
+    allowed="https:$scheme"
+  else
+    case $led in
+      /* | ./* | ../* | file:*) allowed=https:file ;;
+      *:*) allowed=https:ssh ;;
+      *) allowed=https:file ;;
+    esac
+  fi
+fi
+# But for what the user's own settings never let git ask by.
+refuses() {
+  said=$(hold --git-dir="$scratch/r" config --get "protocol.$1.allow" 2>/dev/null) ||
+    said=$(hold --git-dir="$scratch/r" config --get protocol.allow 2>/dev/null) || said=
+  [ "$(printf '%s' "$said" | tr '[:upper:]' '[:lower:]')" = never ]
+}
+kept=https
+for one in $(printf '%s' "${allowed#https}" | tr ':' ' '); do
+  refuses "$one" || kept="$kept:$one"
+done
+export GIT_ALLOW_PROTOCOL=$kept
+asks() { hold -c http.followRedirects=false "$@"; }
+
+# Where the mirror the user's settings lead to is asked over plain http by a URL that signs in by a
+# password, and refuses it: an older libcurl, as that of Ubuntu 22.04, takes its own second request,
+# the one with what the URL signs in by, for one that a server sent it on to, which git is told to
+# refuse. So it is asked once more, by http wherever that is, and sent on from that address to
+# nowhere: what is said of a whole address goes before what the user says of a part. Git heeds
+# neither where it cannot read the URL, so it is told the same of every address. By a URL without a
+# password a helper signs in, which libcurl does not ask again for.
+failed= stays=
+inner=$led
+case ${led%%::*} in */*) ;; *) [ "${led%%::*}" = "$led" ] || inner=${led#*::} ;; esac
+case $inner in
+  http://*@*)
+    rest=${inner#http://}
+    at=${rest%%/*} path=
+    [ "$at" = "$rest" ] || path=${rest#*/}
+    signs=${at%@*}
+    case $at in *@*) ;; *) signs= ;; esac
+    case $signs in
+      *:*)
+        user=${signs%%:*}
+        at="${at##*@}/$path"
+        while [ "${at%/}" != "$at" ]; do at=${at%/}; done
+        [ -z "$user" ] || user="$user@"
+        case "$user$at" in
+          *=*) ;;
+          *) failed="fatal: Authentication failed for 'http://$at" stays="http.http://$user$at/.followRedirects=false" ;;
+        esac
+        ;;
+    esac
+    ;;
+esac
+# What asks a host: once more, as said above, where that is so; else why it was not asked.
+tries() {
+  asks "$@" 2>"$scratch/said" && return 0
+  if [ -n "$stays" ] && grep -Fqx -e "$failed'" -e "$failed/'" "$scratch/said"; then
+    asks -c protocol.http.allow=always -c http.followRedirects=false -c "$stays" "$@" \
+      2>"$scratch/said" && return 0
+  fi
+  unasked "$scratch/said"
+}
+
+if [ "$mode" = tags ]; then
+  # The names of the tags of the repository, as its host lists them: nothing is fetched.
+  tries --git-dir="$scratch/r" ls-remote --tags --refs -- "$url" >"$scratch/refs"
+  printf 'hmz-tags\n'
+  awk 'BEGIN { FS = "\t" } index($2, "refs/tags/") == 1 { print substr($2, 11) }' "$scratch/refs"
+  exit 0
+fi
+
 if [ -z "$kind" ]; then
-  asks ls-remote -- "$url" >"$scratch/refs" 2>"$scratch/said" || unasked "$scratch/said"
+  tries --git-dir="$scratch/r" ls-remote -- "$url" >"$scratch/refs"
   # Exactly the ref of that name, peeled where it is an annotated tag.
   ref() {
     want=$1 awk 'BEGIN { FS = "\t"; want = ENVIRON["want"] }
@@ -357,8 +440,6 @@ if [ "$kind" != kept ] && is_whole "$base/$commit" "$base/-tree-$commit"; then
 fi
 
 if [ "$kind" != kept ]; then
-  made "$scratch/r"
-  hold --git-dir="$scratch/r" config remote.origin.url "$url"
   case $kind in
     tag) wanted="+refs/tags/$version:refs/hmz/got" ;;
     branch) wanted="+refs/heads/$version:refs/hmz/got" ;;
@@ -372,16 +453,14 @@ if [ "$kind" != kept ]; then
     hold --git-dir="$scratch/r" config extensions.partialClone origin
     hold --git-dir="$scratch/r" config remote.origin.promisor true
     hold --git-dir="$scratch/r" config remote.origin.partialclonefilter blob:none
-    asks --git-dir="$scratch/r" fetch --quiet --no-tags --filter=blob:none origin \
-      '+refs/heads/*:refs/hmz/heads/*' '+refs/tags/*:refs/hmz/tags/*' 2>"$scratch/said" ||
-      unasked "$scratch/said"
+    tries --git-dir="$scratch/r" fetch --quiet --no-tags --filter=blob:none origin \
+      '+refs/heads/*:refs/hmz/heads/*' '+refs/tags/*:refs/hmz/tags/*'
     if ! GIT_NO_LAZY_FETCH=1 hold --git-dir="$scratch/r" cat-file -e "$commit^{commit}" 2>/dev/null ||
       [ -z "$(GIT_NO_LAZY_FETCH=1 hold --git-dir="$scratch/r" for-each-ref --contains "$commit" refs/hmz 2>/dev/null | head -n 1)" ]; then
       if [ -n "$known" ]; then refused gone "$commit"; else refused stranger "$commit"; fi
     fi
   else
-    asks --git-dir="$scratch/r" fetch --quiet --no-tags --depth=1 origin "$wanted" 2>"$scratch/said" ||
-      unasked "$scratch/said"
+    tries --git-dir="$scratch/r" fetch --quiet --no-tags --depth=1 origin "$wanted"
     # What was fetched is the commit, had the ref moved since it was asked for.
     commit=$(hold --git-dir="$scratch/r" rev-parse --verify --quiet 'refs/hmz/got^{commit}')
   fi

@@ -1,7 +1,7 @@
-"""`hmz flow`: the flows on offer in a workspace, what one declares, and an epic of one checked.
+"""`hmz flow`: the flows of a catalogue, what one declares, and an epic of one checked.
 
-Its `install` and `rm` are declared beside the flowverses they install flows out of
-(`hmz.cli.commands.flowverse`), and listed here after its own commands.
+A flow is named by a path or an id, as `hmz run -f` takes one; any other text is refused
+before a daemon is asked.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import shlex
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hmz.cli._internal.flowref import fetched, refused
 from hmz.cli._internal.words import t
 from hmz.cli.tree import (
     WORKSPACE,
@@ -21,11 +22,8 @@ from hmz.cli.tree import (
     Field,
     Unread,
     table,
-    whole,
     workspace,
 )
-
-from ._flow_source import INSTALLING, SOURCE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -44,8 +42,21 @@ _LIMITS = ("duration", "cost", "output_tokens")
 
 
 def _named(flow: str) -> str:
-    """A flow as the daemon is told it: a path written from here, whole; a name as it is."""
-    return whole(flow) if flow.startswith(("./", "../")) else flow
+    """A flow as the daemon is told it: as it was written, once it is a path or an id.
+
+    Raises:
+      Unread: For any other text, before a daemon is asked.
+    """
+    why = refused(flow)
+    if why is not None:
+        raise Unread(why)
+    return flow
+
+
+def _fetched(said: Mapping[str, Any]) -> None:
+    """Writes to standard error what the flow of an answer was fetched as, one line each."""
+    for line in fetched(said):
+        print(line, file=sys.stderr)
 
 
 def _roles(
@@ -265,7 +276,7 @@ def _under(rows: Sequence[Sequence[str]]) -> list[str]:
     return [f"  {next(lines) if len(row) > 1 else row[0]}" for row in rows]
 
 
-def _shown(flow: Declared) -> list[str]:
+def _shown(flow: Declared, named: str) -> list[str]:
     """One flow as text: what it declares, what was last set up, and a line that starts it."""
     needs = t("required")
     lines = [flow.name]
@@ -279,7 +290,12 @@ def _shown(flow: Declared) -> list[str]:
             ]
         )
     )
-    start = ["hmz", "run", "-f", shlex.quote(flow.name)]
+    if len(flow.entries) > 1:
+        lines.append(t("entries"))
+        lines.extend(
+            _under([[one.key, one.name, one.description] for one in flow.entries])
+        )
+    start = ["hmz", "run", "-f", shlex.quote(named)]
     lines.append(t("agents"))
     agents: list[list[str]] = []
     for role in flow.agents:
@@ -364,25 +380,34 @@ def _shown(flow: Declared) -> list[str]:
 
 
 def _list(call: Call) -> None:
-    offered = call.client.flows.list(workspace(call))
-    lines = table([[one.name, one.whose, one.about] for one in offered.flows])
-    skipped: list[dict[str, str]] = offered.answer.get("skipped") or []
-    if skipped:
-        lines.append(t("{n} skipped", n=len(skipped)))
+    listed = call.client.catalog.list(call.catalog or None)
+    lines = table([[one.id, one.description] for one in listed.flows])
+    if listed.skipped:
+        lines.append(t("{n} skipped", n=len(listed.skipped)))
         lines.extend(
-            f"  {line}" for line in table([[one["at"], one["why"]] for one in skipped])
+            f"  {line}" for line in table([[one.at, one.why] for one in listed.skipped])
         )
-    call.answers(offered.answer, lines)
-    if not offered.flows and not call.json:
-        said = t("No flows installed yet.") + t(
-            " A flow is what an epic runs. Install one from a flowverse."
-        )
-        print(said, file=sys.stderr)
+    call.answers(listed.answer, lines)
 
 
-def _show(call: Call) -> None:
-    flow = call.client.flows.get(call.name, workspace(call))
-    call.answers(flow.answer, _shown(flow))
+def _show(call: Call) -> int | None:
+    named = _named(call.flow)
+    flow = call.client.flows.get(
+        named, workspace(call), flow_env=call.flow_env, load=True
+    )
+    _fetched(flow.answer)
+    if flow.unknown:
+        lines = [
+            flow.name,
+            t(
+                "What the flow declares is told once an epic of it has started on "
+                "that flow env."
+            ),
+        ]
+    else:
+        lines = _shown(flow, named)
+    call.answers(flow.answer, lines)
+    return None
 
 
 def _backends(call: Call) -> None:
@@ -425,10 +450,28 @@ def _backends(call: Call) -> None:
 
 
 def _check(call: Call) -> int | None:
+    named = _named(call.flow)
     set_up = _set_up(call)
     checked = call.client.flows.check(
-        workspace(call), _named(call.flow), resume=call.resume or None, **set_up
+        workspace(call),
+        named,
+        flow_env=call.flow_env,
+        resume=call.resume or None,
+        **set_up,
     )
+    _fetched(checked.answer)
+    _fetched(checked.declared.answer)
+    if checked.declared.unknown:
+        call.answers(
+            checked.answer,
+            [
+                t(
+                    "What the flow declares is told once an epic of it has started on "
+                    "that flow env."
+                )
+            ],
+        )
+        return None
     lines = [
         t("An epic set up like this can start."),
         *table(
@@ -451,13 +494,14 @@ def _check(call: Call) -> int | None:
 
 
 def _setup(call: Call) -> int | None:
+    named = _named(call.flow)
     set_up = _set_up(call)
     at = workspace(call)
     flows = call.client.flows
     # The line is the whole set-up: a role, a param or a profile it does not say is one the
     # workspace no longer keeps, as the page's form saves all of it at once.
     properties: Mapping[str, Mapping[str, Any]] = (
-        flows.get(call.flow, at).params.get("properties") or {}
+        flows.get(named, at, load=True).params.get("properties") or {}
     )
     written: dict[str, str] = set_up["params"] or {}
     set_up |= {
@@ -470,7 +514,7 @@ def _setup(call: Call) -> int | None:
         "profile_flow": bool(call.profile_flow),
         "profile_environment": bool(call.profile_environment),
     }
-    flow = flows.setup(at, call.flow, **set_up)
+    flow = flows.setup(at, named, **set_up)
     call.answers(
         flow.answer,
         [
@@ -482,11 +526,6 @@ def _setup(call: Call) -> int | None:
         ],
     )
     return None
-
-
-def _fork(call: Call) -> None:
-    forked = call.client.flows.fork(workspace(call), call.flow)
-    call.answers({"said": forked.said, "at": forked.at}, [forked.said])
 
 
 #: What `check` and `setup` take to say what an epic is set up with, as `hmz run` spells it.
@@ -527,8 +566,13 @@ _SET_UP = (
 #: What a flow declares, as `show` and `setup` answer it and `check` answers it under `declared`.
 _DECLARED = (
     Field("name", "string", "the name of the flow"),
-    Field("ref", "string", "where the flow is loaded from"),
+    Field("ref", "string", "the flow's place, `:` and its entry"),
     Field("description", "string", "what the flow says it does"),
+    Field(
+        "entries",
+        "list",
+        "every entry of the flow's package: `key`, `name`, `description`",
+    ),
     Field("resumable", "boolean", "whether an epic of the flow can be resumed"),
     Field(
         "resumes",
@@ -637,112 +681,114 @@ _DECLARED = (
         "`envs`, `params`, `budget`, `profile_flow`, "
         "`profile_environment`, `backup`",
     ),
+    Field(
+        "fetched",
+        "list",
+        "the repositories a flow named by an id was used from: `machine`, `repository`, "
+        "`version`, `commit`, `before`, `first`",
+    ),
+    Field(
+        "unknown",
+        "boolean",
+        "true where what the flow declares is told only once an epic of it has started",
+    ),
+)
+
+#: A flow, as every command of the group takes it.
+_FLOW = Arg(
+    ("flow",),
+    "the flow: a path or an id, as `hmz run -f` takes one",
+)
+
+#: Where the flow itself runs, as `hmz run --flow-env` takes it.
+_FLOW_ENV = Arg(
+    ("--flow-env",),
+    "where the flow itself runs, as `hmz run --flow-env` takes it",
+    metavar="SPEC",
 )
 
 COMMANDS = (
     Command(
         "flow",
-        "list flows, show what one declares, check and set up an epic, and install flows",
-        says="A flow is what an epic runs. These commands list the flows "
-        "on offer in a workspace, show what one declares, list the "
-        "harnesses that can fill its roles, check an epic before it "
-        "starts, save a workspace's set-up of a flow, copy a "
-        "flow into a workspace to change it, and install and remove flows out of "
-        "the flowverses `hmz flow source` lists. Flows cannot be installed or "
-        "removed while an epic is running.",
+        "list the flows of a catalogue, show what one declares, and check and set up an epic",
+        says="A flow is what an epic runs, named by a path or an id. These commands list "
+        "the flows a catalogue lists, show what one declares, list the harnesses that "
+        "can fill its roles, check an epic before it starts, and save a workspace's "
+        "set-up of a flow. Any other text than a path or an id is refused before a "
+        "daemon is asked.",
         commands=(
             Command(
                 "list",
-                "list the flows on offer in a workspace",
-                args=(WORKSPACE,),
+                "list the flows of a catalogue",
+                says="Lists the flows the public catalogue lists, or the catalogue whose "
+                "id is given: each one's whole id, description and versions. Nothing it "
+                "lists is fetched or run; a catalogue is for looking alone, and being "
+                "listed in one is no review.",
+                args=(
+                    Arg(
+                        ("catalog",),
+                        "the id of a catalogue; the public one when not given",
+                        default="",
+                    ),
+                ),
                 examples=(
                     Example(
                         "hmz flow list",
-                        "list the flows on offer in the current directory",
+                        "list the flows of the public catalogue",
                     ),
                     Example(
-                        "hmz flow list -w ~/code/app --json | jq -r '.flows[].name'",
-                        "print the names of the flows on offer in the folder "
-                        "~/code/app, with jq",
+                        "hmz flow list --json | jq -r '.flows[].id'",
+                        "print the ids of the flows of the public catalogue, with jq",
                     ),
                 ),
-                prints="One line per flow: its name, where it came from, and what "
-                "it does.",
+                prints="One line per flow: its id, and what it does.",
                 output=(
-                    Field("flows", "list", "the flows on offer"),
-                    Field("flows[].name", "string", "the name the flow is started by"),
+                    Field("catalog", "string", "the id of the catalogue read"),
+                    Field("flows", "list", "the flows the catalogue lists"),
+                    Field("flows[].id", "string", "the id the flow is run by"),
                     Field(
-                        "flows[].whose",
+                        "flows[].description",
                         "string",
-                        "where the flow came from: `local` for the workspace's own, "
-                        "`user` for yours, or the name of a flowverse",
-                    ),
-                    Field("flows[].about", "string", "what the flow does, in one line"),
-                    Field(
-                        "flow",
-                        "string",
-                        "the flow last set up in the workspace, or empty",
-                    ),
-                    Field("running", "list", "the flows running in the workspace now"),
-                    Field("running[].ref", "string", "the ref of the running flow"),
-                    Field("running[].name", "string", "the name of the running flow"),
-                    Field(
-                        "running[].depth",
-                        "integer",
-                        "how many flows deep it is; 1 for the flow the epic started "
-                        "with",
+                        "what the flow does, in one line",
                     ),
                     Field(
-                        "running[].since",
-                        "number",
-                        "when it began, in the daemon's monotonic seconds",
+                        "flows[].versions",
+                        "list",
+                        "the tags of the flow's repository, newest first",
                     ),
                     Field(
-                        "running[].id",
-                        "integer",
-                        "its id in the epic's journal, or 0 for none",
-                    ),
-                    Field(
-                        "running[].parent",
-                        "integer",
-                        "where the call that made it is in `running`, or null for none",
-                    ),
-                    Field("running[].task", "string", "the task it was given"),
-                    Field(
-                        "running[].resumable",
-                        "boolean",
-                        "whether its flow can be picked up again",
+                        "skipped",
+                        "list",
+                        "each entry of the catalogue that cannot be read: `at`, `why`",
                     ),
                 ),
-                methods=("flows.list",),
-                see=("flow show", "flow install"),
+                methods=("catalog.list",),
+                see=("flow show",),
                 run=_list,
             ),
             Command(
                 "show",
                 "show what one flow declares: its roles, params and last set-up",
-                says="Prints what is needed to start an epic of the flow. Each "
-                "agent role takes `-a ROLE=HARNESS/MODEL`, each environment "
-                "role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the "
-                "budget at least one of `-p budget.cost=USD`, `-p "
-                "budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz "
-                "flow backends` lists the harnesses and models.",
-                args=(
-                    Arg(
-                        ("name",), "the name of the flow, as `hmz flow list` prints it"
-                    ),
-                    WORKSPACE,
-                ),
+                says="Prints what is needed to start an epic of the flow. Its code is "
+                "read where an epic of it would run: an id is fetched on that machine, "
+                "and its code runs there as you, outside the sandbox. What was fetched "
+                "is written to standard error. Each agent role takes "
+                "`-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each "
+                "param `-p KEY=VALUE`, and the budget at least one of "
+                "`-p budget.cost=USD`, `-p budget.duration=TIME` and "
+                "`-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses "
+                "and models.",
+                args=(_FLOW, _FLOW_ENV, WORKSPACE),
                 examples=(
                     Example(
-                        "hmz flow show ralph_loop",
-                        "show what the flow `ralph_loop` declares",
+                        "hmz flow show github.com/humanfia/basic-flows/ralph_loop",
+                        "show what the flow `ralph_loop` of the public catalogue declares",
                     ),
                     Example(
-                        "hmz flow show ralph_loop --json | jq -r "
+                        "hmz flow show ./flows/review --json | jq -r "
                         "'.agents[] | select(.required and (.auto | not)) | .name'",
-                        "print the names of the agent roles of `ralph_loop` that "
-                        "need an agent, with jq",
+                        "print the names of the agent roles of the flow in ./flows/review "
+                        "that need an agent, with jq",
                     ),
                 ),
                 prints="The flow's name and description, its ref, whether it is "
@@ -851,11 +897,8 @@ COMMANDS = (
                 "environment, and does not check whether an environment can "
                 "be reached.",
                 args=(
-                    Arg(
-                        ("flow",),
-                        "the flow: a name `hmz flow list` prints, or a path or ref "
-                        "as `hmz run -f` takes one",
-                    ),
+                    _FLOW,
+                    _FLOW_ENV,
                     *_SET_UP,
                     Arg(
                         ("--resume",),
@@ -866,14 +909,14 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz flow check ralph_loop -a coder=claude/claude-opus-5:high "
+                        "hmz flow check ./flows/review -a coder=claude/claude-opus-5:high "
                         "-p budget.cost=5",
-                        "check an epic of `ralph_loop` with one agent and a cost "
-                        "limit of five dollars",
+                        "check an epic of the flow in ./flows/review with one agent and a "
+                        "cost limit of five dollars",
                     ),
                     Example(
-                        "hmz flow check stateful_ralph --resume -p budget.cost=5 --json "
-                        "| jq .names",
+                        "hmz flow check github.com/humanfia/basic-flows/stateful_ralph "
+                        "--resume -p budget.cost=5 --json | jq .names",
                         "check resuming `stateful_ralph` as `hmz run --resume` would, and "
                         "print the agent filling each role as JSON",
                     ),
@@ -883,7 +926,7 @@ COMMANDS = (
                 "and any limit of the budget that cannot be enforced.",
                 output=(
                     Field("flow", "string", "the flow, as it was named"),
-                    Field("ref", "string", "where the flow is loaded from"),
+                    Field("ref", "string", "the flow's place, `:` and its entry"),
                     Field(
                         "declared",
                         "object",
@@ -953,23 +996,18 @@ COMMANDS = (
                 "the web page and in the terminal interface. Every required "
                 "agent role needs an agent and the budget needs at least one "
                 "limit.",
-                args=(
-                    Arg(
-                        ("flow",), "the name of the flow, as `hmz flow list` prints it"
-                    ),
-                    *_SET_UP,
-                    WORKSPACE,
-                ),
+                args=(_FLOW, *_SET_UP, WORKSPACE),
                 examples=(
                     Example(
-                        "hmz flow setup ralph_loop -a coder=claude/claude-opus-5:high "
+                        "hmz flow setup ./flows/review -a coder=claude/claude-opus-5:high "
                         "-p budget.cost=5",
-                        "save that `ralph_loop` runs in this folder with one agent "
-                        "and a cost limit of five dollars",
+                        "save that the flow in ./flows/review runs in this folder with one "
+                        "agent and a cost limit of five dollars",
                     ),
                     Example(
-                        "hmz flow setup ralph_loop -w ~/code/app -a coder=codex/gpt-5 "
-                        "-p budget.duration=2h --backup none",
+                        "hmz flow setup github.com/humanfia/basic-flows/ralph_loop "
+                        "-w ~/code/app -a coder=codex/gpt-5 -p budget.duration=2h "
+                        "--backup none",
                         "save the set-up of `ralph_loop` for the folder ~/code/app, "
                         "with a time limit and no backup",
                     ),
@@ -980,40 +1018,6 @@ COMMANDS = (
                 see=("flow show", "flow check", "workspace forget"),
                 run=_setup,
             ),
-            Command(
-                "fork",
-                "copy a flow into a workspace to change it there",
-                says="Copies a flow into the workspace's own flows, where it can "
-                "be edited. Use `@local/ID` to run the copy.",
-                args=(
-                    Arg(
-                        ("flow",),
-                        "the name of the flow to copy, as `hmz flow list` prints it",
-                    ),
-                    WORKSPACE,
-                ),
-                examples=(
-                    Example(
-                        "hmz flow fork ralph_loop",
-                        "copy the flow `ralph_loop` into the current directory",
-                    ),
-                    Example(
-                        "hmz flow fork ralph_loop -w ~/code/app --json | jq -r .at",
-                        "copy `ralph_loop` into the folder ~/code/app and print "
-                        "where the copy is, with jq",
-                    ),
-                ),
-                prints="What was copied and where to.",
-                output=(
-                    Field("said", "string", "what was done, in words"),
-                    Field("at", "string", "the path of the copy"),
-                ),
-                methods=("flows.fork",),
-                see=("flow list", "flow show"),
-                run=_fork,
-            ),
-            *INSTALLING,
-            SOURCE,
         ),
     ),
 )

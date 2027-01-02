@@ -14,7 +14,7 @@ A chat accepts the same inputs as its coding agent's command line. Start a line 
 | Starts with | It is | Example |
 | --- | --- | --- |
 | `/` | A command or skill of the chat's CLI, or a Humanize command | `/compact` |
-| `$` | A skill of the CLI, or a flow to start | `$goal fix the build` |
+| `$` | A skill of the CLI, or a flow to start | `$github.com/humanfia/basic-flows/goal fix the build` |
 | `!` | A shell command, run in the chat's folder | `!git status --short` |
 | `@` | A file or directory put in front of the agent | `What does @shop/cart.py add up?` |
 
@@ -62,13 +62,13 @@ If the CLI cannot run a line here, Humanize refuses it, shows the reason above t
 
 ### Run skills and flows
 
-Type `$` to list the CLI's skills and your installed flows. Enter `$` followed by a flow name and a task to start an epic using that folder's last setup for the flow:
+Type `$` to list the CLI's skills and flows. Enter `$` followed by a flow's path or id and a task to start an epic using that folder's last setup for the flow; `$` followed by anything else goes to the CLI, as a skill or as text:
 
 ```text
-$ralph_loop add a discount code to checkout
+$github.com/humanfia/basic-flows/ralph_loop add a discount code to checkout
 ```
 
-Omit the task to open the new epic form for that flow. You can also type `/flow <name> [task]`, which always means the flow, never a skill of that name.
+Omit the task to open the new epic form for that flow. You can also type `/flow <path or id> [task]`.
 
 ![The list after a dollar sign: the installed flows, each tagged flow, with what it does](/shots/user-chat-input-flows.svg)
 
@@ -132,7 +132,7 @@ hmz chat start -a claude/claude-haiku-4-5 '!git log --oneline'
 
 ![hmz chat start, run with a !git log line: it prints the chat's id, the command, and the one commit](/shots/user-chat-input-cli.svg)
 
-`hmz chat say` refuses Humanize commands like `/clear` and `$` lines that name a flow. To start a flow from the shell, run `hmz run -f <name>` instead. See [The command line](command-line.md).
+`hmz chat say` refuses Humanize commands like `/clear` and `$` lines that name a flow. To start a flow from the shell, run `hmz run -f <path or id>` instead. See [The command line](command-line.md).
 
 ## What each CLI takes {#what-each-cli-takes}
 

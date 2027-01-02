@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -660,8 +660,6 @@
     "data/hmz/chats/<root>-project/<stamp 9>/sessions/claude/projects/<root>-project/<uuid 3>.jsonl": "gone",
     "data/hmz/epics/<root>-project/<stamp 10>/epic.jsonl": "written",
     "data/hmz/epics/<root>-project/<stamp 10>/host.log": "new, -rw-------",
-    "data/hmz/flowverses/more/installed/other": "drwxr-xr-x to drwx------",
-    "data/hmz/flowverses/theirs/installed/inner": "drwxr-xr-x to drwx------",
     "data/hmz/harnessdrivers/echo-cli": "gone",
     "data/hmz/harnessdrivers/echo-cli/.installed.json": "gone",
     "data/hmz/harnessdrivers/echo-cli/echo_cli_driver.py": "gone",
@@ -960,7 +958,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 2>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -1303,7 +1301,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 3>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -1646,7 +1644,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 6>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -2029,7 +2027,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 7>",
      "type": "welcome",
      "workspace": "<root>/project"

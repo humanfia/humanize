@@ -1,4 +1,4 @@
-"""Where the drivers of flowverses are, and how the source a manifest names one by is read."""
+"""How the source an `hmz.toml` names by a git URL is read."""
 
 from __future__ import annotations
 
@@ -7,11 +7,7 @@ import re
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
-__all__ = ["KEPT", "git_parts", "inside"]
-
-#: The directory of Humanize's data directory every flowverse is kept in, each in one of its
-#: own, named for it.
-KEPT = "flowverses"
+__all__ = ["git_parts", "inside"]
 
 #: The schemes a git URL may be fetched over.
 _GIT = frozenset({"https", "http", "ssh", "git", "file"})

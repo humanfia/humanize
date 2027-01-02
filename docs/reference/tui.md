@@ -26,7 +26,7 @@ Press <kbd>enter</kbd> to send a line. `hmz` reads the line in this order and ta
 
 `hmz` splits command arguments the way a shell splits words and refuses unbalanced quotes.
 
-Write a flow name in a `$` line as `<id>` or `@<flowverse>/<id>`. Add `:<key>` to pick one entry point of a flow that declares several. If the flow is not set up here yet, the flow menu opens holding the task.
+Name a flow in a `$` line by its path or its id, as in `$./flows/tidy fix the tests` or `$github.com/humanfia/basic-flows/goal fix the tests`. Add `:<key>` for an entry point other than `main`. `$` followed by anything else goes to the harness, as a skill or as text. If the flow is not set up here yet, the flow menu opens holding the task.
 
 ## Slash commands
 
@@ -51,7 +51,7 @@ Type `/` to see the commands that work in the current view and state. If you run
 | `/settings` | a page | Opens settings, or one page of it. |
 | `/prefer` | `native` or `flow` | In a chat, sets what `$<name>` runs when it names both a skill and a flow. Alone, says the current choice. |
 
-`/settings` takes `themes`, `daemons`, `notifications`, `language`, `general`, `accounts`, `nous`, `runtimes`, `backup`, `usage` or `workspace`. <kbd>F2</kbd> opens it from anywhere. The older names `settings`, `everywhere`, `directory` and `environments` also work. `/settings flowverses` opens `/flow` on the Flowverses page.
+`/settings` takes `themes`, `daemons`, `notifications`, `language`, `general`, `accounts`, `nous`, `runtimes`, `backup`, `usage` or `workspace`. <kbd>F2</kbd> opens it from anywhere. The older names `settings`, `everywhere`, `directory` and `environments` also work.
 
 ## Keys
 
@@ -228,8 +228,6 @@ If you leave a menu with unsaved changes, `Save changes?` opens with **Save** an
 
 | List | Row menu |
 | --- | --- |
-| `/flow`, Installed | `Open`, `Update`, `Uninstall`, `Copy here`, `Copy name` |
-| `/flow`, Flowverses | `Open`, `Fetch`, `Remove`, `Copy URL` |
 | `/resume` in a chat | `Rename`, `Fork`, `Archive`, `Upload`, `Delete`, `Copy ID` |
 | `/ai` | `Rename`, `Pin` or `Unpin`, `Mark as read` or `Mark as unread`, `Delete` |
 | `/settings daemons` | `Connect`, `Edit`, `Remove`, `Copy name`. `Local` has only `Secrets`. |
@@ -376,34 +374,13 @@ Exomyth has three views: Timeline, Flame and Slices. See [Trace a run with Exomy
 
 ### Flows page
 
-<kbd>ctrl+l</kbd> opens the Flows page from anywhere, and closes it. Its bottom line lists the keys of the list that is open.
+<kbd>ctrl+l</kbd> opens the Flows page from anywhere, and closes it. Its bottom line lists the keys of the list that is open, and <kbd>esc</kbd> goes back one list, then closes the page.
 
-| Where | Key | Action |
-| --- | --- | --- |
-| Either tab | <kbd>tab</kbd> | Turns to the other tab: **Installed** or **Flowverses**. |
-| Installed | <kbd>enter</kbd> | Opens the flow: what it says of itself, its agents, environments and params. |
-| Installed, or a flow opened | <kbd>n</kbd> | Starts a new epic of the flow. |
-| Installed, or a flow opened | <kbd>u</kbd> | Updates to the newest `v<semver>` version its flowverse lists. |
-| Installed, or a flow opened | <kbd>s</kbd> | Lists its versions; <kbd>enter</kbd> installs or switches to one. |
-| Installed, or a flow opened | <kbd>x</kbd> | Uninstalls it, after asking. |
-| Flowverses | <kbd>enter</kbd> | Lists the flows the flowverse lists. |
-| Flowverses | <kbd>a</kbd> | Adds a flowverse: `git+<url>`, an archive's `https://` URL or a path, and an optional name. |
-| Flowverses, or its flows | <kbd>f</kbd> | Fetches it again. |
-| Flowverses | <kbd>x</kbd> | Removes it and every flow installed out of it, after asking. |
-| A flowverse's flows | <kbd>i</kbd> | Installs the default version of the flow; for a flow with no default, lists its versions. |
-| A flowverse's flows | <kbd>enter</kbd> | Lists the flow's versions. |
-| A flowverse's flows, versions | <kbd>x</kbd> | Uninstalls the flow, after asking. |
-| Versions | <kbd>enter</kbd> | Installs the version, or switches to it. |
-| Anywhere on the page | <kbd>esc</kbd> | Goes back one list, then closes the page. |
+- The page lists the flows of the public catalogue, each by its id, its line and its versions, newest tag first, and takes a path or an id you type. Nothing listed is fetched or run, and being listed is no review.
+- A flow opened is shown from its `hmz.toml` alone: its name, description and entry points. No code of it is fetched or run until you press to load it or to start an epic of it.
+- Beside that key the page says where the code comes from: the path, or the host, repository, directory and version; the machine it is read or fetched on; and that it runs there as you, outside the sandbox. Once loaded, the page shows the flow's agents, environments and params, and what was fetched.
 
-Nothing is installed, updated or uninstalled while an epic is going; the page says so.
-
-The Flows page and the Flowverses page of `/flow` show the same things:
-
-- **Installed** lists every flow to run, a flow with several entry points once per entry point as `<id>:<key>`. Under the list is every directory or archive that looks like a flow but was skipped, with why.
-- **Flowverses** shows, per flowverse, how it stands (`fetched`, `not fetched`, `edited`, `broken`, `no origin`), where it is (`git`, `archive` or `local`, as the daemon says, then its URL or path), who named it (`Humanize’s own`, `named in this workspace` or `named in your flows`), how many flows it lists, how many are installed and how many have updates. A broken flowverse shows why it lists nothing. Under the list is every ref to a flowverse passed over because its name is taken, with why.
-- **A flowverse's flows** shows each flow's id, its name and description, and for a ref to a flow where it points. On the right is the default version, or what is installed and the update available. Under the list is why the flowverse lists nothing, if it is broken, and every entry it skipped, with why.
-- **Versions** lists `v<semver>` tags newest first, then other tags. Each row marks the installed version, an update, the default version, a prerelease, and a tag that is not `v<semver>` (`other tag`, or `pinned` for the one ref a ref to a flow names), and shows its git ref and commit. Above the list are the flow's name and description, where it is, its default version and its entry points: once installed, the ones on offer; before, the ones its `hmz.toml` declares, which for a ref to a flow are known once its default version has been fetched.
+See [Find and name flows](../user/flows.md).
 
 ### Download, Import and Export pages
 

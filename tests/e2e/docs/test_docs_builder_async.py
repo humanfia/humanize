@@ -77,8 +77,8 @@ async def review_parts(
 
 
 def _own(world: World) -> None:
-    """Puts the page's flow among the project's own, as `@local/review_parts`."""
-    flow = world.workspace / ".hmz" / "flows" / "review_parts"
+    """Puts the page's flow among the project's own, as `./flows/review_parts`."""
+    flow = world.workspace / "flows" / "review_parts"
     flow.mkdir(parents=True)
     write_flow(flow, _FLOW)
 
@@ -130,7 +130,7 @@ _EXEC = [
     "hmz",
     "run",
     "-f",
-    "@local/review_parts",
+    "./flows/review_parts",
     "-a",
     f"reviewer={AGENT}",
     "-p",
@@ -155,7 +155,7 @@ def _running(world: World) -> str:
     """
     try:
         return world.epic(
-            "@local/review_parts", _TASK, budget={"output_tokens": 200_000}, until=None
+            "./flows/review_parts", _TASK, budget={"output_tokens": 200_000}, until=None
         )
     except StopIteration:
         pass
@@ -197,19 +197,19 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     _script(world, after=60)
     async with world.tui(size=(108, 34)) as (app, pilot):
         await shows(pilot, MODEL)
-        # Set up as its `/flow @local/review_parts` page would leave it: an agent, a budget.
+        # Set up as its `/flow ./flows/review_parts` page would leave it: an agent, a budget.
         from pathlib import Path
 
         from tests.support.kept import Settings
 
         Settings(Path.cwd()).remember(
-            "@local/review_parts",
+            "./flows/review_parts",
             {"reviewer": Runs(AGENT)},
             {},
             None,
             {"output_tokens": 200_000},
         )
-        await pilot.press(*f"/flow @local/review_parts {_TASK}", "enter")
+        await pilot.press(*f"/flow ./flows/review_parts {_TASK}", "enter")
         await shows(pilot, "conversation 3 of 3")
         await _settled(pilot)
         reel = shots.Reel(f"{_PAGE}-monitor")

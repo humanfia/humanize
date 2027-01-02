@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import MODEL
+from tests.e2e.docs.conftest import MODEL, flow_id
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import shows, typed
 
@@ -111,7 +111,7 @@ def test_a_run_names_a_cli_that_is_not_installed(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "goal",
+            flow_id("goal"),
             "-a",
             "worker=codex/gpt-5.6-sol",
             "-p",

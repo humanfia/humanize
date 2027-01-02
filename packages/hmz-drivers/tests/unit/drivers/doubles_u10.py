@@ -1,4 +1,4 @@
-"""What the flowing unit tests write to disk: a project, flows, and flowverses of them."""
+"""What the flowing unit tests write to disk: a project, and flows in it."""
 
 from __future__ import annotations
 
@@ -24,33 +24,6 @@ def settle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.chdir(project)
     monkeypatch.setenv("HOME", str(tmp_path / "me"))
     return project
-
-
-def verse(at: Path, flows: str = "flows") -> Path:
-    """Writes a flowverse's root `hmz.toml` into `at`, its flows searched under `flows`.
-
-    Returns:
-      `at`.
-    """
-    at.mkdir(parents=True, exist_ok=True)
-    (at / "hmz.toml").write_text(
-        f'format = "0"\ntype = "flowverse"\nname = "{at.name}"\nflows = "{flows}"\n'
-    )
-    (at / flows).mkdir(parents=True, exist_ok=True)
-    return at
-
-
-def ref(at: Path, url: str, of: str = "flowverse") -> Path:
-    """Writes a ref to a flowverse, or to whatever `of` names, at `url` into the directory `at`.
-
-    Returns:
-      `at`.
-    """
-    at.mkdir(parents=True, exist_ok=True)
-    (at / "hmz.toml").write_text(
-        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n'
-    )
-    return at
 
 
 def source(*names: str, doc: str = "", module_doc: str = "", hidden: str = "") -> str:

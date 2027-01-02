@@ -274,6 +274,7 @@ class Daemon:
         #: The state each call kept, by its digest: what a resumed run finds.
         self.kept: dict[str | None, dict[str, str]] = {}
         self.resumes = False
+        #: The package each id is fetched as: its directory, and its checkout.
         self.found: dict[str, tuple[str, str]] = {}
         self.blobs: dict[str, dict[str, Any]] = {}
         self.token = "token"
@@ -754,11 +755,11 @@ class Model:
         with self._daemon.lock:
             return found(ask.params)
 
-    def flow_resolve(self, said: dict[str, Any]) -> Any:
-        found = self._daemon.found.get(said["ref"])
+    def flow_fetch(self, said: dict[str, Any]) -> Any:
+        found = self._daemon.found.get(said["id"])
         if found is None:
-            raise Refused("FlowNotFound", f"no flow is called {said['ref']}")
-        return {"at": found[0], "entry": found[1]}
+            raise Refused("FlowNotFound", f"{said['id']}: there is no repository of it")
+        return {"at": found[0], "root": found[1], "commit": "c" * 40}
 
     def driver_get(self, said: dict[str, Any]) -> Any:
         if said["type"] == "env":

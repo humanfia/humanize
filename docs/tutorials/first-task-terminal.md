@@ -1,11 +1,11 @@
 ---
 title: Finish your first task in the terminal
-description: Install hmz, chat with a coding agent, install a flow, run it on a task under a budget, stop it and read back what it did, all from one terminal.
+description: Install hmz, chat with a coding agent, pick a flow, run it on a task under a budget, stop it and read back what it did, all from one terminal.
 ---
 
 # Finish your first task in the terminal
 
-In ten minutes, you install `hmz`, chat with a coding agent, install a flow, and run it on a task in your project. Everything happens in one terminal.
+In ten minutes, you install `hmz`, chat with a coding agent, pick a flow, and run it on a task in your project. Everything happens in one terminal.
 
 ![The terminal interface as it opens: a banner, the agent it will talk to, and a prompt](/shots/tutorials-first-task-terminal-home.svg)
 
@@ -74,30 +74,21 @@ The agent answers. A chat needs no flow or budget.
 
 ![A question is typed, the agent works, and its answer appears](/shots/tutorials-first-task-terminal-chat.svg)
 
-## 5. Install a flow
+## 5. Pick a flow
 
-A flow is a loop that runs agents on a task. Humanize starts with no flows installed. You install them from a flowverse, and the official flowverse is already listed.
+A flow is a loop that runs agents on a task. Humanize ships none and installs none: you name a published flow by its id, and Humanize fetches it when an epic of it starts.
 
-1. Type `/flow` and press <kbd>enter</kbd>. The **Installed** page is empty and **Browse Flowverses** is highlighted.
-2. Press <kbd>enter</kbd>. The **Flowverses** page lists `official`.
-3. Press <kbd>enter</kbd> to view its flows.
-4. Select `ralph_loop` and press <kbd>enter</kbd> to see its releases.
-5. Press <kbd>enter</kbd> on the newest release. It shows `✔ Installed`.
-6. Press <kbd>esc</kbd> until the menu closes.
-
-![The flow menu: Browse Flowverses, the official flowverse, ralph_loop, its release, installed](/shots/tutorials-first-task-terminal-install.svg)
+1. Press <kbd>ctrl+l</kbd>. The Flows page lists the flows of the public catalogue, each by its id and a line about it.
+2. Select `github.com/humanfia/basic-flows/ralph_loop`. The page shows what its `hmz.toml` says, where its code comes from, and that it runs on this machine as you, outside the sandbox. Nothing is fetched yet.
+3. Press <kbd>esc</kbd> until the page closes.
 
 `ralph_loop` gives one agent the same task in a fresh session every round until its budget runs out or you stop it. The [catalogue](https://humanfia.ai/flows/) describes the other flows.
-
-::: tip
-If `official` says `not fetched`, press <kbd>tab</kbd>, select **Fetch**, and press <kbd>enter</kbd>. `hmz` fetches this index in the background each time it opens, so this only happens when that fetch has not finished or failed.
-:::
 
 ## 6. Give the flow a budget
 
 Every flow run requires a budget to know when to stop.
 
-1. Type `/flow ralph_loop` and press <kbd>enter</kbd>. The page lists the flow's settings. The `agent` row already names an agent; press <kbd>enter</kbd> on it to choose another.
+1. Type `/flow github.com/humanfia/basic-flows/ralph_loop` and press <kbd>enter</kbd>. The page lists the flow's settings. The `agent` row already names an agent; press <kbd>enter</kbd> on it to choose another.
 2. Select `Budget` and press <kbd>enter</kbd>.
 3. On `duration`, press <kbd>enter</kbd>, type `10m`, and press <kbd>enter</kbd> again.
 4. Press <kbd>tab</kbd> to reach **Set**, then press <kbd>enter</kbd>. The `Budget` row now reads `stops at 10m`.
@@ -105,14 +96,14 @@ Every flow run requires a budget to know when to stop.
 
 ![The budget is opened, set to ten minutes, and saved](/shots/tutorials-first-task-terminal-budget.svg)
 
-The transcript shows ``Flow set up; `/flow ralph_loop <task>` starts it.`` A budget can also limit `cost` in US dollars and `output_tokens`. The run stops at the first limit it reaches.
+The transcript shows ``Flow set up; `/flow github.com/humanfia/basic-flows/ralph_loop <task>` starts it.`` A budget can also limit `cost` in US dollars and `output_tokens`. The run stops at the first limit it reaches.
 
 ## 7. Start it on a task
 
 Run the flow on a task:
 
 ```text
-/flow ralph_loop Add a discount code to checkout
+/flow github.com/humanfia/basic-flows/ralph_loop Add a discount code to checkout
 ```
 
 The screen switches from the chat to the flow's agent. Each round appears as the agent finishes it. This recorded run of a flow is called an epic.
@@ -150,14 +141,14 @@ Press <kbd>esc</kbd> to back out of each page. Type `/exit` to leave `hmz`.
 ## What you did
 
 - Installed `hmz` and chatted with a coding agent.
-- Installed `ralph_loop` from the official flowverse.
+- Picked `github.com/humanfia/basic-flows/ralph_loop` from the public catalogue.
 - Set a budget and started an epic on a task.
 - Watched the epic in the monitor and stopped it.
 - Read the session history in `/epics`.
 
 ## Next
 
-- [Find and install flows](../user/flows.md): browse other flows, update them, and add your own.
+- [Find and name flows](../user/flows.md): browse other flows, pin a version, and keep your own.
 - [Budgets](../user/budgets.md): learn about all limit types and what happens when a run hits one.
 - [Watch a run](../user/watch-a-run.md): see everything the monitor shows.
 - [Leave a long task running overnight](overnight-run.md): close the terminal and return later.

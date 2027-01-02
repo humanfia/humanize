@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -80,14 +80,14 @@
      "kind": "cli",
      "name": "midway"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -124,7 +124,8 @@
       "id": 0,
       "name": "lingers",
       "parent": null,
-      "ref": "watched:lingers",
+      "ref": "<root>/project/watched:lingers",
+      "resumable": false,
       "seconds": "<float>",
       "total": null
      }
@@ -149,7 +150,7 @@
     "epic_kind": "flow",
     "flow": "./watched:lingers",
     "flows": [
-     "watched:lingers"
+     "<root>/project/watched:lingers"
     ],
     "pending": [],
     "run": 1,
@@ -223,7 +224,8 @@
       "id": 0,
       "name": "lingers",
       "parent": null,
-      "ref": "watched:lingers",
+      "ref": "<root>/project/watched:lingers",
+      "resumable": false,
       "seconds": "<float>",
       "total": null
      }
@@ -255,7 +257,7 @@
     "epic_kind": "flow",
     "flow": "./watched:lingers",
     "flows": [
-     "watched:lingers"
+     "<root>/project/watched:lingers"
     ],
     "pending": [],
     "run": 2,
@@ -283,7 +285,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./watched:lingers\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"watched:lingers\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"scout\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}, {\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./watched:lingers\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/watched:lingers\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"scout\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}, {\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/.held": {
    "mode": "0o600",
@@ -291,7 +293,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./watched:lingers\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"watched:lingers\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"scout\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 3>\"}, {\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 4>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 4>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./watched:lingers\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"<root>/project/watched:lingers\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"scout\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 3>\"}, {\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 4>\"}], \"envs\": [], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 3>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n"
   }
  },
  "told": [
@@ -303,7 +305,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -339,7 +341,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:lingers",
+     "ref": "<root>/project/watched:lingers",
      "resume": "",
      "roles": [
       "scout",
@@ -403,7 +405,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:lingers",
+     "ref": "<root>/project/watched:lingers",
      "resume": "",
      "roles": [
       "scout",
@@ -444,7 +446,8 @@
        "id": 0,
        "name": "lingers",
        "parent": null,
-       "ref": "watched:lingers",
+       "ref": "<root>/project/watched:lingers",
+       "resumable": false,
        "since": "<float>",
        "total": null
       }
@@ -546,7 +549,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:lingers",
+     "ref": "<root>/project/watched:lingers",
      "resume": "",
      "roles": [
       "scout",
@@ -598,7 +601,7 @@
      "kind": "cli",
      "name": "midway",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -634,7 +637,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:lingers",
+     "ref": "<root>/project/watched:lingers",
      "resume": "",
      "roles": [
       "scout",
@@ -686,7 +689,8 @@
        "id": 0,
        "name": "lingers",
        "parent": null,
-       "ref": "watched:lingers",
+       "ref": "<root>/project/watched:lingers",
+       "resumable": false,
        "since": "<float>",
        "total": null
       }
@@ -807,7 +811,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "watched:lingers",
+     "ref": "<root>/project/watched:lingers",
      "resume": "",
      "roles": [
       "scout",

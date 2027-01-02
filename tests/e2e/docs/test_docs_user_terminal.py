@@ -107,7 +107,7 @@ async def test_the_views_of_a_running_flow_are_stepped_through(world: World) -> 
     world.says(
         {"discount": {"text": "Added a discount code to checkout.", "after": 40}}
     )
-    world.epic("@local/sign_off", _TASK, until=None)
+    world.epic("./flows/sign_off", _TASK, until=None)
     async with world.tui(_SIZE) as (app, pilot):
         await shows(pilot, "is working", "outworlder")
         await _settled(pilot)

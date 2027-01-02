@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from . import Family
+from .flows import Running as Call
 
 __all__ = ["Host", "Hosts", "Running"]
 
@@ -52,6 +53,8 @@ class Running:
     """The questions it waits on, each `<run>:<question>`."""
     turn: str | None
     """Of a chat or an Ai-chan conversation, `running` or `done`; None for an epic."""
+    calls: tuple[Call, ...] = ()
+    """The flow calls going in its epic, each `parent` an index into these; () for a chat."""
 
 
 class Hosts(Family):
@@ -88,6 +91,19 @@ class Hosts(Family):
                 task=one["task"],
                 asking=tuple(one["asking"]),
                 turn=one.get("turn"),
+                calls=tuple(
+                    Call(
+                        call["ref"],
+                        call["name"],
+                        call["depth"],
+                        call["since"],
+                        call["task"],
+                        int(call.get("id") or 0),
+                        call.get("parent"),
+                        bool(call.get("resumable")),
+                    )
+                    for call in one.get("calls") or ()
+                ),
             )
             for one in self._call("hosts.running")["running"]
         ]

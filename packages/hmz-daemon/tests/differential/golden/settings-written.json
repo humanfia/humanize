@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -23,7 +23,7 @@
   {
    "method": "settings.get",
    "params": {
-    "flow": "none",
+    "flow": "./none",
     "workspace": "<root>/project"
    },
    "result": {
@@ -809,7 +809,7 @@
   {
    "method": "settings.set",
    "params": {
-    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flow": "git.example/x/y//sub@v1:main",
     "remembered": {
      "agents": {},
      "budget": {
@@ -840,10 +840,10 @@
     "chat": "claude@work/opus:high",
     "details": true,
     "every_epic": true,
-    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flow": "git.example/x/y//sub@v1:main",
     "flows": [
      "./f.py:main",
-     "git+https://git.example/x/y@v1#sub:main"
+     "git.example/x/y//sub@v1:main"
     ],
     "harness_sessions": true,
     "ice_servers": [
@@ -927,10 +927,10 @@
     "chat": "claude@work/opus:high",
     "details": true,
     "every_epic": true,
-    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flow": "git.example/x/y//sub@v1:main",
     "flows": [
      "./f.py:main",
-     "git+https://git.example/x/y@v1#sub:main"
+     "git.example/x/y//sub@v1:main"
     ],
     "harness_sessions": true,
     "ice_servers": [
@@ -1172,10 +1172,10 @@
     "chat": "claude@work/opus:high",
     "details": true,
     "every_epic": true,
-    "flow": "git+https://git.example/x/y@v1#sub:main",
+    "flow": "git.example/x/y//sub@v1:main",
     "flows": [
      "./f.py:main",
-     "git+https://git.example/x/y@v1#sub:main"
+     "git.example/x/y//sub@v1:main"
     ],
     "harness_sessions": true,
     "ice_servers": [
@@ -1227,7 +1227,7 @@
   },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\nspelling = 2\nai_chan = \"claude/opus:low\"\nlisten = [\"tcp://127.0.0.1:0\", \"tcp://[::1]:65535\", \"p2p\"]\ndetails = true\nharness_sessions = true\nevery_epic = true\n\n[workspaces.\"<root>/project\"]\nflow = \"git+https://git.example/x/y@v1#sub:main\"\n\n[workspaces.\"<root>/project\".chat]\nagent = \"claude@work/opus:high\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\"]\nprofile_environment = true\nbackup = [\"one\", \"gone\"]\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".agents]\nbuilder = \"claude/opus:auto\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".envs]\nbox = \"ssh@lab/x\"\nnone = \"local\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".params]\nn = 1\nx = 1.5\nall = [1, \"two\", {three = [true]}]\n\"\" = \"\"\n\n[workspaces.\"<root>/project\".flows.\"git+https://git.example/x/y@v1#sub:main\".agents]\n\n[workspaces.\"<root>/project\".flows.\"git+https://git.example/x/y@v1#sub:main\".budget]\ncost = \"Infinity\"\noutput_tokens = 7\ngraceful = true\n[workspaces.\"<root>/home\".chat]\nagent = \"claude/a/b:c\"\n[backup]\ndefaults = [\"one\"]\n\n[[backup.targets]]\nname = \"one\"\nurl = \"u\"\nbranch = \"main\"\npolicies = [\"session\"]\nevery = 1\n[[ice_servers]]\nurls = \"turn:c\"\nusername = \"me\"\ncredential = \"new\"\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[notifications]\nkinds.done = false\nkinds.failed = true\nkinds.stopped = true\nkinds.asked = false\nkinds.listening = true\nsystem = false\n\n[tui]\ntheme = \"nord\"\nappearance = \"dark\"\nextra = 1\nlanguage = \"zh-Hans\"\n"
+   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nchat.prefer = \"flow\"\nspelling = 2\nai_chan = \"claude/opus:low\"\nlisten = [\"tcp://127.0.0.1:0\", \"tcp://[::1]:65535\", \"p2p\"]\ndetails = true\nharness_sessions = true\nevery_epic = true\n\n[workspaces.\"<root>/project\"]\nflow = \"git.example/x/y//sub@v1:main\"\n\n[workspaces.\"<root>/project\".chat]\nagent = \"claude@work/opus:high\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\"]\nprofile_environment = true\nbackup = [\"one\", \"gone\"]\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".agents]\nbuilder = \"claude/opus:auto\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".envs]\nbox = \"ssh@lab/x\"\nnone = \"local\"\n\n[workspaces.\"<root>/project\".flows.\"./f.py:main\".params]\nn = 1\nx = 1.5\nall = [1, \"two\", {three = [true]}]\n\"\" = \"\"\n\n[workspaces.\"<root>/project\".flows.\"git.example/x/y//sub@v1:main\".agents]\n\n[workspaces.\"<root>/project\".flows.\"git.example/x/y//sub@v1:main\".budget]\ncost = \"Infinity\"\noutput_tokens = 7\ngraceful = true\n[workspaces.\"<root>/home\".chat]\nagent = \"claude/a/b:c\"\n[backup]\ndefaults = [\"one\"]\n\n[[backup.targets]]\nname = \"one\"\nurl = \"u\"\nbranch = \"main\"\npolicies = [\"session\"]\nevery = 1\n[[ice_servers]]\nurls = \"turn:c\"\nusername = \"me\"\ncredential = \"new\"\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[notifications]\nkinds.done = false\nkinds.failed = true\nkinds.stopped = true\nkinds.asked = false\nkinds.listening = true\nsystem = false\n\n[tui]\ntheme = \"nord\"\nappearance = \"dark\"\nextra = 1\nlanguage = \"zh-Hans\"\n"
   }
  },
  "told": []

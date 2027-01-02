@@ -20,9 +20,8 @@ fn said(value: &Value) -> String {
     value.as_str().map_or_else(|| spelled(value), str::to_owned)
 }
 
-/// The flow a write sets up and what with, where it does. Only a flow given by where it is, which
-/// is neither looked for nor loaded: what is offered by its name is set up by who knows what it
-/// declares.
+/// The flow a write sets up and what with, where it does: one named by a path or an id, which is
+/// neither looked for nor loaded.
 pub fn keyed(places: &Places, params: &Value) -> Result<Option<(String, SetUp)>, RpcError> {
     let (flow, sent) = match (params["flow"].as_str(), params.get("remembered")) {
         (None, None) => return Ok(None),
@@ -30,10 +29,6 @@ pub fn keyed(places: &Places, params: &Value) -> Result<Option<(String, SetUp)>,
         _ => return Err(refused("flow and remembered are sent together.")),
     };
     refs::check(&flow).map_err(|why| refused(format!("{why}.")))?;
-    if !refs::placed(&flow) {
-        let why = format!("{flow} is set up with flows.setup, which knows what it declares.");
-        return Err(refused(why));
-    }
     let given = sent
         .as_object()
         .ok_or_else(|| refused("remembered is an object."))?;

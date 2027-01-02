@@ -43,6 +43,9 @@ from textual.widgets.option_list import Option
 from hmz.tui import humanfia
 from hmz.tui.asking import Field, _read, _typed, fields, valued
 from hmz.tui.dropdown import Value
+from hmz.tui.flows.menu import machine_of
+from hmz.tui.flows.questions import Names
+from hmz.tui.flows.refs import fetched, runs_there
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 from hmz.tui.pick.form import _STEPS, _WRITES, Form, Question
 from hmz.tui.pick.marks import _APART_MARK, _NO, _YES, Drop
@@ -69,6 +72,9 @@ _TOKENS = f"{_APART_MARK}tokens"
 _PROFILE_FLOW = f"{_APART_MARK}profile-flow"
 _PROFILE_ENVIRONMENT = f"{_APART_MARK}profile-environment"
 _RESUME = f"{_APART_MARK}resume"
+#: The row a flow picked is loaded from, and the value of the flow row a flow is typed from.
+_LOAD = f"{_APART_MARK}load"
+_TYPE = f"{_APART_MARK}type"
 
 #: What the rows a flow brings are put up under, before the name of what each is about: an
 #: agent role, an environment role, a param, a backup target.
@@ -225,6 +231,9 @@ class NewEpic(Form[None]):
         self._read_for: str | None = None
         self._flows: list[dict[str, Any]] = []
         self._declared: dict[str, Any] | None = None
+        #: Whether the flow picked was loaded -- its code fetched and run, on the key that says
+        #: so -- rather than read off its hmz.toml alone.
+        self._loaded = False
         #: The environment roles that are where the flow runs, but for these: each was given a
         #: place, and is answered for as any other is.
         self._put: set[str] = set()
@@ -296,9 +305,29 @@ class NewEpic(Form[None]):
             Question(
                 _FLOW,
                 t("Flow"),
-                str(declared.get("description") or ""),
+                "\n".join(
+                    one
+                    for one in (
+                        str(declared.get("description") or ""),
+                        *fetched(declared),
+                    )
+                    if one
+                ),
                 _STEPS,
                 needed=not flow,
+            ),
+            *(
+                [
+                    Question(
+                        _LOAD,
+                        t("Load"),
+                        runs_there(flow, machine_of(LOCAL_DAEMON)),
+                        _STEPS,
+                        needed=True,
+                    )
+                ]
+                if flow and declared and not self._loaded
+                else []
             ),
             t("Environment"),
             Question(
@@ -462,6 +491,8 @@ class NewEpic(Form[None]):
         if one.kind != _WRITES:
             if one.held == _FLOW:
                 return value or t("None")
+            if one.held == _LOAD:
+                return t("not loaded")
             if one.held == _RESUME:
                 return value or t("None")
             if one.held.startswith(_ENV):
@@ -603,7 +634,7 @@ class NewEpic(Form[None]):
         self._waits(t("Reading…"))
         try:
             found, backends, runtimes, settings, nous = await asyncio.gather(
-                self._asked("flows.list", within),
+                self._tried("catalog.list"),
                 self._asked("flows.backends"),
                 self._tried("machines.list"),
                 self._tried("settings.get", within),
@@ -613,7 +644,14 @@ class NewEpic(Form[None]):
             self._fails(why)
             return
         self._read_for = folder
-        self._flows = list(found.get("flows") or ())
+        self._flows = [
+            {
+                "name": str(one.get("id") or ""),
+                "about": str(one.get("description") or ""),
+                "whose": str((one.get("versions") or [""])[0]),
+            }
+            for one in found.get("flows") or ()
+        ]
         self._backends = dict(backends or {})
         self._runtimes = list(runtimes.get("machines") or ())
         backup = cast("dict[str, Any]", settings.get("backup") or {})
@@ -622,18 +660,16 @@ class NewEpic(Form[None]):
         self._nous = [
             str(one["name"]) for one in nous.get("nous") or () if one.get("virtual")
         ]
-        names = [str(one.get("name")) for one in self._flows]
         draft = self._draft
         wanted = next(
             (
                 one
                 for one in (
                     draft.flow if draft is not None else "",
-                    str(found.get("flow") or ""),
+                    str(settings.get("flow") or ""),
                     self._flow(),
-                    names[0] if names else "",
                 )
-                if one in names
+                if one
             ),
             "",
         )
@@ -642,33 +678,50 @@ class NewEpic(Form[None]):
             self._fields = []
             self._typed_in.pop(_FLOW, None)
             self._busy = ""
-            self._wrong = t("No flow installed yet.")
+            self._wrong = t(
+                "Pick a flow the catalogue lists, or type its path or its id."
+            )
             if self._up():
                 self._fill()
             return
         await self._chooses(wanted)
         self._asks_models()
 
-    async def _chooses(self, name: str) -> None:
-        """Takes a flow as the one to start, set up as the folder last set it up."""
+    async def _chooses(self, name: str, *, load: bool = False) -> None:
+        """Takes a flow as the one to start, set up as the folder last set it up.
+
+        Read off its hmz.toml alone (`flows.get` without `load`) until the person presses to
+        load it: nothing of it is fetched or run before.
+
+        Args:
+          name: The flow, by its path or its id.
+          load: Whether to load it: the press of the Load row.
+        """
         folder = self._folder()
         within = {"workspace": folder} if folder else {}
-        self._waits(t("Reading…"))
+        self._waits(t("Loading…") if load else t("Reading…"))
         try:
-            declared = await self._asked("flows.get", {"name": name, **within})
+            declared = await self._asked(
+                "flows.get",
+                {"flow": name, **within, **({"load": True} if load else {})},
+            )
         except _FAILS as why:
             self._fails(why)
             return
         self._declared = dict(declared)
+        self._loaded = load
         self._typed_in[_FLOW] = name
         self._resumed = None
         self._runs = []
         self._problems = {}
         self._wrong = ""
         self._sets_up(cast("dict[str, Any]", declared.get("remembered") or {}))
-        draft, self._draft = self._draft, None
-        if draft is not None and draft.flow == name:
-            # What was left unsaid when the page was last left, over what the folder kept.
+        draft = self._draft
+        if draft is not None and (load or draft.flow != name):
+            self._draft = None
+        if load and draft is not None and draft.flow == name:
+            # What was left unsaid when the page was last left, over what the folder kept:
+            # put once the flow is loaded, as its roles are rows only then.
             self._put |= self._placed(
                 {
                     row.removeprefix(_ENV): said
@@ -827,15 +880,27 @@ class NewEpic(Form[None]):
             return Drop(
                 named,
                 [
+                    *(
+                        Value(
+                            str(one.get("name")),
+                            str(one.get("name")),
+                            str(one.get("about") or ""),
+                            str(one.get("whose") or ""),
+                        )
+                        for one in self._flows
+                    ),
                     Value(
-                        str(one.get("name")),
-                        str(one.get("name")),
-                        str(one.get("about") or ""),
-                        str(one.get("whose") or ""),
-                    )
-                    for one in self._flows
+                        _TYPE, t("Path or id…"), t("a flow typed by its path or its id")
+                    ),
                 ],
                 now,
+            )
+        if row == _LOAD:
+            flow = self._flow()
+            return Drop(
+                named,
+                [Value(_LOAD, t("Load"), runs_there(flow, machine_of(LOCAL_DAEMON)))],
+                "",
             )
         if row.startswith(_AGENT):
             role = next(
@@ -871,9 +936,15 @@ class NewEpic(Form[None]):
         if picked == _MORE:
             self._stays = True
             self._more(row)
+        elif row == _FLOW and picked == _TYPE:
+            self._stays = True
+            self._types()
         elif row == _FLOW:
             self._stays = True
             self._turns_to(picked)
+        elif row == _LOAD:
+            self._stays = True
+            self._turns_to(self._flow(), load=True)
         elif row == _RESUME:
             self._picks_up(picked)
         else:
@@ -882,10 +953,22 @@ class NewEpic(Form[None]):
             self._typed_in[row] = picked
 
     @work(exclusive=True, group="reads")
-    async def _turns_to(self, name: str) -> None:
-        """Turns the page to another flow."""
-        await self._chooses(name)
+    async def _turns_to(self, name: str, *, load: bool = False) -> None:
+        """Turns the page to another flow, or loads the one picked."""
+        await self._chooses(name, load=load)
         self._asks_models()
+
+    @work
+    async def _types(self) -> None:
+        """Asks for a flow by its path or its id, and turns the page to it."""
+        if self.opening():
+            return
+        try:
+            flow = await self.app.push_screen_wait(Names())
+        finally:
+            self.opened()
+        if flow:
+            await self._chooses(flow)
 
     @work
     async def _more(self, row: str) -> None:
@@ -1004,11 +1087,9 @@ class NewEpic(Form[None]):
         problems: dict[str, str] = {}
         flow = self._flow()
         if not flow or self._declared is None:
-            problems[_FLOW] = (
-                t("Pick a flow first.")
-                if self._flows
-                else t("Install a flow first, from Flows.")
-            )
+            problems[_FLOW] = t("Pick a flow first.")
+        elif not self._loaded:
+            problems[_LOAD] = t("Load the flow first.")
         task = typed.get(_TASK, "").strip()
         if not task:
             problems[_TASK] = t("Describe the task")

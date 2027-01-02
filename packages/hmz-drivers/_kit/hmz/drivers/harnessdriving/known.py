@@ -54,7 +54,7 @@ def of(package: Package) -> Described:
 
 
 def _current() -> tuple[Found, Mapping[str, Described]]:
-    where = tuple(str(at) for _, at, _ in places())
+    where = tuple(str(at) for _, at in places())
     moment = time.monotonic()
     with _lock:
         kept = _kept.get("")

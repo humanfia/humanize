@@ -8,12 +8,9 @@ use serde::{Deserialize, Serialize};
 use super::{DiscoveredPlugin, Kind, PluginManifest, own, there};
 use crate::api::workspace::resolved;
 use crate::catalog::archive::opened;
-use crate::catalog::installing::RECORD;
 use crate::catalog::manifest::Manifest;
 use crate::catalog::manifest::requirement::runs_on;
 use crate::catalog::scan::{Skipped, scan};
-use crate::catalog::source::name_of;
-use crate::catalog::verses::directories;
 use crate::places::Places;
 use crate::walking::{unwalkable, walk};
 
@@ -21,9 +18,6 @@ use crate::walking::{unwalkable, walk};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Installed {
     pub id: String,
-    /// The flowverse it was installed out of, or "" for one given by a path or a URL.
-    #[serde(default)]
-    pub verse: String,
     #[serde(default = "current")]
     pub version: String,
     /// The commit it was copied out of, or "" for what is no repository.
@@ -31,7 +25,7 @@ pub struct Installed {
     pub commit: String,
     #[serde(default)]
     pub url: String,
-    /// The directory it was copied out of, of its repository or its flowverse.
+    /// The directory it was copied out of, of its repository.
     #[serde(default)]
     pub path: String,
 }
@@ -44,10 +38,8 @@ fn current() -> String {
 #[derive(Debug, Clone)]
 pub struct Driver {
     /// Its manifest, the directory holding it, an archive unpacked, and the place it is in:
-    /// `user`, `flowverse` or `builtin`.
+    /// `user` or `builtin`.
     pub plugin: DiscoveredPlugin,
-    /// The flowverse it was installed out of, "" for any other place.
-    pub verse: String,
     /// Its directory, or the archive holding it.
     pub at: PathBuf,
     /// None for one put there by hand, and for each of Humanize's own.
@@ -103,38 +95,30 @@ pub fn user(places: &Places, kind: Kind) -> PathBuf {
     places.data.join(kind.dir())
 }
 
-/// The directory each flowverse's drivers of a kind are in, and the flowverse.
-fn theirs(places: &Places, kind: Kind) -> Vec<(PathBuf, String)> {
-    let verses = directories(&places.flowverses_dir()).into_iter();
-    verses
-        .map(|one| (one.join(kind.dir()), name_of(&one)))
-        .collect()
-}
+/// What each installed copy records it was installed from.
+pub const RECORD: &str = ".installed.json";
 
 /// The record in a directory, or None where there is none to be read.
 pub fn recorded(at: &Path) -> Option<Installed> {
     serde_json::from_slice(&std::fs::read(at.join(RECORD)).ok()?).ok()
 }
 
-/// Every driver in the user's place, each flowverse's and Humanize's own, the nearest first. What
+/// Every driver in the user's place and Humanize's own, the nearest first. What
 /// Humanize's own are is known without them. One that does not run on all Pythons is held to the one
 /// there is, where there is one: none is made to look for drivers.
 pub fn drivers(places: &Places, kind: Kind) -> Found {
     let python = LazyCell::new(|| there(places).map(|one| one.version));
-    let mut searched = vec![("user", user(places, kind), String::new())];
-    let theirs = theirs(places, kind).into_iter();
-    searched.extend(theirs.map(|(at, verse)| ("flowverse", at, verse)));
-    searched.push(("builtin", PathBuf::new(), String::new()));
+    let searched = [("user", user(places, kind)), ("builtin", PathBuf::new())];
 
     let mut found = Found::default();
-    for (origin, place, verse) in searched {
+    for (origin, place) in searched {
         let (entries, skipped) = match origin {
             "builtin" => own::manifests(places, kind),
             _ => {
                 let (entries, skipped) = scan(&place, &[kind.as_str()], &[]);
                 let entries = entries.into_iter().filter_map(|one| match one.manifest {
                     Manifest::Package(said) => Some((one.at, *said)),
-                    Manifest::Flowverse(_) | Manifest::Ref(_) => None,
+                    _ => None,
                 });
                 (entries.collect(), skipped)
             }
@@ -167,7 +151,6 @@ pub fn drivers(places: &Places, kind: Kind) -> Found {
                     origin: origin.to_owned(),
                     root,
                 },
-                verse: verse.clone(),
                 at,
                 installed,
             };
@@ -305,23 +288,17 @@ fn shell(said: &str) -> String {
     format!("'{}'", said.replace('\'', r#"'"'"'"#))
 }
 
-/// Every directory an install put a driver of an id in, the nearest first: the user's, then each
-/// flowverse's, or that of `verse` alone. Told by its record, whether or not it can be used now.
-pub fn installed(places: &Places, kind: Kind, id: &str, verse: &str) -> Vec<PathBuf> {
+/// The directory an install put a driver of an id in, the user's: told by its record, whether or not
+/// it can be used now.
+pub fn installed(places: &Places, kind: Kind, id: &str) -> Vec<PathBuf> {
     // An id is one name, never a way to another directory.
     let plain = |one: char| matches!(one, 'a'..='z' | '0'..='9' | '-');
     if id.is_empty() || !id.chars().all(plain) {
         return Vec::new();
     }
-    let mut all = Vec::new();
-    if verse.is_empty() {
-        all.push(user(places, kind));
-    }
-    let theirs = theirs(places, kind).into_iter();
-    all.extend(theirs.filter_map(|(at, name)| (verse.is_empty() || name == verse).then_some(at)));
-    let all = all.into_iter().map(|place| place.join(id));
-    all.filter(|at| recorded(at).is_some_and(|one| one.id == id))
-        .collect()
+    let at = user(places, kind).join(id);
+    let kept = recorded(&at).is_some_and(|one| one.id == id);
+    kept.then_some(at).into_iter().collect()
 }
 
 #[cfg(test)]

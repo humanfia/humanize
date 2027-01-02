@@ -11,6 +11,7 @@ import contextlib
 import os
 import shlex
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -26,10 +27,10 @@ from hmz.sdk._internal.rpc import (
 )
 from tests.support.doubles_core import AGENT, MODEL, declare, install, started
 from tests.support.doubles_daemon import dialed, until, written
+from tests.support.integration import loop
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
@@ -95,19 +96,26 @@ def _run_refuses(project: Path, capsys: pytest.CaptureFixture[str], *argv: str) 
     return said.removeprefix("hmz run: error: ")
 
 
-def test_a_workspace_lists_its_flows_and_the_backends_installed(
+def _ref(flow: str) -> str:
+    """The ref of the one entry point of a flow named by an absolute path."""
+    return f"{Path(flow).resolve()}:main"
+
+
+def test_a_flow_named_by_its_path_is_read_and_the_backends_installed(
     client: Client, project: Path
 ) -> None:
-    listed = client.call("flows.list", workspace=str(project))
-    names = {one["name"] for one in listed["flows"]}
-    assert {"goal", "ralph_loop"} <= names
-    # A chat is no flow, and is not offered as one (Section 17.1 of daemon/agents.md).
-    assert "chat" not in names
-    assert listed["running"] == []
-
-    goal = client.call("flows.get", workspace=str(project), name="goal")
-    assert goal["name"] == "goal"
+    goal = client.call(
+        "flows.get", workspace=str(project), flow=loop("goal"), load=True
+    )
+    assert goal["ref"] == _ref(loop("goal"))
+    assert goal["name"] == "Goal"
     assert "worker" in [one["name"] for one in goal["agents"]]
+
+    # Without `load`, what its `hmz.toml` says alone: its code is not read.
+    said = client.call("flows.get", workspace=str(project), flow=loop("goal"))
+    assert (said["ref"], said["name"]) == (_ref(loop("goal")), "Goal")
+    assert said["agents"] is None
+    assert said["params"] is None
 
     backends = client.call("flows.backends")
     assert set(backends) == {"clis", "installable", "adding", "envs", "swarms"}
@@ -115,13 +123,27 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     assert isinstance(backends["clis"]["claude"]["ready"], bool)
     assert backends["adding"]["claude"]
 
-    missing = client.refused("flows.get", workspace=str(project), name="./elsewhere")
+    missing = client.refused("flows.get", workspace=str(project), flow="./elsewhere")
     assert missing.code == Code.NOT_FOUND
-    assert missing.message == "./elsewhere is not a flow on offer here."
 
-    relative = client.refused("flows.list", workspace="project")
+    relative = client.refused("flows.get", workspace="project", flow=loop("goal"))
     assert relative.code == Code.REFUSED
     assert relative.message == "Say the workspace as a whole path, not project."
+
+
+@pytest.mark.parametrize("flow", ["goal", "@local/goal", "goal:main", ":main"])
+def test_a_flow_that_is_no_path_and_no_id_is_refused_with_the_forms(
+    client: Client, project: Path, flow: str
+) -> None:
+    for method, params in (
+        ("flows.get", {}),
+        ("flows.params", {"params": {}}),
+        ("flows.check", {"budget": {"cost": 1}}),
+        ("flows.setup", {"idem": "setup"}),
+    ):
+        refused = client.refused(method, workspace=str(project), flow=flow, **params)
+        assert refused.code == Code.REFUSED, method
+        assert "github.com/" in refused.message, method
 
 
 #: A flow of the workspace's own whose one environment asks for a machine with a GPU.
@@ -153,37 +175,10 @@ async def sized(
 """
 
 
-def test_a_missing_install_is_explained_before_the_workspace_copy(
-    client: Client, project: Path, tmp_path: Path
-) -> None:
-    catalog = tmp_path / "catalog"
-    local = project / ".hmz" / "flows"
-    for root in (catalog / "flows", local):
-        (root / "sized").mkdir(parents=True)
-        declare(root / "sized", _SIZED)
-    (catalog / "hmz.toml").write_text(
-        'format = "0"\ntype = "flowverse"\nname = "Team"\nflows = "flows"\n'
-    )
-    (local / "team").mkdir()
-    (local / "team" / "hmz.toml").write_text(
-        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{catalog}"\n'
-    )
-    for method, params in (
-        ("flows.get", {"name": "sized"}),
-        ("flows.params", {"flow": "sized"}),
-        ("flows.setup", {"flow": "sized", "idem": "setup"}),
-    ):
-        refused = client.refused(method, workspace=str(project), **params)
-        assert refused.code == Code.NOT_FOUND
-        assert refused.message.index("flowverse team") < refused.message.index(
-            "@local/sized"
-        )
-
-
-def test_parsing_options_loads_no_flow_and_only_an_explicit_name_selects_a_project_flow(
+def test_parsing_options_loads_no_flow_and_only_a_load_reads_its_code(
     client: Client, project: Path
 ) -> None:
-    local = project / ".hmz" / "flows" / "sized"
+    local = project / "flows" / "sized"
     local.mkdir(parents=True)
     marker = project / "loaded"
     (local / "__init__.py").write_text(
@@ -194,31 +189,34 @@ def test_parsing_options_loads_no_flow_and_only_an_explicit_name_selects_a_proje
     read = client.call("flows.parse", workspace=workspace, agents=[f"coder={AGENT}"])
     assert read["agents"][0]["role"] == "coder"
     assert (
-        client.refused("flows.parse", workspace=workspace, flow="@local/sized").code
+        client.refused("flows.parse", workspace=workspace, flow="./flows/sized").code
         == Code.INVALID_PARAMS
     )
-    for method, field, code in (
-        ("flows.get", "name", Code.NOT_FOUND),
-        ("flows.params", "flow", Code.NOT_FOUND),
-        ("flows.check", "flow", Code.REFUSED),
+    for method, code in (
+        ("flows.get", Code.REFUSED),
+        ("flows.params", Code.REFUSED),
+        ("flows.check", Code.REFUSED),
     ):
-        refused = client.refused(method, workspace=workspace, **{field: "sized"})
+        refused = client.refused(method, workspace=workspace, flow="sized")
         assert refused.code == code
-        assert "@local/sized" in refused.message
     assert not marker.exists()
-    client.call("flows.get", workspace=workspace, name="@local/sized")
+    client.call("flows.get", workspace=workspace, flow="./flows/sized")
+    assert not marker.exists()
+    client.call("flows.get", workspace=workspace, flow="./flows/sized", load=True)
     assert marker.exists()
 
 
 def test_an_environment_role_says_what_it_grants_and_the_memory_of_each_gpu(
     client: Client, project: Path
 ) -> None:
-    flows_dir = project / ".hmz" / "flows"
+    flows_dir = project / "flows"
     (flows_dir / "sized").mkdir(parents=True, exist_ok=True)
     (flows_dir / "sized" / "__init__.py").write_text(_SIZED)
     declare(flows_dir / "sized", _SIZED)
 
-    declared = client.call("flows.get", workspace=str(project), name="@local/sized")
+    declared = client.call(
+        "flows.get", workspace=str(project), flow="./flows/sized", load=True
+    )
 
     (box,) = declared["envs"]
     assert box["name"] == "box"
@@ -243,30 +241,17 @@ def test_backends_say_which_cli_is_fallen_back_on_in_the_workspace_named(
 
 
 def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
-    client: Client, project: Path, tmp_path: Path
+    client: Client, tmp_path: Path
 ) -> None:
-    client.call("flows.fork", workspace=str(project), flow="goal")
-    listed = client.call("flows.list", workspace=str(project))["flows"]
-    assert "local" in {one["whose"] for one in listed}
-    mine = next(one["name"] for one in listed if one["whose"] == "local")
+    # Naming no workspace, a flow named by a whole path is read all the same.
+    assert client.call("flows.get", flow=loop("goal"))["ref"] == _ref(loop("goal"))
 
-    # Naming no workspace reads what is on offer whatever the project: none of its own.
-    bare = client.call("flows.list")
-    assert set(bare) == {"flows", "flow", "skipped", "running"}
-    assert {"goal", "ralph_loop"} <= {one["name"] for one in bare["flows"]}
-    assert "local" not in {one["whose"] for one in bare["flows"]}
-    assert client.call("flows.get", name="goal")["name"] == "goal"
-    assert client.call("flows.get", workspace=str(project), name=mine)["name"] == mine
-    assert client.refused("flows.get", name=mine).code == Code.NOT_FOUND
-
-    # A directory since removed is a workspace with no flows of its own, not a refusal.
+    # A directory since removed is a workspace a flow is read for, not a refusal.
     gone = tmp_path / "gone"
-    removed = client.call("flows.list", workspace=str(gone))
-    assert {"goal", "ralph_loop"} <= {one["name"] for one in removed["flows"]}
-    assert "local" not in {one["whose"] for one in removed["flows"]}
-    assert client.call("flows.get", workspace=str(gone), name="goal")["name"] == "goal"
-    for method in ("flows.fork", "flows.setup", "flows.check"):
-        missing = client.refused(method, workspace=str(gone), flow="goal")
+    read = client.call("flows.get", workspace=str(gone), flow=loop("goal"))
+    assert read["ref"] == _ref(loop("goal"))
+    for method in ("flows.setup", "flows.check"):
+        missing = client.refused(method, workspace=str(gone), flow=loop("goal"))
         assert missing.code == Code.NOT_FOUND
         assert missing.message == f"There is no directory {gone}."
 
@@ -294,7 +279,7 @@ async def edited(task, *, agents, envs, params, ctx):
 def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
     client: Client, project: Path
 ) -> None:
-    flows = project / ".hmz" / "flows"
+    flows = project / "flows"
     flows.mkdir(parents=True)
     written(flows, "edited", _EDITED)
     at = flows / "edited"
@@ -313,10 +298,10 @@ def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
             (at / name).write_text(text)
             os.utime(at / name, (1_000_000_000, 1_000_000_000))
 
-    named = {"workspace": str(project), "flow": "@local/edited"}
+    named = {"workspace": str(project), "flow": "./flows/edited"}
     for number in (1, 2, 3):
         edits(number)
-        got = client.call("flows.get", workspace=str(project), name="@local/edited")
+        got = client.call("flows.get", **named, load=True)
         assert got["description"] == f"It is number {number}."
         assert got["params"]["properties"]["size"]["default"] == number
         assert client.call("flows.params", **named, params={})["params"] == {
@@ -327,7 +312,7 @@ def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
 
     # What a check was told is not gone by once the flow is another.
     edits(4)
-    Hmz(project).run("@local/edited", "x", budget={"cost": 1}).run()
+    Hmz(project).run("./flows/edited", "x", budget={"cost": 1}).run()
     assert (project / "ran").read_text() == "4 4"
 
 
@@ -337,17 +322,17 @@ def test_a_line_checks_as_hmz_run_would_without_starting_anything(
     checked = client.call(
         "flows.check",
         workspace=str(project),
-        flow="goal",
+        flow=loop("goal"),
         agents={"worker": AGENT},
         # A limit every model can be held to, priced or not.
         budget={"duration": 3600},
     )
 
-    assert checked["flow"] == "goal"
+    assert checked["ref"] == _ref(loop("goal"))
     # A check says nothing of chats, which are no flows.
     assert "chats" not in checked
     assert checked["names"]["worker"]
-    assert checked["declared"]["name"] == "goal"
+    assert checked["declared"]["name"] == "Goal"
     assert checked["unreadable"] == ""
     assert not started(tmp_path)
 
@@ -372,44 +357,27 @@ def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
     )
 
     assert checked["flow"] == "./done"
-    assert checked["ref"] == "done:done"
+    assert checked["ref"] == f"{project.resolve() / 'done'}:main"
 
 
 @pytest.mark.parametrize(
-    ("argv", "said"),
+    ("flow", "argv", "said"),
     [
+        ("ralph_loop", ["-a", f"agent={AGENT}", "work"], {"agents": {"agent": AGENT}}),
         (
-            ["-f", "ralph_loop", "-a", f"agent={AGENT}", "work"],
-            {"flow": "ralph_loop", "agents": {"agent": AGENT}},
+            "goal",
+            ["-a", f"worker={AGENT},stranger={AGENT}", "-p", "budget.cost=1", "hello"],
+            {"agents": {"worker": AGENT, "stranger": AGENT}, "budget": {"cost": 1}},
         ),
         (
+            "goal",
+            ["-a", f"worker={NOBODY}", "-p", "budget.cost=1", "hello"],
+            {"agents": {"worker": NOBODY}, "budget": {"cost": 1}},
+        ),
+        ("./no_such_flow", ["-p", "budget.cost=1", "work"], {"budget": {"cost": 1}}),
+        (
+            "goal",
             [
-                "-f",
-                "goal",
-                "-a",
-                f"worker={AGENT},stranger={AGENT}",
-                "-p",
-                "budget.cost=1",
-                "hello",
-            ],
-            {
-                "flow": "goal",
-                "agents": {"worker": AGENT, "stranger": AGENT},
-                "budget": {"cost": 1},
-            },
-        ),
-        (
-            ["-f", "goal", "-a", f"worker={NOBODY}", "-p", "budget.cost=1", "hello"],
-            {"flow": "goal", "agents": {"worker": NOBODY}, "budget": {"cost": 1}},
-        ),
-        (
-            ["-f", "./no_such_flow", "-p", "budget.cost=1", "work"],
-            {"flow": "./no_such_flow", "budget": {"cost": 1}},
-        ),
-        (
-            [
-                "-f",
-                "goal",
                 "-a",
                 f"worker={AGENT}",
                 "-p",
@@ -418,12 +386,7 @@ def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
                 "nowhere",
                 "x",
             ],
-            {
-                "flow": "goal",
-                "agents": {"worker": AGENT},
-                "budget": {"cost": 1},
-                "backup": ["nowhere"],
-            },
+            {"agents": {"worker": AGENT}, "budget": {"cost": 1}, "backup": ["nowhere"]},
         ),
     ],
 )
@@ -432,13 +395,15 @@ def test_a_line_is_refused_in_the_words_hmz_run_refuses_it(
     project: Path,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    flow: str,
     argv: list[str],
     said: dict[str, Any],
 ) -> None:
-    refused = client.refused("flows.check", workspace=str(project), **said)
+    named = flow if flow.startswith("./") else loop(flow)
+    refused = client.refused("flows.check", workspace=str(project), flow=named, **said)
 
     assert refused.code == Code.REFUSED
-    assert refused.message == _run_refuses(project, capsys, *argv)
+    assert refused.message == _run_refuses(project, capsys, "-f", named, *argv)
     assert not started(tmp_path)
 
 
@@ -507,18 +472,6 @@ def test_a_workspace_is_written_down_and_forgotten(
 
     gone = client.refused("workspaces.add", workspace=str(project / "nowhere"))
     assert gone.code == Code.NOT_FOUND
-
-    verses = client.call("flowverses.list")
-    assert set(verses) == {"verses", "installed", "updates", "skipped"}
-    official = verses["verses"][0]
-    assert (official["name"], official["source"], official["origin"]) == (
-        "official",
-        "git",
-        "builtin",
-    )
-    unknown = client.refused("flowverses.get", name="nowhere")
-    assert unknown.code == Code.NOT_FOUND
-    assert unknown.message == "There is no flowverse nowhere."
 
 
 #: A flow of no agents, which ends done, or failed where its task says to.

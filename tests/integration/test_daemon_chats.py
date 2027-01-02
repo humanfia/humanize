@@ -260,9 +260,6 @@ def test_a_chat_nobody_reads_is_held_for_a_minute_and_then_folds_away_by_itself(
 def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     workspace: Path,
 ) -> None:
-    offered = workspace / ".hmz" / "flows"
-    offered.mkdir(parents=True)
-    written(offered, "waits", WAITS)
     link, heard, slot, name = _chat(workspace, "remember teal")
     assert name
 
@@ -285,7 +282,6 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     # The harness's own first, as it lists them, then what hmz serves, then the flows.
     kinds = [source for _, _, source in named]
     assert kinds == sorted(kinds, key=("native", "hmz", "flow").index)
-    assert ("$", "@local/waits", "flow") in named
     natives = named[: kinds.count("native")]
     assert natives[:3] == [
         ("/", "compact", "native"),

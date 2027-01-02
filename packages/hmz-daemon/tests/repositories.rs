@@ -10,8 +10,6 @@ mod ids;
 mod mirrors;
 #[path = "repositories/others.rs"]
 mod others;
-#[path = "repositories/refs.rs"]
-mod refs;
 mod written;
 
 use std::cell::Cell;
@@ -201,22 +199,6 @@ impl Home {
         self.starts_by(self.env.cmd())
     }
 
-    /// The same, with nothing else given, and what it logs in a file made new.
-    fn starts_logging(&self, log: &Path) -> (DaemonGuard, RpcClient) {
-        let to = std::fs::File::create(log).unwrap();
-        let daemon = self.env.spawn_logging(self.env.cmd(), to.into());
-        let mut client = RpcClient::connect(&self.env.sock());
-        assert!(client.hello().get("result").is_some());
-        (daemon, client)
-    }
-
-    /// The clone of the one flowverse of a name.
-    fn clone_of(&self, name: &str) -> PathBuf {
-        let clones = self.env.data.join("hmz/flowverses").join(name);
-        let mut all = clones.join("clones").read_dir().unwrap();
-        all.next().unwrap().unwrap().path()
-    }
-
     fn starts_by(&self, command: Command) -> (DaemonGuard, RpcClient) {
         self.starts_saying(command, Stdio::null())
     }
@@ -259,18 +241,6 @@ impl Home {
             }
         }
         all
-    }
-
-    /// Asks for a flow of a flowverse in a directory to be installed, whose one role names skills.
-    fn installs(&self, client: &mut RpcClient, id: &str, skills: &[String]) -> Value {
-        let verse = self.at("theirs");
-        if !verse.exists() {
-            put(&verse.join("hmz.toml"), VERSE);
-            client.does("flowverses.add", json!({ "url": verse }));
-        }
-        flow(&verse.join(id), id, skills);
-        let flow = format!("@theirs/{id}");
-        client.call("flowverses.install", json!({ "flow": flow }))
     }
 
     /// Runs an epic of a flow that is not installed, whose one role names skills, to its end.
@@ -356,19 +326,14 @@ fn a_git_is_told_by_who_named_its_repository() {
     ]);
     let (_daemon, mut client) = home.starts();
 
-    // What the user names is told all of it, and so is what looks at a clone of it.
+    // What the user names is told all of it: a driver the user installs from a repository.
     let named = home.at("named");
-    put(&named.join("hmz.toml"), VERSE);
-    flow(&named.join("x"), "x", &[]);
+    driver(&named, "named");
     commits(&named);
     let url = format!("git+ssh://git@host.example{}", named.display());
-    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
-    client.does("flowverses.fetch", json!({ "name": "named" }));
-    client.does("flowverses.install", json!({ "flow": "@named/x" }));
+    client.does("envdrivers.install", json!({ "source": url }));
     let told = home.told();
-    for asked in ["clone --depth", " fetch "] {
-        assert!(told.iter().any(|one| one.asked.contains(asked)), "{asked}");
-    }
+    assert!(!told.is_empty(), "no git was started for the driver");
     for one in told {
         let wrong = wrong(
             &one,
@@ -422,15 +387,8 @@ fn a_git_is_told_by_who_named_its_repository() {
         };
         hosts.map(one).to_vec()
     };
-    // Those of a repository not here yet, and then.
+    // Those of a repository not here yet, and then, as a flow starts.
     let asks: [(&str, &[&str]); 2] = [("one", &[" clone "]), ("two", &[" fetch ", " reset "])];
-    let skills = urls("installed-");
-    for (id, asks) in asks {
-        let said = home.installs(&mut client, id, &skills);
-        assert!(said.get("result").is_some(), "{said}");
-        checks("installed-", asks);
-    }
-    // The same as a flow that is not installed starts.
     let skills = urls("started-");
     for (_, asks) in asks {
         let ended = home.runs(&mut client, &skills);
@@ -456,9 +414,9 @@ fn a_proxy_in_small_letters_is_asked() {
         line
     });
     let (_daemon, mut client) = home.starts();
-    let url = "git+https://host.example/verse";
-    let said = client.call("flowverses.add", json!({ "url": url }));
-    assert_eq!(said["error"]["code"], 400, "{said}");
+    let url = "git+https://host.example/driver";
+    let said = client.call("envdrivers.install", json!({ "source": url }));
+    assert!(said.get("error").is_some(), "{said}");
     let asked = asked.join().unwrap();
     assert!(asked.starts_with("CONNECT host.example:443 "), "{asked}");
 }
@@ -594,7 +552,7 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
     let mut home = Home::new();
     home.skills("srv/skills");
     let verse = home.at("srv/verse");
-    put(&verse.join("hmz.toml"), VERSE);
+    driver(&verse, "verse");
     commits(&verse);
     let host = Host::of(&home);
     std::fs::create_dir(home.at("asked")).unwrap();
@@ -631,8 +589,6 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
             .map(|(name, value)| ((*name).to_owned(), value.clone()));
         home.given = given.chain([host.trusted()]).collect();
         let (mut daemon, mut client) = home.starts();
-        let said = home.installs(&mut client, &format!("x{at}"), skills);
-        assert_eq!(said["error"]["code"], 400, "{at}: {said}");
         let ended = home.runs(&mut client, skills);
         assert_ne!(ended["how"], "done", "{at}: {ended}");
         assert_eq!(host.heard(), [""; 0], "{at}");
@@ -640,11 +596,11 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
         assert_eq!(asked, 0, "{at}: a program was asked for a password");
 
         let named = "git+https://elsewhere.example/verse";
-        client.does("flowverses.add", json!({ "url": named, "name": "named" }));
+        client.call("envdrivers.install", json!({ "source": named }));
         let heard = host.heard();
         assert!(heard.contains(&"Basic dG9rZW46dG9rZW4=".to_owned()), "{at}");
         assert_eq!(heard.contains(&"token".to_owned()), at < 2);
-        client.does("flowverses.remove", json!({ "name": "named" }));
+        client.call("envdrivers.remove", json!({ "id": "verse" }));
         std::fs::remove_dir_all(home.at("asked")).unwrap();
         std::fs::create_dir(home.at("asked")).unwrap();
         daemon.kill();
@@ -672,28 +628,23 @@ fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
         home.given = BTreeMap::from([(name.to_owned(), "token".to_owned()), host.trusted()]);
         let (_daemon, mut client) = home.starts();
         let theirs = ["https://github.company.example/me/private#private".to_owned()];
-        let said = home.installs(&mut client, "theirs", &theirs);
-        assert_eq!(said["error"]["code"], 400, "{name}: {said}");
+        let ended = home.runs(&mut client, &theirs);
+        assert_ne!(ended["how"], "done", "{name}: {ended}");
         let is_told = |host: &Host| host.heard().contains(&"Basic eDp0b2tlbg==".to_owned());
         assert!(!is_told(&host), "another host was told {name}");
         let ours = ["https://github.com/me/private#private".to_owned()];
-        let said = home.installs(&mut client, "ours", &ours);
-        let installed = home.env.data.join("hmz/flowverses/theirs/installed/ours");
-        let is_there = installed.join("skills/private/SKILL.md").is_file();
+        let ended = home.runs(&mut client, &ours);
         let is_githubs = name == "GH_TOKEN";
         assert_eq!(
-            (is_there, is_told(&host)),
+            (ended["how"] == "done", is_told(&host)),
             (is_githubs, is_githubs),
-            "{said}"
+            "{ended}"
         );
-        if is_githubs {
-            assert_eq!(home.runs(&mut client, &ours)["how"], "done");
-        }
     }
 }
 
 /// REQ-DAEMON-047 (A skill over plain http): a flow that names a skill by a scheme nothing protects
-/// is neither installed nor started, and no git is started for it.
+/// is not started, and no git is started for it.
 #[test]
 fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
     let mut home = Home::new();
@@ -712,17 +663,14 @@ fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
         (format!("https::http://{at}/skills#one"), "https::"),
         (format!("ext::touch {}#one", mark.display()), "ext::"),
     ];
-    for (number, (url, scheme)) in all.into_iter().enumerate() {
+    for (url, scheme) in all {
         let skills = [url];
+        let ended = home.runs(&mut client, &skills);
+        assert_eq!(ended["how"], "refused", "{ended}");
         let refused =
             format!("{scheme} is refused, as nothing protects it on the way: https, ssh or file");
-        let said = home.installs(&mut client, &format!("x{number}"), &skills);
-        assert_eq!(said["error"]["code"], 400, "{said}");
-        let why = said["error"]["message"].as_str().unwrap();
-        assert!(why.contains(&refused) && !why.contains("me:key"), "{why}");
-        let ended = home.runs(&mut client, &skills);
-        // What the double of a flow does not repeat is why; `flow::skills` holds that.
-        assert_eq!(ended["how"], "failed", "{ended}");
+        let why = ended["why"].as_str().unwrap_or_default();
+        assert!(why.contains(&refused), "{ended}");
         assert!(!ended.to_string().contains("me:key"), "{ended}");
         for one in home.told() {
             let is_fetching = ["clone", "fetch"].map(|ask| one.asked.contains(ask));
@@ -732,107 +680,6 @@ fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
     let nobody = host.accept().unwrap_err().kind();
     assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
     assert!(!mark.exists());
-}
-
-/// REQ-DAEMON-047 (A skill over plain http): the skills a role type sets are fetched as the flow is
-/// installed, or refused then; what the flow's parameters call so is no skill of a role,
-/// and what a role sets by the name before is told in the log, with the name to write.
-#[test]
-fn req_daemon_047_the_skills_of_roles_alone_are_fetched_as_a_flow_is_installed() {
-    let home = Home::new();
-    let url = |name: &str| {
-        let at = home.skills(&format!("srv/{name}"));
-        let skill = at.file_name().unwrap().to_str().unwrap();
-        format!("file://{}#{skill}", at.display())
-    };
-    let [one, two, three, other] = ["one", "two", "three", "others/one"].map(url);
-    let whole = one.strip_suffix("#one").unwrap().to_owned();
-    let log = home.at("log");
-    let to = std::fs::File::create(&log).unwrap();
-    let (_daemon, mut client) = home.starts_saying(home.env.cmd(), to.into());
-    // The flowverse is added with the first flow of it.
-    home.installs(&mut client, "first", &[]);
-    let mut installs = |id: &str, source: &str| {
-        put(&home.at("theirs").join(id).join("__init__.py"), source);
-        home.installs(&mut client, id, &[])
-    };
-    let head = "from typing import ClassVar\nfrom hmz.flows import Agent, FlowParams\n";
-    let all = [
-        (
-            "plain",
-            format!("class A(Agent):\n    skills = ('{one}',)\n"),
-            vec![(&one, "one")],
-        ),
-        (
-            "typed",
-            format!(
-                "class A(Agent):\n    skills: ClassVar[tuple[str, ...]] = (\n        '{one}',\n    )\n"
-            ),
-            vec![(&one, "one")],
-        ),
-        (
-            "before",
-            format!("class A(Agent):\n    _skills = ('{one}',)\n    _permission = None\n"),
-            vec![],
-        ),
-        (
-            "inherited",
-            format!(
-                "class Base:\n    skills = ('{one}',)\nclass A(Base, Agent):\n    pass\n\
-                 class B(A):\n    skills = ('{two}',)\n\
-                 class C(Agent):\n    skills = ('{three}',)\n"
-            ),
-            vec![(&one, "one"), (&two, "two"), (&three, "three")],
-        ),
-        (
-            "shared",
-            format!(
-                "class A(Agent):\n    skills = ('{whole}',)\n\
-                 class B(Agent):\n    skills = ('{one}', '{other}')\n"
-            ),
-            // The flow has room for one of a name: that of another repository is fetched as it runs.
-            vec![(&whole, "one"), (&one, "one")],
-        ),
-        (
-            "params",
-            "class Params(FlowParams):\n    skills: str = 'http://host.example/skills#one'\n\
-             class More(Params):\n    skills: str = 'http://host.example/skills#two'\n"
-                .to_owned(),
-            vec![],
-        ),
-    ];
-    for (id, source, urls) in all {
-        let said = installs(id, &format!("{head}{source}"));
-        let brought = urls
-            .iter()
-            .map(|(url, name)| ((*url).clone(), json!([name])));
-        let expected = Value::Object(brought.collect());
-        assert_eq!(
-            said["result"]["touched"][0]["skills"], expected,
-            "{id}: {said}"
-        );
-        let at = home.env.data.join("hmz/flowverses/theirs/installed");
-        for (url, name) in &urls {
-            let card = at.join(id).join("skills").join(name).join("SKILL.md");
-            let says = std::fs::read_to_string(card).unwrap();
-            assert_eq!(says, format!("srv/{name}"), "{id}: {url}");
-        }
-    }
-    let told = std::fs::read_to_string(&log).unwrap();
-    let told: Vec<&str> = told.lines().filter(|line| line.contains("read:")).collect();
-    let says = |old: &str, new: &str| {
-        format!(
-            "hmz-daemon: @theirs/before current: '__init__.py' sets {old}, which is no longer \
-             read: name it {new}"
-        )
-    };
-    let expected = [says("_skills", "skills"), says("_permission", "permission")];
-    assert_eq!(told, expected);
-    let source = "class A(Agent):\n    skills = ('http://host.example/skills#one',)\n";
-    let said = installs("refused", &format!("{head}{source}"));
-    assert_eq!(said["error"]["code"], 400, "{said}");
-    let why = said["error"]["message"].as_str().unwrap();
-    assert!(why.contains("http is refused"), "{why}");
 }
 
 /// Every file at or under a path that says something and that others of this machine may read: they
@@ -859,9 +706,9 @@ fn shown_to_others(at: &Path, says: &str) -> Vec<PathBuf> {
 }
 
 /// `effects.yaml`, `filesystem.write`: how a user signs in to a repository, which its URL may say,
-/// is kept where nobody else of this machine reads it, in a home others may look into: of a
-/// flowverse, of what it refers to, of a skill a flow names and of a driver. What an earlier release
-/// left open is closed once it is fetched or installed again.
+/// is kept where nobody else of this machine reads it, in a home others may look into: of a skill a
+/// flow names and of a driver. What an earlier release left open is closed once it is installed
+/// again.
 #[test]
 fn what_signs_a_url_is_read_by_nobody_else() {
     const SECRET: &str = "s3cret-token";
@@ -875,22 +722,10 @@ fn what_signs_a_url_is_read_by_nobody_else() {
     );
     home.skills("srv/skills");
     let skill = format!("{signed}skills#skills");
-    let (verse, pinned) = (home.at("srv/verse"), home.at("srv/y"));
-    flow(&pinned, "y", &[skill]);
-    commits(&pinned);
-    git(&pinned, &["tag", "v1.0.0"]);
     let driver = home.at("srv/one");
     self::driver(&driver, "one");
     commits(&driver);
     git(&driver, &["tag", "v1.0.0"]);
-    put(&verse.join("hmz.toml"), VERSE);
-    refers(&verse.join("y"), "flow", &format!("git+{signed}y"));
-    refers(
-        &verse.join("one"),
-        "env-driver",
-        &format!("git+{signed}one"),
-    );
-    commits(&verse);
 
     let homes = ["config", "data", "state", "cache"].map(|one| home.at(one).join("hmz"));
     for at in &homes {
@@ -911,38 +746,18 @@ fn what_signs_a_url_is_read_by_nobody_else() {
         let shown: Vec<_> = all.collect();
         assert!(shown.is_empty(), "after {after}: {shown:?}");
     };
-    let url = format!("git+{signed}verse");
-    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
-    is_hidden("it was added");
-    let listed = client.does("flowverses.get", json!({ "name": "named" }));
-    assert!(listed.to_string().contains("v1.0.0"), "{listed}");
-    is_hidden("it was listed");
-    client.does("flowverses.install", json!({ "flow": "@named/y" }));
-    is_hidden("a flow of it was installed");
+    let source = format!("git+{signed}one");
+    client.does("envdrivers.install", json!({ "source": source }));
+    is_hidden("a driver was installed");
+    let ended = home.runs(&mut client, std::slice::from_ref(&skill));
+    assert_eq!(ended["how"], "done", "{ended}");
+    is_hidden("a skill was brought");
 
-    for source in [format!("git+{signed}one"), "@named/one".to_owned()] {
-        client.does("envdrivers.install", json!({ "source": source }));
-        is_hidden("a driver was installed");
-    }
-
-    let opens = |at: &Path| {
-        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(!shown_to_others(at, SECRET).is_empty());
-    };
-    let kept = home.env.data.join("hmz/flowverses/named");
-    let installed = kept.join("installed/y");
-    opens(&installed);
-    client.does("flowverses.install", json!({ "flow": "@named/y" }));
-    is_hidden("the flow was installed again");
-    for at in [
-        home.clone_of("named"),
-        installed,
-        kept.join("envdrivers/one"),
-    ] {
-        opens(&at);
-    }
-    client.does("flowverses.fetch", json!({ "name": "named" }));
-    is_hidden("it was fetched again");
+    let installed = home.env.data.join("hmz/envdrivers/one");
+    std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!shown_to_others(&installed, SECRET).is_empty());
+    client.does("envdrivers.install", json!({ "source": source }));
+    is_hidden("the driver was installed again");
 }
 
 /// `effects.yaml`, `subprocess`: git runs no hook for what is fetched, though
@@ -965,15 +780,11 @@ fn no_hook_a_fetched_repository_holds_is_run() {
         }
         commits(at);
     };
-    let (verse, pinned) = (home.at("verse"), home.at("y"));
-    put(&verse.join("hmz.toml"), VERSE);
-    flow(&verse.join("x"), "x", &[]);
-    flow(&pinned, "y", &[]);
-    let url = format!("git+file://{}@main", pinned.display());
-    refers(&verse.join("y"), "flow", &url);
+    let one = home.at("one");
+    driver(&one, "one");
     let skills = home.at("skills");
     put(&skills.join("skills/one/SKILL.md"), "one");
-    for at in [&verse, &pinned, &skills] {
+    for at in [&one, &skills] {
         holds(at);
     }
     let settings = home.env.config.join("git/config");
@@ -997,188 +808,17 @@ fn no_hook_a_fetched_repository_holds_is_run() {
         let ran = std::fs::read_to_string(&ran).unwrap_or_default();
         assert_eq!(ran, "", "after {after}");
     };
-    let named = json!({ "name": "named" });
-    let url = format!("git+file://{}", verse.display());
-    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
-    is_run("a flowverse was added");
     let skill = [format!("file://{}#one", skills.display())];
+    let source = format!("git+file://{}", one.display());
     // Not here yet, and then with something new.
     for round in ["one", "two"] {
-        client.does("flowverses.fetch", named.clone());
-        is_run("a flowverse was fetched");
-        for id in ["x", "y"] {
-            let flow = format!("@named/{id}");
-            client.does("flowverses.install", json!({ "flow": flow }));
-            is_run("a flow was installed");
-        }
-        let said = home.installs(&mut client, round, &skill);
-        assert!(said.get("result").is_some(), "{said}");
-        is_run("a skill was installed");
+        client.does("envdrivers.install", json!({ "source": source }));
+        is_run("a driver was installed");
         assert_eq!(home.runs(&mut client, &skill)["how"], "done");
         is_run("a skill was brought");
-        for at in [&verse, &pinned, &skills] {
+        for at in [&one, &skills] {
             put(&at.join("new"), round);
             commits(at);
-        }
-    }
-}
-
-/// Waits until something is so.
-fn waits(what: &str, is_so: &dyn Fn() -> bool) {
-    let until = Instant::now() + Duration::from_secs(20);
-    while !is_so() {
-        assert!(Instant::now() < until, "{what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// The commit a repository is at.
-fn head(at: &Path) -> String {
-    let mut asks = Command::new("git");
-    let done = asks.arg("-C").arg(at).args(["rev-parse", "HEAD"]).output();
-    String::from_utf8(done.unwrap().stdout).unwrap()
-}
-
-/// REQ-DAEMON-045: a flowverse nobody edited is fetched as the daemon
-/// starts, also after a start that could not reach it, for a user whose git keeps no log. One that
-/// somebody committed to is left to them, and that is logged.
-#[test]
-fn req_daemon_045_a_flowverse_is_fetched_again_after_a_start_that_did_not_reach_it() {
-    let home = Home::new();
-    let settings = home.env.config.join("git/config");
-    let keeps_none = "[core]\n\tlogAllRefUpdates = false\n";
-    put(&settings, &format!("{NOWHERE}{keeps_none}"));
-    let (verse, away) = (home.at("srv/verse"), home.at("away"));
-    let offers = |text: &str| {
-        put(&verse.join("hmz.toml"), &format!("{VERSE}# {text}\n"));
-        commits(&verse);
-    };
-    offers("one");
-    let log = home.at("log");
-    let starts = || home.starts_logging(&log);
-    let (daemon, mut client) = starts();
-    let url = format!("git+file://{}", verse.display());
-    let added = client.does("flowverses.add", json!({ "url": url, "name": "named" }));
-    let is_edited = |said: &Value| {
-        let mut all = said["verses"].as_array().unwrap().iter();
-        all.find(|one| one["name"] == "named").unwrap()["edited"] == true
-    };
-    assert!(!is_edited(&added));
-    drop(daemon);
-    let clone = &home.clone_of("named");
-    let is_there = || head(clone) == head(&verse);
-
-    offers("two");
-    let (daemon, _) = starts();
-    waits("it is not fetched as the daemon starts", &is_there);
-    drop(daemon);
-
-    std::fs::rename(&verse, &away).unwrap();
-    let (daemon, _) = starts();
-    let fetched = clone.join(".git/FETCH_HEAD");
-    waits("it is not looked for", &|| {
-        std::fs::read(&fetched).unwrap().is_empty()
-    });
-    drop(daemon);
-    std::fs::rename(&away, &verse).unwrap();
-
-    offers("three");
-    let (daemon, _) = starts();
-    waits("it is never fetched again", &is_there);
-    drop(daemon);
-
-    put(&clone.join("mine"), "mine");
-    commits(clone);
-    let own = head(clone);
-    offers("four");
-    let (_daemon, _) = starts();
-    let told = || std::fs::read_to_string(&log).unwrap();
-    waits("nothing is said of it", &|| {
-        told().contains("named is not fetched")
-    });
-    assert_eq!(head(clone), own);
-}
-
-/// A home with a flowverse of a repository, `srv/verse`, fetched while a daemon was there.
-fn with_a_flowverse() -> (Home, PathBuf) {
-    let home = Home::new();
-    put(&home.env.config.join("git/config"), NOWHERE);
-    let verse = home.at("srv/verse");
-    put(&verse.join("hmz.toml"), VERSE);
-    put(&verse.join(".gitignore"), "*.own\n");
-    commits(&verse);
-    let (_daemon, mut client) = home.starts();
-    let url = format!("git+file://{}", verse.display());
-    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
-    (home, verse)
-}
-
-/// REQ-DAEMON-045 (A flowverse somebody edited): a file somebody added to one is as they left it
-/// once the daemon has started, though its repository has one there by now, and that is logged. One
-/// that its repository ignores keeps nothing else from being fetched.
-#[test]
-fn req_daemon_045_a_file_somebody_added_to_a_flowverse_stays() {
-    let (home, verse) = with_a_flowverse();
-    let (clone, log) = (home.clone_of("named"), home.at("log"));
-    let reads = |at: &Path| std::fs::read_to_string(at).unwrap_or_default();
-    let is_there = || head(&clone) == head(&verse);
-    let offers = |name: &str| {
-        put(&verse.join(name), "theirs");
-        git(&verse, &["add", "--force", name]);
-        git(&verse, &["commit", "--quiet", "-m", "x"]);
-    };
-    for (name, says) in [
-        ("mine/hmz.toml", "named is not fetched"),
-        ("mine.own", "named was not fetched"),
-    ] {
-        put(&clone.join(name), "mine");
-        if name.ends_with(".own") {
-            offers("another");
-            let (_daemon, _) = home.starts_logging(&log);
-            waits("one that is ignored keeps all away", &is_there);
-        }
-        offers(name);
-        let (_daemon, mut client) = home.starts_logging(&log);
-        waits("nothing is said of it", &|| reads(&log).contains(says));
-        assert_eq!(reads(&clone.join(name)), "mine");
-        assert!(!is_there());
-        // Whoever asks for it has what its repository says.
-        client.does("flowverses.fetch", json!({ "name": "named" }));
-        assert_eq!(reads(&clone.join(name)), "theirs");
-    }
-}
-
-/// REQ-DAEMON-045: a flowverse in which a git was killed is fetched again as the daemon starts, and
-/// where it is asked for, once no git can hold what that one left locked; while one may, that is
-/// logged.
-#[test]
-fn req_daemon_045_a_lock_left_in_a_flowverse_is_got_over() {
-    let (home, verse) = with_a_flowverse();
-    let (clone, log) = (home.clone_of("named"), home.at("log"));
-    let is_there = || head(&clone) == head(&verse);
-    for name in ["shallow.lock", "index.lock"] {
-        let at = clone.join(".git").join(name);
-        for is_asked in [false, true] {
-            put(&verse.join("new"), &format!("{name} {is_asked}"));
-            commits(&verse);
-            let lock = std::fs::File::create(&at).unwrap();
-            let (daemon, mut client) = home.starts_logging(&log);
-            waits("nothing is said of it", &|| {
-                let said = std::fs::read_to_string(&log).unwrap();
-                said.contains("named was not fetched") && said.contains(name)
-            });
-            assert!(at.exists() && !is_there(), "{name}");
-            let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
-            lock.set_modified(old).unwrap();
-            if is_asked {
-                client.does("flowverses.fetch", json!({ "name": "named" }));
-                assert!(is_there(), "{name}");
-            } else {
-                drop((daemon, client));
-                let (_daemon, _) = home.starts_logging(&log);
-                waits("it is never fetched again", &is_there);
-            }
-            assert!(!at.exists(), "{name}");
         }
     }
 }

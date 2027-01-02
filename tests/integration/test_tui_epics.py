@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from textual.pilot import Pilot
 
 #: A flow some epics here are recorded as being of, which nothing has to find.
-OTHER = "@local/other"
+OTHER = "./flows/other"
 
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "folds_fast")

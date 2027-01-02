@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import socket
 import threading
 import time
@@ -104,7 +105,7 @@ def test_a_worker_takes_the_command_line_of_a_flow_of_format_1(tmp_path: Path) -
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "h", "--package", str(at)):
         said = daemon.call("flow.describe", at=str(at), entry="main").result()
-        assert said["ref"] == "bare:main"
+        assert said["ref"] == f"{os.path.realpath(at)}:main"
         assert started(daemon, at).result() == {"value": "the task"}
 
 
@@ -853,7 +854,7 @@ return [await tried(one) for one in json.loads(task)]
     [
         ("raise Stuck('no way on')", "HarnessError", {}),
         ("raise KeyError('x')", "Raised", {"type": "KeyError"}),
-        ("raise Odd('x')", "Raised", {"type": "demo.Odd"}),
+        ("raise Odd('x')", "Raised", {}),
         ("raise SystemExit(3)", "Raised", {"type": "SystemExit"}),
         ("raise asyncio.CancelledError", "Cancelled", {}),
         ("raise SessionError('x' * 9000)", "SessionError", {"message": "x" * 9000}),
@@ -875,6 +876,10 @@ def test_what_a_flow_raises_is_said_as_the_class_it_is(
             run.result()
     assert failed.value.kind == kind
     assert says.items() <= failed.value.data.items()
+    if "Odd" in body:
+        # Qualified by the module its package was imported as, which is no other's.
+        module, _, name = failed.value.data["type"].rpartition(".")
+        assert (name, module.endswith("demo")) == ("Odd", True)
     if kind == "Raised":
         assert "raise " in failed.value.data["traceback"]
 

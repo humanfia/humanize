@@ -17,15 +17,16 @@ A scene asks for `world`, and has:
   `daemon` fixture);
 - a stand-in `claude` as the only coding agent, serving `claude-haiku-4-5` and
   `claude-opus-4-1`, which answers what `World.says` scripts for it;
-- the stand-in loops installed as flows (`goal`, `ralph_loop`, `rlar`, `stateful_ralph`,
-  `flame_chase`, `continue_loop`), and `sign_off`, a flow of the project's own that asks its
-  person to approve what its agent did.
+- the stand-in loops published as `github.com/humanfia/basic-flows/<name>` (`goal`,
+  `ralph_loop`, `rlar`, `stateful_ralph`, `flame_chase`, `continue_loop`), and
+  `./flows/sign_off`, a flow of the project's own that asks its person to approve what its
+  agent did.
 
 and stages the rest by calling it:
 
 ==========================================  ===============================================
 a chat with a transcript                    `world.says(...)`, then `world.chat(...)`
-a flow's epic, running or finished          `world.epic("rlar", ...)`
+a flow's epic, running or finished          `world.epic(flow_id("rlar"), ...)`
 a question waiting for the person           `world.asks(...)`
 accounts, runtimes and other settings       `world.account(...)`, `world.call("machines.set")`
 an environment with files and changes       `world.changed({...})`, a chat left going
@@ -67,8 +68,7 @@ from tests.support import cogs, daemons
 from tests.support.doubles_core import AGENT, CLAUDE, MODEL
 from tests.support.doubles_web import PATIENCE, Browser, served
 from tests.support.homes import QUIET, hide_agents, off_github, own
-from tests.support.integration import official as installed_at
-from tests.support.integration import place_loop, place_loops
+from tests.support.integration import place_loop
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -95,6 +95,7 @@ __all__ = [
     "World",
     "finds_flows",
     "flow_files",
+    "flow_id",
     "keeps_quiet",
     "manifest",
     "official",
@@ -120,8 +121,10 @@ def manifest(
 ) -> str:
     """The `hmz.toml` of a flow of one module, `__init__.py`, as the pages write one.
 
+    A flow of one entry point has it keyed `main`, which its path names without a key.
+
     Args:
-      flow: Its id, which is its directory's name on every page.
+      flow: Its name, which is its directory's on every page.
       source: The module, whose every top-level function decorated with `@flow` and not
         `hidden` is an entry point keyed by its own name.
       name: What it is shown as, its id where a page gives none.
@@ -131,10 +134,11 @@ def manifest(
     """
     declared = entries or {one: one for one in _flows_in(source)}
     assert declared, f"{flow} declares no entry point"
+    if not entries and len(declared) == 1:
+        declared = {"main": next(iter(declared.values()))}
     lines = [
         'format = "0"',
         'type = "flow"',
-        f'id = "{flow}"',
         f'name = "{name or flow}"',
     ]
     if description:
@@ -189,7 +193,7 @@ def flow_files(at: str, source: str, **said: Any) -> dict[str, str]:
 def write_flow(at: Path, source: str, **said: Any) -> None:
     """Writes a flow of one module where it is kept: `__init__.py` and its `hmz.toml`.
 
-    The directory is made if it is not there; its name is the flow's id. The rest as
+    The directory is made if it is not there; the flow is named by its path. The rest as
     :func:`manifest` takes it.
     """
     at.mkdir(parents=True, exist_ok=True)
@@ -251,7 +255,7 @@ def pytested(world: World, *argv: str) -> str:
 def finds_flows(world: World) -> None:
     """Has pytest import the project's flows by name, as the pages that test one say to."""
     with (world.workspace / "pyproject.toml").open("a") as project:
-        project.write('\n[tool.pytest.ini_options]\npythonpath = [".hmz/flows"]\n')
+        project.write('\n[tool.pytest.ini_options]\npythonpath = ["flows"]\n')
 
 
 #: What the stand-in agent answers where nothing is scripted for what it was told.
@@ -296,7 +300,7 @@ _SHOP = {
 _SIGN_OFF = '''
 """Sign-off -- an agent does the task, and a person approves what it did.
 
-    hmz run -f @local/sign_off -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
+    hmz run -f ./flows/sign_off -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
 """
 
 import enum
@@ -582,17 +586,8 @@ def _priced() -> None:
     """Overrides `e2e`'s: no price list is fetched."""
 
 
-@pytest.fixture(autouse=True)
-def _loops_installed(_humanize_home: None) -> None:
-    """Overrides `e2e`'s: the stand-in loops, where an install would keep them.
-
-    Humanize ships no flow, and nothing is fetched here: the loops are the ones the
-    integration tests run, written in the shape of the ones the official index lists.
-    """
-    place_loops(installed_at())
-
-
-#: The flows the official flowverse lists where `official` stages it: the stand-in loops.
+#: The stand-in loops, published where the pages name the official flows:
+#: `github.com/humanfia/basic-flows/<name>`.
 OFFICIAL_FLOWS = (
     "continue_loop",
     "flame_chase",
@@ -602,52 +597,82 @@ OFFICIAL_FLOWS = (
     "stateful_ralph",
 )
 
+#: Where the pages' official flows are published.
+BASIC_FLOWS = "github.com/humanfia/basic-flows"
+
+
+def flow_id(name: str) -> str:
+    """The id of one of the official flows, as the pages name it."""
+    return f"{BASIC_FLOWS}/{name}"
+
+
+@pytest.fixture(autouse=True)
+def _reaches_github(_humanize_home: None, tmp_path: Path) -> None:
+    """Overrides `e2e`'s: the stand-in loops, published where the official flows are.
+
+    Humanize ships no flow, and nothing is fetched from GitHub here: the suite tells git that
+    `https://github.com/` is `<tmp_path>/no-github/`, where `humanfia/basic-flows` holds each
+    stand-in loop in the directory of its name, as the official repository does, its one
+    entry point keyed `main`.
+    """
+    _publish_loops(tmp_path, ("v1.0.0",))
+
+
+def _publish_loops(tmp_path: Path, tags: Sequence[str]) -> Path:
+    """Writes `humanfia/basic-flows` afresh, one commit, each loop tagged `<name>-<tag>`."""
+    repo = tmp_path / "no-github" / "humanfia" / "basic-flows"
+    shutil.rmtree(repo, ignore_errors=True)
+    for name in OFFICIAL_FLOWS:
+        place_loop(name, repo / name)
+        written = repo / name / "hmz.toml"
+        text = re.sub(r"(?m)^(id|url) = .*\n", "", written.read_text())
+        written.write_text(
+            re.sub(rf"(?m)^\[entries\.{name}\]$", "[entries.main]", text)
+        )
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "The official flows")
+    for name in OFFICIAL_FLOWS:
+        for tag in tags:
+            _git(repo, "tag", f"{name}-{tag}")
+    return repo
+
 
 def official(
     world: World,
     tmp_path: Path,
     *,
-    installed: Sequence[str] = OFFICIAL_FLOWS,
+    listed: Sequence[str] = OFFICIAL_FLOWS,
     tags: Sequence[str] = ("v1.0.0",),
 ) -> None:
-    """Stages the official flowverse as a reader has it: fetched, and the flows named installed.
+    """Stages the public catalogue as a reader has it, listing the official flows.
 
-    The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`. There, each
-    stand-in loop is the directory of its id in a repository of its own,
-    `humanfia/<id, dashed>-flow`, its one commit carrying every tag of `tags`; and
-    `humanfia/flowverse` is a flowverse listing each by a ref to a flow. What the world had already
-    put where the official flows are installed is taken away first.
+    `humanfia/basic-flows` is published again with every tag of `tags`, as `<name>-<tag>`;
+    and `humanfia/flowverse` is the catalogue, listing each flow of `listed` by a ref
+    with its id and its line. Nothing is fetched or installed until a page asks.
     """
-    from hmz.sdk._internal.model.verses import OFFICIAL
-
-    shutil.rmtree(installed_at(), ignore_errors=True)
-    github = tmp_path / "no-github" / "humanfia"
-    listing = github / "flowverse"
-    (listing / "flows").mkdir(parents=True)
+    del world
+    repo = _publish_loops(tmp_path, tags)
+    listing = tmp_path / "no-github" / "humanfia" / "flowverse"
+    shutil.rmtree(listing, ignore_errors=True)
+    (listing / "verse").mkdir(parents=True)
     (listing / "hmz.toml").write_text(
-        'format = "0"\ntype = "flowverse"\nname = "Official"\n'
-        'url = "git+https://github.com/humanfia/flowverse"\nflows = "flows"\n'
+        'format = "0"\ntype = "flowverse"\nname = "Official"\nflows = "verse"\n'
     )
-    for name in OFFICIAL_FLOWS:
-        repo = github / f"{name.replace('_', '-')}-flow"
-        place_loop(name, repo / name)
-        _git(repo, "init", "-q", "-b", "main")
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-q", "-m", name)
-        for tag in tags:
-            _git(repo, "tag", tag)
-        ref = listing / "flows" / name
+    for name in listed:
+        line = re.search(
+            r'(?m)^description = (".*")$', (repo / name / "hmz.toml").read_text()
+        )
+        ref = listing / "verse" / name
         ref.mkdir()
         (ref / "hmz.toml").write_text(
             'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\n'
-            f'url = "git+https://github.com/humanfia/{repo.name}#{name}"\n'
+            f'id = "{flow_id(name)}"\n'
+            f"description = {line.group(1) if line else '""'}\n"
         )
     _git(listing, "init", "-q", "-b", "main")
     _git(listing, "add", "-A")
     _git(listing, "commit", "-q", "-m", "The official flows")
-    world.call("flowverses.fetch", name=OFFICIAL)
-    for name in installed:
-        world.call("flowverses.install", flow=name, version="")
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -948,15 +973,16 @@ class World:
     ) -> str:
         """Starts a flow on a task in the project, as the page's New epic does.
 
-        The flows installed are the stand-in loops: `goal` (one agent, `worker`, one turn),
+        The flows offered are the stand-in loops: `goal` (one agent, `worker`, one turn),
         `rlar` (an `actor` and a `reviewer` taking turns until the reviewer is satisfied),
         `ralph_loop` and `stateful_ralph` (an `agent`, round after round until the budget is
-        spent), and the project's own `@local/sign_off` (`World.asks`). The epic is then in
-        the sidebar, at `/epics/<name>`, and its trace -- every turn and tool call on a
+        spent), each by its id, `flow_id(name)`, and the project's own `./flows/sign_off`
+        (`World.asks`). The epic is then in the sidebar, at `/epics/<name>`, and its trace --
+        every turn and tool call on a
         timeline -- at `/epics/<name>/exomyth`::
 
             world.says({"coupon": {"text": "Added it.", "after": 1.5, "tools": [...]}})
-            name = world.epic("goal", "Add a coupon code to checkout")
+            name = world.epic(flow_id("goal"), "Add a coupon code to checkout")
 
         Args:
           flow: The flow, as `-f` names it.
@@ -1035,7 +1061,7 @@ class World:
         """
         if wrote:
             self.changed(wrote)
-        return self.epic("@local/sign_off", task, until="asked")
+        return self.epic("./flows/sign_off", task, until="asked")
 
     def stop(self, name: str) -> None:
         """Stops an epic left running or waiting, as its Stop button does, until it ended."""
@@ -1153,7 +1179,7 @@ def _heard(session: Session, sub: str, kind: str) -> int:
 
 def _roles(session: Session, flow: str, workspace: str) -> list[str]:
     """The roles of a flow that an agent must be named for: every one but its people."""
-    said = session.call("flows.get", name=flow, workspace=workspace)
+    said = session.call("flows.get", flow=flow, workspace=workspace, load=True)
     return [str(role["name"]) for role in said["agents"] if not role["auto"]]
 
 
@@ -1180,7 +1206,7 @@ def world(
         at = _stage.workspace / name
         at.parent.mkdir(parents=True, exist_ok=True)
         at.write_text(content)
-    flow = _stage.workspace / ".hmz" / "flows" / "sign_off"
+    flow = _stage.workspace / "flows" / "sign_off"
     flow.mkdir(parents=True)
     write_flow(flow, _SIGN_OFF)
     _git(_stage.workspace, "init", "-q", "-b", "main")

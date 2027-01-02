@@ -238,11 +238,11 @@ Removing the app leaves `hmz` and your epics intact, and removing `hmz` leaves t
 | --- | --- | --- |
 | The app, macOS | Quit it, then move it from Applications to the Trash. | `~/Library/Application Support/ai.humanfia.hmz`, and the folders of the same name under `~/Library/WebKit`, `~/Library/Caches` and `~/Library/Logs` |
 | The app, Windows | **Quit** from the tray icon, then **Settings → Apps → Installed apps**. | `%APPDATA%\ai.humanfia.hmz`, `%LOCALAPPDATA%\ai.humanfia.hmz` and `%ProgramData%\ai.humanfia.hmz` |
-| The CLI, the browser page | `uv tool uninstall hmz`, `pipx uninstall hmz` or `pip uninstall hmz` (in WSL on Windows); the same with `hmz-web` | `~/.config/hmz`, `~/.local/share/hmz`, `~/.local/state/hmz` and `~/.cache/hmz` (or `hmz` in the folders `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name), and `.hmz/` in each project where you keep flows |
+| The CLI, the browser page | `uv tool uninstall hmz`, `pipx uninstall hmz` or `pip uninstall hmz` (in WSL on Windows); the same with `hmz-web` | `~/.config/hmz`, `~/.local/share/hmz`, `~/.local/state/hmz` and `~/.cache/hmz` (or `hmz` in the folders `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name), and `.hmz/` in each project |
 
 If you ever ran `hmz-daemon service install`, or `hmz service install` of an earlier release, run `hmz-daemon service uninstall` before you remove the CLI.
 
-To erase your epics, chats, accounts, installed flows and [the daemon's programs](#programs), delete `~/.local/share/hmz`. To remove only the programs, delete `~/.local/share/hmz/programs`: `hmz` fetches them again when it next needs the daemon. See [Files on disk](../reference/files.md) for the full list of files.
+To erase your epics, chats, accounts, installed drivers and [the daemon's programs](#programs), delete `~/.local/share/hmz`. To remove only the programs, delete `~/.local/share/hmz/programs`: `hmz` fetches them again when it next needs the daemon. See [Files on disk](../reference/files.md) for the full list of files.
 
 ## Good to know
 

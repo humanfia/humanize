@@ -83,7 +83,7 @@ def written(on: Side) -> None:
     on.settings(FULL)
     client = on.start()
     here = {"workspace": str(on.project)}
-    shown = client.call("settings.get", **here, flow="none")
+    shown = client.call("settings.get", **here, flow="./none")
     client.call("settings.get", workspace="~/no/such")
     client.call(
         "settings.set", backup=shown["backup"], ice_servers=shown["ice_servers"]
@@ -137,7 +137,7 @@ def written(on: Side) -> None:
     client.call(
         "settings.set",
         **here,
-        flow="git+https://git.example/x/y@v1#sub:main",
+        flow="git.example/x/y//sub@v1:main",
         remembered={"agents": {}, "budget": {"cost": "Infinity", "output_tokens": 7}},
     )
     client.call("settings.get", **here, flow="./f.py:main")
@@ -210,7 +210,7 @@ def refused(on: Side) -> None:
     for flow in (
         " ", "goal", "@local/review:main", "a/b", "@x", "x:", ":x", ":?", "./f:?", "#x",
         "git+x", "git+https://h", "git+https://h/", "git+https://h/x@v#a/.b", "git+file:/x#a:?",
-        "https://h/x#a",
+        "https://h/x#a", "h.example/x//../up", "h.example/x@", "h.example/x/y@v1:main", "~/g",
     ):  # fmt: skip
         client.call("settings.set", **here, flow=flow, remembered={"agents": {}})
         client.call("settings.get", **here, flow=flow)
@@ -341,7 +341,7 @@ def _sequence(on: Side, seed: int) -> None:
             case 2:
                 client.call("workspaces.forget", workspace=where)
             case 3:
-                flow = pick.choice(["./f.py", "~/g:main", "git+https://h/x#y"])
+                flow = pick.choice(["./f.py", "~/g:main", "h.example/x//y"])
                 client.call(
                     "settings.set", workspace=where, flow=flow, remembered=setup()
                 )

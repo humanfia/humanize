@@ -79,6 +79,14 @@ pub fn resolve(
     }
     let entry = catalog.iter().filter(of).find(|one| one.name == name);
     if sigil == Sigil::Dollar {
+        // A path or an id is a flow, whatever the harness has: the frontend starts it.
+        let reference = crate::flow_refs::parse(name);
+        if matches!(
+            reference,
+            Ok(crate::flow_refs::FlowRef::Path { .. } | crate::flow_refs::FlowRef::Id { .. })
+        ) {
+            return is(Kind::Flow, name, rest);
+        }
         let flow = flows.contains(&name);
         return match entry {
             Some(entry) if !flow || prefer == "native" => {
@@ -106,6 +114,41 @@ pub fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// After `$`, a path or an id is a flow; anything else is the harness's, or words, a price
+    /// among them.
+    #[test]
+    fn a_path_or_an_id_after_a_dollar_is_a_flow() {
+        let skill = NativeCommand {
+            sigil: Sigil::Dollar,
+            name: "review".to_owned(),
+            about: String::new(),
+            how: How::Call,
+        };
+        for line in [
+            "$./flows/x go",
+            "$github.com/o/r/d@v1 go",
+            "$/srv/x:main go",
+        ] {
+            assert_eq!(
+                resolve(line, std::slice::from_ref(&skill), &[], "native", true).kind,
+                Kind::Flow,
+                "{line}"
+            );
+        }
+        let read = resolve(
+            "$review now",
+            std::slice::from_ref(&skill),
+            &[],
+            "native",
+            true,
+        );
+        assert!(matches!(read.kind, Kind::Native(_)));
+        assert_eq!(
+            resolve("$3.20/M is the price", &[skill], &[], "native", true).kind,
+            Kind::Prose
+        );
+    }
 
     #[test]
     fn a_line_is_what_its_first_character_and_the_catalogue_say() {

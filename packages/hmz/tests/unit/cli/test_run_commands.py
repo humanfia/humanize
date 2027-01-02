@@ -68,7 +68,7 @@ def test_starting_as_an_idle_host_closes_starts_on_the_next(
     client.call.side_effect = answers
     client.epics = Epics(client)
 
-    assert main(["run", "start", "goal", "win", "-w", "/w"]) == 0
+    assert main(["run", "start", "./goal", "win", "-w", "/w"]) == 0
     assert asked[:3] == ["epic.attach", "epic.attach", "epic.start"]
     assert "Epic 1 started in /w." in capsys.readouterr().out
 
@@ -84,7 +84,7 @@ def test_starting_says_what_the_line_gave_and_returns_at_once(
     assert (
         main(
             [
-                "run", "start", "goal", "win", "-w", "/w", "--slot", "exec:",
+                "run", "start", "./goal", "win", "-w", "/w", "--slot", "exec:",
                 "-a", "worker=claude/m:low,reviewer=codex/gpt-5", "-e", "repo=local",
                 "-p", "rounds=3,budget.cost=2", "--resume-from", "e1", "--no-backup",
                 "--profile-flow", "--remember", "--away",
@@ -99,7 +99,7 @@ def test_starting_says_what_the_line_gave_and_returns_at_once(
     )
     attached.afk.assert_called_once_with(on=True)
     (flow, task), said = attached.start.call_args
-    assert (flow, task) == ("goal", "win")
+    assert (flow, task) == ("./goal", "win")
     assert said["agents"] == {"worker": "claude/m:low", "reviewer": "codex/gpt-5"}
     assert said["envs"] == {"repo": "local"}
     assert said["params"] == {"rounds": "3"}
@@ -123,7 +123,7 @@ def test_starting_preserves_repeated_agent_flags_and_commas_in_order(
             [
                 "run",
                 "start",
-                "chase",
+                "./chase",
                 "go",
                 "-w",
                 "/w",
@@ -152,7 +152,7 @@ def test_a_start_in_no_folder_names_no_workspace(
 ) -> None:
     attached.start.return_value = mock.Mock(run=1, slot="", workspace="/tmp/n")
 
-    assert main(["run", "start", "goal", "--scratch", "--resume", "--json"]) == 0
+    assert main(["run", "start", "./goal", "--scratch", "--resume", "--json"]) == 0
 
     assert json.loads(capsys.readouterr().out) == {
         "run": 1,
@@ -179,14 +179,14 @@ def test_a_start_in_no_folder_names_no_workspace(
 def test_a_line_that_cannot_be_read_starts_nothing(
     client: mock.MagicMock, capsys: pytest.CaptureFixture[str], wrong: list[str]
 ) -> None:
-    assert main(["run", "start", "goal", *wrong]) == 2
+    assert main(["run", "start", "./goal", *wrong]) == 2
 
     said = capsys.readouterr()
     assert said.err.startswith("hmz run start: ")
     assert said.err.endswith("Run `hmz run start --help` for help.\n")
     client.epics.attach.assert_not_called()
 
-    assert main(["run", "start", "goal", *wrong, "--json"]) == 2
+    assert main(["run", "start", "./goal", *wrong, "--json"]) == 2
     said = capsys.readouterr()
     assert json.loads(said.out)["error"]["code"] == 400
     assert said.err == ""
@@ -198,7 +198,7 @@ def test_a_start_refused_leaves_the_roles_as_they_were(
     attached.start.side_effect = hmz.sdk.Refused("a flow is already running", code=409)
     _told(attached, {"type": "away", "all": False}, {"type": "live", "seq": 0})
 
-    assert main(["run", "start", "goal", "--away"]) == 1
+    assert main(["run", "start", "./goal", "--away"]) == 1
 
     assert capsys.readouterr().err == "hmz run start: a flow is already running\n"
     assert attached.afk.call_args_list == [mock.call(on=True), mock.call(on=False)]
@@ -206,7 +206,7 @@ def test_a_start_refused_leaves_the_roles_as_they_were(
     # Roles that were away already are not set, and so not set back.
     attached.afk.reset_mock()
     _told(attached, {"type": "away", "all": True}, {"type": "live", "seq": 0})
-    assert main(["run", "start", "goal", "--away"]) == 1
+    assert main(["run", "start", "./goal", "--away"]) == 1
     attached.afk.assert_not_called()
 
 
@@ -285,7 +285,7 @@ def test_a_start_followed_is_written_until_the_epic_ends(
         {"type": "never"},
     )  # fmt: skip
 
-    assert main(["run", "start", "goal", "-w", "/w", "--follow"]) == 1
+    assert main(["run", "start", "./goal", "-w", "/w", "--follow"]) == 1
 
     said = capsys.readouterr()
     assert said.out == "printed by the flow\n"
@@ -363,7 +363,7 @@ def test_a_host_that_lets_go_and_an_interrupt_end_the_following(
     attached.__exit__.assert_called()
 
     attached.start.side_effect = KeyboardInterrupt
-    assert main(["run", "start", "goal"]) == 130
+    assert main(["run", "start", "./goal"]) == 130
 
 
 def test_claiming_answers_the_roles_questions_with_what_is_typed(
@@ -659,3 +659,19 @@ def test_quitting_closes_the_host_the_frontend_is_attached_to(
 
     assert main(["run", "quit", "-w", "/w", "--slot", "exec:ab", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"workspace": "/w", "slot": "exec:ab"}
+
+
+@pytest.mark.parametrize("flow", ["goal", ":main", "goal:main", "@team/goal"])
+def test_a_start_of_a_flow_that_is_no_path_and_no_id_asks_no_daemon(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flow: str
+) -> None:
+    """Exit 2, the form of an id said first, and no daemon reached."""
+    reach = mock.Mock()
+    monkeypatch.setattr(tree, "reach", reach)
+
+    assert main(["run", "start", flow, "win"]) == 2
+
+    err = capsys.readouterr().err
+    assert f"{flow!r} is no path and no id" in err
+    assert err.index("github.com/OWNER/REPO") < err.index("./DIR")
+    reach.assert_not_called()

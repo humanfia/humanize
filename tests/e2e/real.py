@@ -18,3 +18,12 @@ def needs(cli: str) -> str:
     if found is None:
         pytest.skip(f"{cli} is not installed here")
     return found
+
+
+#: The repository the loops the tests run are published in, each in a directory of its own.
+PUBLISHED = "github.com/humanfia/basic-flows"
+
+
+def published(name: str) -> str:
+    """The id of one published loop, as `-f` takes it: `goal`, `ralph_loop`, `rlar`..."""
+    return f"{PUBLISHED}/{name}"

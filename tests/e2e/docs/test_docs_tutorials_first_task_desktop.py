@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 _PAGE = "tutorials-first-task-desktop"
 
 #: The flow the page installs and runs, the question it asks first, and the task it sets.
-_FLOW = "rlar"
+_FLOW = "github.com/humanfia/basic-flows/rlar"
 _QUESTION = "Where is checkout handled?"
 _TASK = "Add a discount code to checkout"
 
@@ -100,14 +100,6 @@ def _ready(page: Page) -> Locator:
 def _sidebar(page: Page) -> Locator:
     """The sidebar, whose rows say where each chat and epic stands."""
     return page.locator("[data-hmz=sidebar]")
-
-
-def _installs(page: Page) -> Locator:
-    """The button that installs the flow, on the official flowverse's list."""
-    row = page.locator("[data-hmz=index] > *").filter(
-        has=page.get_by_text(_FLOW, exact=True)
-    )
-    return row.get_by_role("button", name="Install")
 
 
 def test_the_app_opens_on_a_new_chat(world: World) -> None:
@@ -177,45 +169,14 @@ def test_a_folder_is_opened_and_a_question_asked(world: World) -> None:
         reel.save()
 
 
-def test_a_flow_is_installed_out_of_the_official_flowverse(
-    world: World, tmp_path: Path
-) -> None:
-    official(world, tmp_path, installed=())
-    shutil.rmtree(world.workspace / ".hmz" / "flows")
-    with world.page(desktop=True) as page:
-        go(page, "/new/chat")
-        _ready(page)
-        reel = shots.Reel(f"{_PAGE}-install", window="desktop")
-        flows = page.get_by_role("link", name="Flows", exact=True)
-        reel.web(page, hold=1.0, pointer=flows, click=True)
-        flows.click()
-        browse = page.locator("[data-hmz=flows-browse]")
-        expect(browse).to_be_visible()
-        reel.web(page, hold=1.4, pointer=browse, click=True)
-        browse.click()
-        install = _installs(page)
-        expect(install).to_be_visible()
-        reel.web(page, hold=1.6, pointer=install, click=True)
-        install.click()
-        installed = page.get_by_text("v1.0.0 installed")
-        expect(installed).to_be_visible()
-        installed.hover()
-        reel.web(page, hold=4, pointer=installed, poster=True)
-        reel.save()
-
-
 def test_the_flow_is_started_watched_and_done(world: World, tmp_path: Path) -> None:
-    official(world, tmp_path, installed=())
-    shutil.rmtree(world.workspace / ".hmz" / "flows")
+    official(world, tmp_path)
+    shutil.rmtree(world.workspace / "flows")
     world.says({"discount": _WORK})
     with world.page(desktop=True) as page:
-        go(page, "/flows?tab=verses")
-        _installs(page).click()
-        expect(page.get_by_text("v1.0.0 installed")).to_be_visible()
-
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        # A new epic opens on no flow: the one just installed is picked under the box.
+        # A new epic opens on no flow: the one the catalogue lists is picked under the box.
         view.locator("[data-hmz=start] [data-hmz=flow]").click()
         page.get_by_role("menu", name="Flow").get_by_text(_FLOW, exact=True).click()
         expect(view.locator("[data-hmz=start] [data-hmz=flow] b")).to_have_text(_FLOW)

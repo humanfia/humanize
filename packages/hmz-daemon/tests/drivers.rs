@@ -138,7 +138,7 @@ fn a_driver_is_listed_with_all_its_package_says() {
     let said = client.does("envdrivers.install", json!({ "source": env }));
     let at = home.data("envdrivers/one");
     let expected = json!({
-        "id": "one", "name": "The one", "description": "About it", "origin": "user", "verse": "",
+        "id": "one", "name": "The one", "description": "About it", "origin": "user",
         "at": at, "object": "", "env_mixins": ["cpu", "gpu"], "pool": "compute",
         "here_default": true, "dependencies": [], "requires_python": "",
         "url": "git+https://***@x.test/r@v1#d",
@@ -167,7 +167,7 @@ fn a_driver_is_listed_with_all_its_package_says() {
     own(&harness, "harness", "two", more);
     let said = client.does("harnessdrivers.install", json!({ "source": harness }));
     let expected = json!({
-        "id": "two", "name": "The two", "description": "", "origin": "user", "verse": "",
+        "id": "two", "name": "The two", "description": "", "origin": "user",
         "at": home.data("harnessdrivers/two"), "object": "", "aliases": ["deux"],
         "agent_mixins": ["fork"], "reflective": ["mcp"], "environment": false,
         "dependencies": [], "requires_python": "", "url": "https://***@x.test/h.zip",
@@ -635,7 +635,6 @@ fn the_nearest_driver_answers() {
     let home = Home::new();
     let mut client = home.client();
     let mine = home.data("harnessdrivers");
-    let theirs = home.data("flowverses/theirs/harnessdrivers");
     package(
         &home.own("one"),
         "harness",
@@ -643,7 +642,6 @@ fn the_nearest_driver_answers() {
         "0",
         "[driver]\nobject = \"a.b:C\"\naliases = [\"un\"]",
     );
-    own(&theirs.join("one"), "harness", "one", "");
     own(&mine.join("a"), "harness", "one", "");
     own(&mine.join("b"), "harness", "one", "");
     own(
@@ -652,7 +650,6 @@ fn the_nearest_driver_answers() {
         "other",
         "driver.aliases = [\"two\"]",
     );
-    own(&theirs.join("two"), "harness", "two", "");
     let said = client.does("harnessdrivers.list", json!({}));
     let origins = |all: &Value| -> Vec<(String, String)> {
         let all = all.as_array().unwrap().iter();
@@ -665,31 +662,20 @@ fn the_nearest_driver_answers() {
         origins(&said["harness_drivers"]),
         [of("one", "user"), of("other", "user")]
     );
-    assert_eq!(
-        origins(&said["shadowed"]),
-        [of("one", "flowverse"), of("one", "builtin")]
-    );
+    assert_eq!(origins(&said["shadowed"]), [of("one", "builtin")]);
     let first = format!(
         "{} is a harness called one already",
         mine.join("a").display()
     );
-    assert_eq!(
-        whys(&said),
-        [first.as_str(), "a name of two is other's already"]
-    );
+    assert_eq!(whys(&said), [first.as_str()]);
     let said = client.does("harnessdrivers.get", json!({ "id": "one" }));
-    assert_eq!(said["shadowed"][0]["verse"], "theirs");
+    assert_eq!(said["shadowed"][0]["origin"], "builtin");
     let kept = client.call("harnessdrivers.remove", json!({ "id": "one" }));
     let why = format!(
         "one is put in {} by hand, not installed: it cannot be removed here",
         mine.join("a").display()
     );
     refused(&kept, 400, &why);
-    // What a flowverse brings goes with it alone.
-    own(&theirs.join("three"), "harness", "three", "");
-    let kept = client.does("harnessdrivers.remove", json!({ "id": "three" }));
-    assert_eq!(kept["removed"], false);
-    assert!(theirs.join("three/hmz.toml").is_file());
 
     package(&home.own("x"), "env", "x", "0", OBJECT);
     let kept = client.call("envdrivers.remove", json!({ "id": "x" }));
@@ -742,45 +728,8 @@ fn git(at: &Path, all: &[&str]) {
     );
 }
 
-/// REQ-DAEMON-042: a driver whose package a flowverse holds itself is installed out of it, at the
-/// one version it has there, and no flow is listed by its id.
-#[test]
-fn req_daemon_042_a_driver_a_flowverse_holds_is_taken_from_it() {
-    let home = Home::new();
-    let mut client = home.client();
-    let verse = home.at("verse");
-    put(
-        &verse.join("hmz.toml"),
-        "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \"flows\"\n",
-    );
-    own(&verse.join("flows/envdrivers/one"), "env", "one", "");
-    put(&verse.join("flows/envdrivers/one/kept"), "theirs");
-    client.does("flowverses.add", json!({ "url": verse, "name": "theirs" }));
-    let said = client.does("envdrivers.install", json!({ "source": "@theirs/one" }));
-    assert_eq!(said["said"], "installed @theirs/one current");
-    let at = home.data("flowverses/theirs/envdrivers/one");
-    let one = &said["touched"];
-    assert_eq!(
-        (&one["origin"], &one["verse"], &one["at"]),
-        (&json!("flowverse"), &json!("theirs"), &json!(at))
-    );
-    let kept = &one["installed"];
-    assert_eq!(
-        (&kept["version"], &kept["path"]),
-        (&json!("current"), &json!("flows/envdrivers/one"))
-    );
-    assert_eq!(std::fs::read_to_string(at.join("kept")).unwrap(), "theirs");
-    let said = client.does("flowverses.get", json!({ "name": "theirs" }));
-    assert_eq!(said["flows"], json!([]));
-    refused(
-        &client.call("flowverses.install", json!({ "flow": "@theirs/one" })),
-        400,
-        "lists no flow called one",
-    );
-}
-
-/// REQ-DAEMON-042: a driver is installed out of a repository, an archive, a ref to one, and a
-/// flowverse, and each copy says where it came from.
+/// REQ-DAEMON-042: a driver is installed out of a repository, an archive and a ref to one, and each
+/// copy says where it came from.
 #[test]
 fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
     let home = Home::new();
@@ -791,12 +740,10 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
     git(&repository, &["add", "--all"]);
     git(&repository, &["commit", "--quiet", "-m", "x"]);
     git(&repository, &["tag", "one-v1.0.0"]);
-    let mut installs = |source: &str, version: &str| {
-        let given = json!({ "source": source, "version": version });
-        client.call("envdrivers.install", given)
-    };
+    let mut installs =
+        |source: &str| client.call("envdrivers.install", json!({ "source": source }));
     let url = format!("git+file://{}@main#drivers/one", repository.display());
-    let said = installs(&url, "");
+    let said = installs(&url);
     let kept = &said["result"]["touched"]["installed"];
     assert_eq!(
         (&kept["url"], kept["commit"].as_str().unwrap().len()),
@@ -816,7 +763,7 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
         ])
         .status();
     assert!(packed.unwrap().success());
-    let said = installs(archive.to_str().unwrap(), "");
+    let said = installs(archive.to_str().unwrap());
     assert_eq!(
         said["result"]["touched"]["installed"]["url"],
         json!(archive)
@@ -828,68 +775,21 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
     let to =
         format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"env-driver\"\nurl = \"{url}\"\n");
     put(&pointing.join("hmz.toml"), &to);
-    let said = installs(pointing.to_str().unwrap(), "");
+    let said = installs(pointing.to_str().unwrap());
     assert_eq!(
         said["result"]["touched"]["installed"]["url"],
         json!(pointing)
     );
 
-    // Out of a flowverse, at a version it lists, beside what was installed of it.
-    let verse = home.at("verse");
-    put(
-        &verse.join("hmz.toml"),
-        "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n",
-    );
-    let url = format!("git+file://{}#drivers/one", repository.display());
-    let to =
-        format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"env-driver\"\nurl = \"{url}\"\n");
-    put(&verse.join("one/hmz.toml"), &to);
-    let named = json!({ "url": verse, "name": "theirs" });
-    home.client().does("flowverses.add", named);
-    let said = installs("@theirs/one", "one-v1.0.0");
-    assert_eq!(said["result"]["said"], "installed @theirs/one one-v1.0.0");
-    let one = &said["result"]["touched"];
-    assert_eq!(
-        (&one["origin"], &one["verse"], &one["at"]),
-        (
-            &json!("flowverse"),
-            &json!("theirs"),
-            &json!(home.data("flowverses/theirs/envdrivers/one"))
-        )
-    );
-    assert_eq!(
-        (&one["installed"]["version"], &one["installed"]["path"]),
-        (&json!("one-v1.0.0"), &json!("drivers/one"))
-    );
-
-    for (source, version, why) in [
-        ("@theirs/one", "v9", "theirs lists no version v9 of one"),
-        ("@theirs/none", "", "theirs lists no env driver called none"),
-        ("@none/one", "", "no flowverse called 'none'"),
-        ("@theirs", "", "'@theirs' is not @<flowverse>/<driver>"),
-        (
-            verse.to_str().unwrap(),
-            "",
-            "holds no env driver: its hmz.toml is a flowverse",
-        ),
-        (
-            verse.to_str().unwrap(),
-            "v1",
-            "a version is named only for a driver a flowverse lists",
-        ),
-        ("ftp://x.test/one", "", "is not git+<url>"),
-        ("/nowhere", "", "is neither a directory nor an archive"),
+    for (source, why) in [
+        ("@theirs/one", "@theirs/one"),
+        ("ftp://x.test/one", "is not git+<url>"),
+        ("/nowhere", "is neither a directory nor an archive"),
     ] {
-        refused(&installs(source, version), 400, why);
+        refused(&installs(source), 400, why);
     }
-    let said = client.call("harnessdrivers.install", json!({ "source": "@theirs/one" }));
-    refused(
-        &said,
-        400,
-        "@theirs/one: flowverses do not list harnesses; install one by its path or URL",
-    );
 
-    // The user's copy goes first, though it runs here no more, then the flowverse's.
+    // The user's copy is listed, though it runs here no more, with why.
     let later = format!("requires-python = \"<3\"\n{OBJECT}");
     package(&copy, "env", "one", "0", &later);
     let listed = client.does("envdrivers.list", json!({}));
@@ -899,13 +799,7 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
             "one runs on Python <3, and Humanize runs on {PYTHON}"
         )]
     );
-    assert_eq!(listed["env_drivers"][0]["verse"], "theirs");
-    for (id, removed) in [
-        ("one", true),
-        ("@theirs/one", true),
-        ("one", false),
-        ("@theirs/one", false),
-    ] {
+    for (id, removed) in [("one", true), ("one", false)] {
         let said = client.does("envdrivers.remove", json!({ "id": id }));
         assert_eq!(said["removed"], removed, "{id}");
     }
@@ -968,8 +862,6 @@ fn req_daemon_047_a_driver_over_a_connection_nothing_protects_is_refused() {
             );
             refused(&said, 400, &why);
         }
-        let said = client.call("flowverses.add", json!({ "url": source, "name": "x" }));
-        refused(&said, 400, &format!("git+{scheme} is refused"));
     }
     let nobody = host.accept().unwrap_err().kind();
     assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
@@ -1115,9 +1007,6 @@ fn drivers_change_once_nothing_is_going() {
     ] {
         refused(&client.call(method, given), 409, why);
     }
-    // A chat runs no flow.
-    let said = client.does("flowverses.uninstall", json!({ "flow": "none" }));
-    assert_eq!(said["said"], "none was not installed");
     let hosts = home.env.runtime().join("hmz/hosts");
     for one in std::fs::read_dir(hosts).unwrap().flatten() {
         let said = std::fs::read(one.path()).unwrap_or_default();
@@ -1128,65 +1017,6 @@ fn drivers_change_once_nothing_is_going() {
         }
     }
     home.daemon.take();
-}
-
-/// A harness whose nearest package will not load is what the next package of its id
-/// says it is, whatever the settings add under that name; one that only waits for its dependencies
-/// is not given up for another.
-#[test]
-fn the_next_package_answers_where_the_nearest_will_not_load() {
-    let mut home = Home::new();
-    home.daemon.take();
-    let mine = home.data("harnessdrivers");
-    let theirs = home.data("flowverses/theirs/harnessdrivers");
-    let last = home.data("flowverses/zeta/harnessdrivers");
-    let dies = r#"{"driver.info": {"die": 1}}"#;
-    own(
-        &mine.join("one"),
-        "harness",
-        "one",
-        "driver.aliases = [\"gone\"]",
-    );
-    put(&mine.join("one/says.json"), dies);
-    own(&theirs.join("one"), "harness", "one", "");
-    put(&theirs.join("one/says.json"), dies);
-    own(
-        &last.join("one"),
-        "harness",
-        "one",
-        "driver.aliases = [\"uno\"]",
-    );
-    let wants = format!("dependencies = [\"six\"]\n{OBJECT}");
-    package(&mine.join("two"), "harness", "two", "0", &wants);
-    own(&theirs.join("two"), "harness", "two", "");
-    put(
-        &home.env.settings_toml(),
-        "[clis]\none = [\"x\"]\ngone = [\"x\"]\ntwo = [\"x\"]\n",
-    );
-    home.starts();
-    let mut client = home.client();
-    let said = client.does("harnesses.skills", json!({}));
-    let said: Vec<(&str, &Value)> = said["harnesses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|one| (one["harness"].as_str().unwrap(), &one["aliases"]))
-        .collect();
-    assert_eq!(
-        said,
-        [("one", &json!(["one", "uno"])), ("gone", &json!(["gone"]))]
-    );
-    // Listed, each still says of itself whether it loads.
-    let said = client.does("harnessdrivers.get", json!({ "id": "one" }));
-    let loads = |one: &Value| one["loads"].as_bool().unwrap();
-    assert_eq!(
-        (
-            loads(&said),
-            loads(&said["shadowed"][0]),
-            loads(&said["shadowed"][1])
-        ),
-        (false, false, true)
-    );
 }
 
 /// What installs the dependencies of an install given up is told so, and let take

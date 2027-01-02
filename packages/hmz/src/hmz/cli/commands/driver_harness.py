@@ -18,8 +18,8 @@ __all__ = ["COMMANDS", "HARNESS"]
 
 
 def _where(one: HarnessDriverPackage) -> str:
-    """The place a driver is found in, with its flowverse where it came out of one."""
-    return f"{one.origin} @{one.verse}" if one.verse else one.origin
+    """The place a driver is found in."""
+    return one.origin
 
 
 def _state(one: HarnessDriverPackage) -> str:
@@ -136,10 +136,8 @@ def _driver(at: str) -> tuple[Field, ...]:
         f(
             "origin",
             "string",
-            "where it was found: `user`, `flowverse`, or `builtin` for one "
-            "of Humanize's own",
+            "where it was found: `user`, or `builtin` for one of Humanize's own",
         ),
-        f("verse", "string", "the flowverse it was installed from, or empty"),
         f("at", "string", "its folder or archive"),
         f("object", "string", "the object that implements it, `module:attr`"),
         f("aliases", "list", "the other names `-a` may call it by"),
@@ -193,7 +191,7 @@ HARNESS: Final = Command(
     says="A harness driver drives one coding agent CLI, the `claude` of "
     "`-a ROLE=claude/MODEL`. A harness driver package is a folder or archive "
     'whose hmz.toml says `type = "harness-driver"`. Your own take precedence '
-    "over those installed from a flowverse and then Humanize's own. Install "
+    "over Humanize's own. Install "
     "project drivers before use. Listing imports active and shadowed packages. "
     "These commands list them, show one, "
     "install a package with the Python packages it depends on, and remove one. "

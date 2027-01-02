@@ -144,15 +144,6 @@ impl Host {
             host: Arc::downgrade(self),
             run: number,
         });
-        let flows = match checked.task.trim_start().starts_with('$') {
-            true => self
-                .flow_names()
-                .await
-                .into_iter()
-                .map(|one| one.0)
-                .collect(),
-            false => Vec::new(),
-        };
         let at = workspace.clone();
         let resumed = checked.resume.as_ref().and_then(|one| one.file_name());
         let resumed = resumed.map(|one| one.to_string_lossy().into_owned());
@@ -165,7 +156,7 @@ impl Host {
             permission: checked.permission,
             worktree: checked.worktree,
             env: checked.env,
-            flows,
+            flows: Vec::new(),
             role,
         };
         let run = self.runs.chat(spec, person).map_err(|why| {
@@ -265,13 +256,11 @@ impl Host {
             true => chat.natives(),
             false => (Vec::new(), true),
         };
-        let (flows, prefer) = if line.starts_with('$') {
-            (self.flow_names().await, self.prefer(&chat).0)
-        } else {
-            (Vec::new(), "native".to_owned())
+        let prefer = match line.starts_with('$') {
+            true => self.prefer(&chat).0,
+            false => "native".to_owned(),
         };
-        let flows: Vec<&str> = flows.iter().map(|one| one.0.as_str()).collect();
-        let read = chat::resolve(line, &natives, &flows, &prefer, listed);
+        let read = chat::resolve(line, &natives, &[], &prefer, listed);
         // Named as typed: the sigil and the name, or the line where it is one of `!` or `@`.
         let named = match line.starts_with(['!', '@']) {
             true => line,
@@ -355,8 +344,6 @@ impl Host {
             .collect();
         let entry = |sigil: &str, name: &str, about: &str, source: &str| json!({"sigil": sigil, "name": name, "about": about, "how": "", "source": source});
         entries.extend(RESERVED.iter().map(|name| entry("/", name, "", "hmz")));
-        let flows = self.flow_names().await;
-        entries.extend(flows.iter().map(|one| entry("$", &one.0, &one.1, "flow")));
         let (prefer, from) = self.prefer(&chat);
         Ok(members(json!({
             "entries": entries, "prefer": prefer, "prefer_from": from,
@@ -464,12 +451,6 @@ impl Host {
         let held = held.started["agents"]["assistant"].as_str().unwrap_or("");
         let of = |said: &str| chat::told_by(&self.places, said);
         of(wanted) != of(held)
-    }
-
-    /// The flows on offer in this workspace, each with what it is about.
-    async fn flow_names(&self) -> Vec<(String, String)> {
-        let workspace = lock(&self.state).workspace.clone();
-        self.runs.flows(workspace.as_ref()).await
     }
 
     /// What `$<name>` means in a chat where it is both, and whether the chat or the settings say.

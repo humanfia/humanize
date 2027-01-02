@@ -44,8 +44,7 @@ class HarnessDriverPackage:
     """The product it drives: `Claude Code`."""
     description: str
     origin: str
-    """`user`, `flowverse` or `builtin`: the place it is found in."""
-    verse: str
+    """`user` or `builtin`: the place it is found in."""
     at: str
     """Its directory, or the archive holding it, on the daemon's machine."""
     object: str
@@ -109,7 +108,6 @@ def package(one: Mapping[str, Any]) -> HarnessDriverPackage:
         one.get("name") or one["id"],
         one.get("description") or "",
         one["origin"],
-        one.get("verse") or "",
         one.get("at") or "",
         one.get("object") or "",
         tuple(one.get("aliases") or ()),

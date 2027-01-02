@@ -25,20 +25,20 @@ Do the first open item in TODO.md.
 
 ## 2. Save the command in a script
 
-Save this command as `ci/nightly.sh`. Because a CI runner starts empty and `hmz run` does not install flows, reference the flow by its git repository and release tag:
+Save this command as `ci/nightly.sh`. Name the flow by its id, pinned to a release tag, so every night runs the same code; `hmz run` fetches it on the runner and installs nothing:
 
 ```sh
 #!/bin/sh
 # What the nightly job runs. More options of `hmz run` go after it: a budget is required.
 hmz run \
-  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \
+  -f github.com/humanfia/basic-flows/ralph_loop@ralph_loop-v0.3.0 \
   -a agent=claude/claude-opus-4-1:high \
   "$@" "$(cat TASK.md)"
 ```
 
 | Part | Meaning |
 | --- | --- |
-| `-f` | The flow: the directory `ralph_loop` of the repository `humanfia/flows`, at its tag `ralph_loop-v0.2.0`. It repeats the task with one agent until the budget runs out. Find more flows in the [catalogue](https://humanfia.ai/flows/). |
+| `-f` | The flow: the directory `ralph_loop` of the repository `github.com/humanfia/basic-flows`, at its tag `ralph_loop-v0.3.0`. It repeats the task with one agent until the budget runs out. Find more flows in the [catalogue](https://humanfia.ai/flows/). |
 | `-a` | The agent assignment for each role, as `ROLE=CLI/MODEL:EFFORT`. This flow has one role, `agent`. |
 | `-e` | The environment for each role, as `ROLE=DRIVER[@PROVIDER][/WORKDIR]`. Omit it here; the flow works in the current directory. |
 | `"$@"` | Extra options passed to the script, such as the budget, `--json`, and `--backup`. |

@@ -15,7 +15,6 @@ from hmz.drivers.manifest import (
     FILE,
     Entry,
     Flow,
-    Flowverse,
     ManifestError,
     Ref,
     Source,
@@ -49,6 +48,7 @@ description = "The loop."
 function = "__init__:main"
 """
 
+#: What a flowverse's `hmz.toml` said, a type there is no more.
 FLOWVERSE = """\
 format = "0"
 type = "flowverse"
@@ -66,10 +66,12 @@ def flow(at: Path, flow_id: str = "demo") -> Path:
     return at
 
 
-def ref(at: Path, of: str = "flow", url: str = "../elsewhere") -> Path:
+def ref(at: Path, of: str = "flow", where: str = "example.com/team/flows") -> Path:
+    """A ref's directory: to a flow, `where` is its id; to anything else, its url."""
     at.mkdir(parents=True, exist_ok=True)
+    key = "id" if of == "flow" else "url"
     (at / FILE).write_text(
-        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n'
+        f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\n{key} = "{where}"\n'
     )
     return at
 
@@ -142,41 +144,24 @@ def test_a_flow_reads_with_its_entries() -> None:
     assert said.entries["init"] == Entry(function="__init__:main")
 
 
-def test_a_flowverse_reads() -> None:
-    said = loads(FLOWVERSE)
+def test_a_flowverse_is_no_type_at_all() -> None:
+    with pytest.raises(ManifestError) as caught:
+        loads(FLOWVERSE)
 
-    assert isinstance(said, Flowverse)
-    assert said.flows == "flows"
-    assert said.description == ""
-
-
-@pytest.mark.parametrize(
-    ("written", "kept"), [("flows/", "flows"), ("", "."), (".", "."), ("a/./b", "a/b")]
-)
-def test_a_flowverse_s_flows_is_normalised(
-    written: str, kept: str, tmp_path: Path
-) -> None:
-    said = loads(FLOWVERSE.replace('flows = "flows"', f'flows = "{written}"'))
-
-    assert isinstance(said, Flowverse)
-    assert said.flows == kept
-    assert said.under(tmp_path) == tmp_path / kept
-
-
-@pytest.mark.parametrize("written", ["/abs", "../up", "a/../../b", "a\\\\b"])
-def test_a_flowverse_s_flows_stays_inside_its_root(written: str) -> None:
-    with pytest.raises(ManifestError, match="flows"):
-        loads(FLOWVERSE.replace('flows = "flows"', f'flows = "{written}"'))
+    assert str(caught.value) == (
+        "hmz.toml says type = 'flowverse'; it is one of "
+        "flow, env-driver, harness-driver, ref"
+    )
 
 
 @pytest.mark.parametrize(
     ("of", "url", "read_as"),
     [
-        ("flow", "./there", Source("path", "./there", None, "")),
+        ("env-driver", "./there", Source("path", "./there", None, "")),
         (
-            "flowverse",
-            "git+ssh://git@example.com/team/verse.git@main#sub/dir",
-            Source("git", "ssh://git@example.com/team/verse.git", "main", "sub/dir"),
+            "harness-driver",
+            "git+ssh://git@example.com/team/drivers.git@main#sub/dir",
+            Source("git", "ssh://git@example.com/team/drivers.git", "main", "sub/dir"),
         ),
         (
             "env-driver",
@@ -194,8 +179,38 @@ def test_a_ref_reads_its_url(of: str, url: str, read_as: Source) -> None:
     said = loads(f'format = "0"\ntype = "ref"\n\n[ref]\nof = "{of}"\nurl = "{url}"\n')
 
     assert isinstance(said, Ref)
-    assert (said.type, said.of, said.url) == ("ref", of, url)
+    assert (said.type, said.of, said.url, said.id) == ("ref", of, url, "")
     assert said.source == read_as
+
+
+def test_a_ref_to_a_flow_names_it_by_its_id() -> None:
+    said = loads(
+        'format = "0"\ntype = "ref"\n\n[ref]\nof = "flow"\n'
+        'id = "github.com/humanfia/flows//ralph_loop@v1"\ndescription = "Loops."\n'
+    )
+
+    assert isinstance(said, Ref)
+    assert (said.of, said.id, said.url) == (
+        "flow",
+        "github.com/humanfia/flows//ralph_loop@v1",
+        "",
+    )
+    assert said.ref.description == "Loops."
+    with pytest.raises(ValueError, match="a url is empty"):
+        _ = said.source
+
+
+def test_a_ref_to_a_flowverse_is_refused_as_of_no_type_there_is() -> None:
+    with pytest.raises(ManifestError) as caught:
+        loads(
+            'format = "0"\ntype = "ref"\n\n[ref]\nof = "flowverse"\n'
+            'url = "git+https://example.com/team/verse"\n'
+        )
+
+    assert str(caught.value) == (
+        "hmz.toml (ref): ref.of: Input should be 'flow', 'env-driver' or "
+        "'harness-driver'"
+    )
 
 
 @pytest.mark.parametrize(
@@ -204,9 +219,13 @@ def test_a_ref_reads_its_url(of: str, url: str, read_as: Source) -> None:
         ('[ref]\nof = "ref"\nurl = "./x"\n', "of"),
         ('[ref]\nof = "harness"\nurl = "./x"\n', "of"),
         ('[ref]\nurl = "./x"\n', "of"),
-        ('[ref]\nof = "flow"\n', "url"),
+        ('[ref]\nof = "flow"\n', "ref.id: Field required"),
+        ('[ref]\nof = "flow"\nurl = "./x"\n', "ref.id: Field required"),
+        ('[ref]\nof = "flow"\nid = " "\n', "ref.id: String should have at least 1"),
+        ('[ref]\nof = "env-driver"\n', "ref.url: Field required"),
+        ('[ref]\nof = "harness-driver"\nid = "x"\n', "ref.url: Field required"),
         ('url = "./x"\n', "ref"),
-        ('[ref]\nof = "flow"\nurl = "ftp://x/y"\n', "is not git"),
+        ('[ref]\nof = "env-driver"\nurl = "ftp://x/y"\n', "is not git"),
     ],
 )
 def test_a_ref_said_wrong_is_refused(text: str, why: str) -> None:
@@ -222,7 +241,7 @@ def test_a_type_of_before_is_refused(old: str) -> None:
 
 def test_followed_takes_only_what_the_ref_says() -> None:
     flow_ = loads(FLOW)
-    ref_ = loads('format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nurl = "./x"\n')
+    ref_ = loads('format = "0"\ntype = "ref"\n[ref]\nof = "flow"\nid = "a.example/x"\n')
 
     assert followed("flow", flow_, "x") is flow_
     with pytest.raises(
@@ -261,11 +280,11 @@ def test_no_format_is_refused() -> None:
     ("type_line", "why"),
     [('type = "plugin"', "'plugin'"), ("", "no type")],
 )
-def test_a_type_is_one_of_five(type_line: str, why: str) -> None:
+def test_a_type_is_one_of_four(type_line: str, why: str) -> None:
     with pytest.raises(ManifestError, match=why) as caught:
         loads(FLOW.replace('type = "flow"', type_line))
 
-    assert "flow, flowverse, env-driver, harness-driver, ref" in str(caught.value)
+    assert "flow, env-driver, harness-driver, ref" in str(caught.value)
 
 
 @pytest.mark.parametrize("flow_id", ["Ralph", "1x", "a.b", "a b", ""])
@@ -564,7 +583,7 @@ def test_a_file_that_is_no_archive_is_refused(tmp_path: Path) -> None:
 
 
 ALL = {"flow"}
-REFS = {"flow", "flowverse"}
+REFS = {"flow", "env-driver"}
 
 
 def test_scan_finds_entries_and_says_why_it_skipped(tmp_path: Path) -> None:
@@ -595,16 +614,42 @@ def test_scan_finds_entries_and_says_why_it_skipped(tmp_path: Path) -> None:
 
 
 def test_scan_skips_a_type_not_allowed(tmp_path: Path) -> None:
-    ref(tmp_path / "verse", "flowverse", "git+https://example.com/v")
+    ref(tmp_path / "driver", "env-driver", "git+https://example.com/v")
 
     found, skipped = scan(tmp_path, {"flow"}, {"flow"})
 
     assert found == []
-    assert skipped[0].at == tmp_path / "verse"
+    assert skipped[0].at == tmp_path / "driver"
     assert (
-        "a ref to a flowverse is not taken here, only flow, a ref to a flow"
+        "a ref to an env-driver is not taken here, only flow, a ref to a flow"
         in skipped[0].why
     )
+
+
+def test_scan_skips_a_flowverse_as_of_no_type_there_is(tmp_path: Path) -> None:
+    (tmp_path / "verse").mkdir()
+    (tmp_path / "verse" / FILE).write_text(FLOWVERSE)
+    ref(tmp_path / "theirs", "flowverse", "git+https://example.com/v")
+
+    found, skipped = scan(tmp_path, ALL, REFS)
+
+    assert found == []
+    assert [(one.at, one.why) for one in skipped] == [
+        (
+            tmp_path / "theirs",
+            (
+                "hmz.toml (ref): ref.of: Input should be 'flow', 'env-driver' or "
+                "'harness-driver'"
+            ),
+        ),
+        (
+            tmp_path / "verse",
+            (
+                "hmz.toml says type = 'flowverse'; it is one of "
+                "flow, env-driver, harness-driver, ref"
+            ),
+        ),
+    ]
 
 
 def test_scan_skips_a_broken_archive(tmp_path: Path) -> None:

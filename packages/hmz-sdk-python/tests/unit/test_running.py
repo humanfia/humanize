@@ -726,11 +726,24 @@ def test_an_outworlder_claims_its_roles_and_answers_their_questions(
 
 
 class _Unchecked(Runner):
-    """A runner of a `git+` flow, which no check answered: it is loaded once fetched."""
+    """A runner of a flow on a flow_env made as it opens.
+
+    Its check could not say what it declares, which is read there as it starts.
+    """
 
     def __init__(self, daemon: _Daemon) -> None:
-        started = {**_STARTED, "flow": "git+https://example.com/flows#asks"}
-        super().__init__("/w", started, {})
+        flow = "git.test/team/flows//asks"
+        started = {**_STARTED, "flow": flow, "flow_env": "docker/w"}
+        unknown = {
+            "unknown": True,
+            "flow": flow,
+            "ref": "",
+            "names": {},
+            "budget": None,
+            "holders": {},
+            "declared": {"name": "asks", "ref": "", "resumable": None},
+        }
+        super().__init__("/w", started, unknown)
         self._daemon = daemon
 
     def client(self) -> Any:
@@ -750,7 +763,7 @@ def test_a_flow_no_check_answered_is_what_its_started_record_says(
     daemon.tells(
         type="started",
         seq=1,
-        ref="git+https://example.com/flows@abc#asks:asks",
+        ref="git.test/team/flows//asks:main",
         names={"coder": "NeiKos"},
         outworlders=["human", "nobody"],
         budget={"cost": 1.0, "output_tokens": 9},
@@ -772,7 +785,7 @@ def test_a_flow_no_check_answered_is_what_its_started_record_says(
         ("epic.answer", None),
     ]
     assert [(ask.prompt, role) for ask, role in person.asked] == [("ship it?", "human")]
-    assert run.ref == "git+https://example.com/flows@abc#asks:asks"
+    assert run.ref == "git.test/team/flows//asks:main"
     assert (run.budget.cost, run.budget.output_tokens) == (1.0, 9)
     assert run.backup == ("offsite",)
 
@@ -1035,7 +1048,7 @@ def test_a_non_spec_driver_object_is_rejected_with_type_error() -> None:
 
     with pytest.raises(TypeError, match="must be a spec string"):
         Hmz("/w").runner(
-            "@local/plain:plain",
+            "./plain:plain",
             agents={"a": cast("Any", object())},
             budget={"cost": 1},
         )
@@ -1048,16 +1061,16 @@ def test_located_handles_strings_paths_modules_and_invalid_objects(
 
     from hmz.sdk.running import located
 
-    assert located("@local/plain:plain") == "@local/plain:plain"
+    assert located("./plain:plain") == "./plain:plain"
     assert located(tmp_path) == str(tmp_path)
-    # Said as a string, `x` names a flow on offer: as a path, the directory here.
+    # Said as a string, a text is sent as it is: as a path, the directory here.
     for path, said in {
         "x": "./x",
         "flows/x": "./flows/x",
         "@local/x": "./@local/x",
         ".": ".",
         "../x": "../x",
-        ".hidden/x": ".hidden/x",
+        ".hidden/x": "./.hidden/x",
         "~/x": "~/x",
     }.items():
         assert located(PurePosixPath(path)) == said

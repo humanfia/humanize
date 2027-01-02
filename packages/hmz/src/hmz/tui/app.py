@@ -53,7 +53,6 @@ from hmz.sdk.frontend import about, answered
 from hmz.sdk.frontend import notice_preferences as preferences
 from hmz.tui import humanfia, own
 from hmz.tui.complete import flow_names
-from hmz.tui.flows.menu import VERSES
 from hmz.tui.keyboard import reads_long_reports
 from hmz.tui.model.chat import resolve
 from hmz.tui.monitoring.model import Drawn, Placed, declared_places, needs, place_key
@@ -76,8 +75,8 @@ from hmz.tui.pick.epics import Epics
 from hmz.tui.pick.questions import DETACHES, STOPS, Installs, Leaves, Reports
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Choices, Transcript
-from hmz.tui.settings import MOVED, Adjusts, page_of
 from hmz.tui.settings import PAGES as _PAGES
+from hmz.tui.settings import Adjusts, page_of
 from hmz.tui.shell import Hints, Zone, bindings
 from hmz.tui.views import aichan as ai_kept
 from hmz.tui.views.navigator import told as lists_told
@@ -118,13 +117,11 @@ reads_long_reports()
 _VIEWS = ("monitor", "home", "session", "outworlder")
 
 
-#: What a `$` may name, which is a flow by the name it is offered under,
-#: `[@<flowverse>/]<id>[:<key>]`: `@<flowverse>/` for one that is not Humanize's, then its id,
-#: which begins with a letter, and `:<key>` for one of the several entry points it declares.
-#: Only a line whose `$` is followed by that and then by whitespace or nothing is a flow being
-#: started -- anything else after the `$`, a space, a bracket, a figure, nothing at all, names
-#: no flow there could be, and is a line somebody happened to begin with a `$`.
-_NAMED = re.compile(r"(?:@[\w.-]+/)?(?=[A-Za-z])[\w.-]+(?::[\w.-]+)?")
+#: What a `$` may name: a flow by its path or its id, which holds no whitespace.
+#: Only a line whose `$` is followed by one and then by whitespace or nothing is a flow being
+#: started -- anything else after the `$`, a space, a short name, nothing at all, names no flow
+#: there could be, and is a line somebody happened to begin with a `$`.
+_NAMED = re.compile(r"\S+")
 
 
 #: How long a daemon that has only just started is given to hear from PyPI which release is the
@@ -497,15 +494,12 @@ class Humanize(_Flows):
         threading.Thread(
             target=self._requested, daemon=True, name="humanize-requests"
         ).start()
-        # The flows a `$` or `/flow` offers, read off the loop before the first is typed.
-        threading.Thread(target=flow_names, daemon=True, name="flows-offered").start()
         self._draw()
         self.shell.starts()
         self.set_interval(_REFRESH, self._draw)
         self.set_interval(_REFRESH, self._asks_to_install)
         self._asks_what_runs()
         self._asks_about_reports()
-        self._freshens_flows()
         self._looks_for_resume()
         threading.Thread(
             target=self._tells_of_releases, daemon=True, name="humanize-releases"
@@ -1036,7 +1030,7 @@ class Humanize(_Flows):
             # would eat it -- `$ ls -la` names nothing -- and so that a prompt written on the
             # line under the name is the prompt rather than part of it.
             at = 1 + named.end() if named else 0
-            if named and (at == len(line) or line[at].isspace()):
+            if named and named.group() in flow_names():
                 # Written down as it was typed, not as its halves go back together: a prompt
                 # broken under the name is two lines, and one space is not what that was.
                 self._said_by_you(line)
@@ -1065,9 +1059,9 @@ class Humanize(_Flows):
             or self._btw is not None
         ):
             return False
-        named = _NAMED.match(line[1:]) if line.startswith("$") else None
-        if named and named.group() in flow_names():
-            set_up = named.group() == self._flow_named and self._set_up
+        named = line[1:].split(None, 1)[0] if line[1:].strip() else ""
+        if line.startswith("$") and named in flow_names():
+            set_up = named == self._flow_named and self._set_up
             return not self._agents_read and not set_up
         if line.split(None, 1)[0] == "/flow":
             return not self._agents_read
@@ -1358,26 +1352,9 @@ class Humanize(_Flows):
         what lands at once does not touch what is running, and what does not says when it
         will. What it was answered with comes back as a message rather than to here.
 
-        The flowverses were a page here once, and are `/flow`'s now: asked for by that name,
-        the flow menu opens on them, saying so, rather than refusing a word somebody's fingers
-        know.
-
         Args:
           page: Which page to open inside, by its name, or "" for none of them.
         """
-        if page.lower() == MOVED:
-            if self._run is not None:
-                self.show(
-                    "hmz: "
-                    + t(
-                        "Flowverses are on `/flow` now, which offers them while no flow runs."
-                    ),
-                    "red",
-                )
-                return
-            self.show(f"[dim]{t('Flowverses are on `/flow` now.')}[/dim]")
-            self.action_flow(page=VERSES)
-            return
         opens = page_of(page) if page else None
         if page and opens is None:
             self.show(
@@ -1671,9 +1648,9 @@ class Humanize(_Flows):
 def _machine() -> dict[str, object]:
     """What the interface knows about this machine, for a report of something going wrong.
 
-    Which coding agents are installed, which accounts exist and how each was signed in, and
-    where flows come from -- each as this machine's daemon answers it (`flows.backends`,
-    `accounts.list`, `flowverses.list`), where it answers within a glance. Names and counts
+    Which coding agents are installed and which accounts exist and how each was signed in --
+    each as this machine's daemon answers it (`flows.backends`, `accounts.list`), where it
+    answers within a glance. Names and counts
     only: an account's variables are named nowhere and its values are read nowhere.
 
     A report is made where the daemon may be what went wrong, so none is started for it and
@@ -1684,14 +1661,12 @@ def _machine() -> dict[str, object]:
     """
     import platform
 
-    from .flows.shelf import source_of
-
     found: dict[str, object] = {
         "python": platform.python_version(),
         "system": platform.system(),
     }
     # The cheap ones first: `flows.backends` reads every account's models.
-    said = _glances("accounts.list", "flowverses.list", "flows.backends")
+    said = _glances("accounts.list", "flows.backends")
     backends = said.get("flows.backends")
     if backends is not None:
         found["clis"] = sorted(cast("dict[str, Any]", backends.get("clis") or {}))
@@ -1705,20 +1680,6 @@ def _machine() -> dict[str, object]:
             }
             for one in cast("list[dict[str, Any]]", accounts.get("accounts") or [])
         ]
-    verses = said.get("flowverses.list")
-    if verses is not None:
-        found["flowverses"] = [
-            {
-                "name": str(one.get("name") or ""),
-                "source": source_of(str(one.get("url") or "")) or "-",
-                "fetched": bool(one.get("fetched")),
-                "installed": int(one.get("installed") or 0),
-                **({"error": str(one["error"])} if one.get("error") else {}),
-            }
-            for one in cast("list[dict[str, Any]]", verses.get("verses") or [])
-        ]
-        if verses.get("updates"):
-            found["flow_updates"] = len(verses["updates"])
     return found
 
 

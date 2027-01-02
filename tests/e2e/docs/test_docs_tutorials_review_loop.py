@@ -174,7 +174,7 @@ _EXEC = [
     "hmz",
     "run",
     "-f",
-    "@local/review_loop",
+    "./flows/review_loop",
     "-a",
     f"actor={AGENT}",
     "-a",
@@ -187,7 +187,7 @@ _EXEC = [
 
 def _flow(world: World) -> None:
     """Writes the page's flow in the project."""
-    flow = world.workspace / ".hmz" / "flows" / "review_loop"
+    flow = world.workspace / "flows" / "review_loop"
     flow.mkdir(parents=True, exist_ok=True)
     write_flow(flow, _FLOW)
 
@@ -220,17 +220,17 @@ def _reviewed_twice(world: World) -> Generator[None]:
 def test_the_test_fails_then_passes(world: World) -> None:
     """As the page has its reader do it: the test first, and then the loop. No picture of it."""
     page = "tutorials/review-loop"
-    flow = world.workspace / ".hmz" / "flows" / "review_loop"
+    flow = world.workspace / "flows" / "review_loop"
     tests = world.workspace / ".hmz" / "tests"
     for one in (flow, tests):
         one.mkdir(parents=True)
-    stub = printed(page, ".hmz/flows/review_loop/__init__.py")
+    stub = printed(page, "flows/review_loop/__init__.py")
     (flow / "__init__.py").write_text(stub)
-    (flow / "hmz.toml").write_text(printed(page, ".hmz/flows/review_loop/hmz.toml"))
+    (flow / "hmz.toml").write_text(printed(page, "flows/review_loop/hmz.toml"))
     (tests / "test_review_loop.py").write_text(
         printed(page, "# .hmz/tests/test_review_loop.py")
     )
-    line = ("-o", "pythonpath=.hmz/flows", ".hmz/tests")
+    line = ("-o", "pythonpath=flows", ".hmz/tests")
     red = pytested(world, *line)
     for one in ("approved - assert False is True", "rounds - assert 0 == 2"):
         assert one in red, red
@@ -254,7 +254,7 @@ def test_the_flow_is_run_from_the_command_line(world: World) -> None:
 def test_the_epic_is_read_in_the_app(world: World) -> None:
     _flow(world)
     with _reviewed_twice(world):
-        name = world.epic("@local/review_loop", _TASK, budget={"output_tokens": 20000})
+        name = world.epic("./flows/review_loop", _TASK, budget={"output_tokens": 20000})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         expect(page.get_by_role("heading", name="Handovers")).to_be_visible()

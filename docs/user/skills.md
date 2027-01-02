@@ -80,9 +80,9 @@ Humanize starts each role's session in a temporary home built for that process. 
 
 *Both agents list their skills folder. Only the reviewer has the flow's `review-notes`.*
 
-A flow stores its skills in its `skills/` folder or references them by git URL. Installing a flow fetches its git skills once so runs need no network. An uninstalled flow, such as one in `.hmz/flows/`, fetches its git skills on each run.
+A flow stores its skills in its `skills/` folder or references them by git URL. Skills named by a URL are fetched into a cache when a run needs them, whether the flow is named by a path or an id.
 
-To customize a flow's skills, copy the flow into your project with **Copy here** in the terminal or on the app's **New epic** form (see [Find and install flows](flows.md)) and edit its `skills/` folder. After upgrading, use `@local/<id>` to run that copy. A bare name no longer selects it. To add skills to a flow you write, see [Skills](../builder/skills.md) in the Builder Guide.
+To customize a flow's skills, copy the flow's directory into your project, edit its `skills/` folder, and run the copy by its path, such as `./flows/goal` (see [Find and name flows](flows.md)). To add skills to a flow you write, see [Skills](../builder/skills.md) in the Builder Guide.
 
 ## Teach an agent to use hmz
 

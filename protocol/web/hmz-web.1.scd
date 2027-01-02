@@ -18,6 +18,14 @@ default) first for a new epic. It reaches this machine's controller, starting
 it where none runs, before it listens, and holds no epic itself. Controllers of
 other machines are added in the page.
 
+A flow the page shows, by a path or an id, be it of the page's address, a link
+or the catalogue, is shown from what its *hmz.toml* says: no code of it is
+fetched or run until the person presses to load it or to start an epic of it.
+Beside that button the page says the path, or the host, repository, directory
+and version, the machine, and that the flow's code runs there as the user,
+outside the sandbox. What an answer says was fetched is shown, that of the
+check beside the button that starts the epic.
+
 *hmz-web* is a program of its own, installed from the package of that name (such
 as with *uv tool install hmz-web*), and needs no *hmz*. Where there is no
 *hmz-daemon* of its release, it fetches the programs of that release as

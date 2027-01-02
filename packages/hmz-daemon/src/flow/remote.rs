@@ -54,8 +54,8 @@ pub struct Far {
     root: OnceCell<String>,
     /// Where each directory put there is.
     put: Mutex<HashMap<PathBuf, String>>,
-    /// Where each flow named by an id is there, by its place and commit.
-    fetched: Mutex<HashMap<(String, String), String>>,
+    /// Where each flow named by an id is there, and its checkout, by its place and commit.
+    fetched: Mutex<HashMap<(String, String), (String, String)>>,
 }
 
 /// A directory something is being put together in there, taken away where this is dropped before it
@@ -140,7 +140,10 @@ impl Far {
 
     /// Where a flow named by an id is there, fetched at the commit it was here and set up there
     /// where it says how; and what was fetched for that, the first time it is asked for.
-    pub async fn fetches(&self, pinned: &Pinned) -> Result<(String, Option<Fetched>), Failure> {
+    pub async fn fetches(
+        &self,
+        pinned: &Pinned,
+    ) -> Result<((String, String), Option<Fetched>), Failure> {
         let here = &pinned.fetched;
         let key = (here.id.written(), here.commit.clone());
         let mut fetched = self.fetched.lock().await;
@@ -163,8 +166,9 @@ impl Far {
             )),
             there = fetching => there,
         }?;
-        fetched.insert(key, there.at.clone());
-        Ok((there.at.clone(), Some(there)))
+        let at = (there.at.clone(), there.root.clone());
+        fetched.insert(key, at.clone());
+        Ok((at, Some(there)))
     }
 
     /// Runs a script there, given up where the epic is told to stop.
@@ -368,8 +372,12 @@ impl Worker {
             (argv.collect(), far.env.workdir().to_owned())
         } else {
             let mut argv = command(flow)?.to_vec();
-            if flow.at.join(&argv[0]).is_file() {
-                argv[0] = format!("{at}/{}", argv[0]);
+            if !argv[0].contains('/') {
+                // A program of the flow's own is the one beside it there, where there is one; else
+                // one on PATH. Its files are read there alone.
+                let beside = r#"if [ -f "$1" ]; then first=./$1; shift; set -- "$first" "$@"; fi; exec "$@""#;
+                let head = ["/bin/sh", "-c", beside, "sh"].map(str::to_owned);
+                argv.splice(0..0, head);
             }
             (argv, at.to_owned())
         };

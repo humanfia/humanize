@@ -24,7 +24,7 @@ a machine. What Humanize's own clients take beside these is in :mod:`hmz.sdk.fro
 may change in any release.
 
 Everything here is fetched when it is named, for the reason a workspace's own layers are: a
-tool that only lists the places flows come from must not pay for the runs, the accounts and
+tool that only lists what a catalogue holds must not pay for the runs, the accounts and
 the traces to do it.
 """
 
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from hmz.sdk.client import Client, Remotes
     from hmz.sdk.envdrivers import EnvDrivers
     from hmz.sdk.epics import Epics
-    from hmz.sdk.flows import Flows, Flowverses
+    from hmz.sdk.flows import Catalog, Flows
     from hmz.sdk.harnessdrivers import HarnessDrivers
     from hmz.sdk.machines import Machines
     from hmz.sdk.nous import NousBook
@@ -58,12 +58,12 @@ if TYPE_CHECKING:
 __all__ = [
     "Accounts",
     "Ask",
+    "Catalog",
     "Channel",
     "Client",
     "EnvDrivers",
     "Epics",
     "Flows",
-    "Flowverses",
     "HarnessDrivers",
     "Hmz",
     "Machines",
@@ -86,12 +86,12 @@ __all__ = [
 _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
     "Ask": "hmz.sdk._internal.model.asks",
+    "Catalog": "hmz.sdk.flows",
     "Channel": "hmz.sdk.programs",
     "Client": "hmz.sdk.client",
     "EnvDrivers": "hmz.sdk.envdrivers",
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.sdk.flows",
-    "Flowverses": "hmz.sdk.flows",
     "HarnessDrivers": "hmz.sdk.harnessdrivers",
     "Hmz": "hmz.sdk.running",
     "Machines": "hmz.sdk.machines",

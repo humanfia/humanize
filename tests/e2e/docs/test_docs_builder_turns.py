@@ -79,8 +79,8 @@ _SAYS = {
 
 
 def _own(world: World) -> None:
-    """Puts the page's flow among the project's own, as `@local/finish`."""
-    flow = world.workspace / ".hmz" / "flows" / "finish"
+    """Puts the page's flow among the project's own, as `./flows/finish`."""
+    flow = world.workspace / "flows" / "finish"
     flow.mkdir(parents=True)
     write_flow(flow, _FINISH)
 
@@ -93,7 +93,7 @@ def test_one_session_takes_two_turns_on_the_command_line(world: World) -> None:
             "hmz",
             "run",
             "-f",
-            "@local/finish",
+            "./flows/finish",
             "-a",
             f"coder={AGENT}",
             "-p",
@@ -107,7 +107,7 @@ def test_one_session_takes_two_turns_on_the_command_line(world: World) -> None:
 def test_the_session_is_one_thread_in_the_app(world: World) -> None:
     _own(world)
     world.says(_SAYS)
-    name = world.epic("@local/finish", _TASK)
+    name = world.epic("./flows/finish", _TASK)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         page.locator("[data-hmz=graph-session]").first.click()

@@ -67,7 +67,7 @@ class Driver:
     description: str
     """One line about it."""
     source: str
-    """Where it was found: `builtin`, `user` or `flowverse`."""
+    """Where it was found: `builtin` or `user`."""
     schema: dict[str, Any] | None
     """The JSON Schema of its `Config`, or None where its host could not say."""
     discovers: bool

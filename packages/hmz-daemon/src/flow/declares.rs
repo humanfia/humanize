@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use crate::wire::Fault;
 use crate::wire::flow::{
-    DriverGetParams, ErrorKind, FlowDescribeParams, FlowParamsParams, FlowParamsResult,
-    FlowResolveParams, FlowSpec, RequestId, WorkerCall, method,
+    DriverGetParams, ErrorKind, FlowDescribeParams, FlowFetchParams, FlowParamsParams,
+    FlowParamsResult, FlowSpec, RequestId, WorkerCall, method,
 };
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
@@ -17,6 +17,7 @@ use tokio::sync::oneshot;
 
 use super::failing::{answered, failure, fault};
 use super::ready::{Hands, Kept, Printed, Ready};
+use super::remote::Far;
 use super::resolving::Installed;
 use super::rpc::{read, written};
 use super::spare::After;
@@ -27,7 +28,7 @@ use crate::catalog::names::plain;
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::flow::{Both, Declares, Flows, Found};
+use crate::seam::flow::{Both, Declares, Found};
 use crate::seam::reach::Clock;
 
 /// How long a worker is given to answer a question: to load its flow, and what that imports.
@@ -36,10 +37,11 @@ const ANSWERING: Duration = Duration::from_secs(300);
 /// Asks the flows a workspace may use.
 pub struct Declaring {
     pub places: Places,
-    pub flows: Arc<dyn Flows>,
     pub workspace: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub workers: Arc<Workers>,
+    /// The machine of the flow_env its flows are read on, where that is another.
+    pub far: Option<Arc<Far>>,
 }
 
 /// What a worker that runs no flow may ask: what its flows refer to as they are loaded.
@@ -57,9 +59,9 @@ impl Dispatch for Loading {
         _: &Speaker,
     ) -> Result<Value, Fault> {
         match method {
-            method::FLOW_RESOLVE => {
-                let said: FlowResolveParams = read(params)?;
-                let found = self.installed.resolves(&said).await.map_err(fault)?;
+            method::FLOW_FETCH => {
+                let said: FlowFetchParams = read(params)?;
+                let found = self.installed.fetches(&said).await.map_err(fault)?;
                 written(found)
             }
             method::DRIVER_GET => {
@@ -114,12 +116,10 @@ impl Declaring {
         stays: Option<Arc<Printed>>,
     ) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
-        let installed = Installed::new(
-            places.clone(),
-            self.flows.clone(),
-            self.workspace.clone(),
-            flow,
-        );
+        let installed = Installed::new(places.clone(), flow);
+        if let Some(far) = &self.far {
+            let _ = installed.far.set(far.clone());
+        }
         let workers = self.workers.clone();
         let (mut tells, told) = oneshot::channel();
         let is_kept = stays.is_some();
@@ -128,6 +128,7 @@ impl Declaring {
             // Whatever is asked, for a check to find what a start does.
             workspace: Some(self.workspace.clone()).filter(|at| at.is_dir()),
             loading: Arc::new(Loading { installed }),
+            far: self.far.clone(),
             printed: stays.unwrap_or_default(),
             places,
             clock: clock.clone(),
@@ -214,6 +215,7 @@ impl Declaring {
 /// What a worker is asked with.
 struct Asks {
     flow: Found,
+    far: Option<Arc<Far>>,
     workspace: Option<PathBuf>,
     loading: Arc<dyn Dispatch>,
     printed: Arc<Printed>,
@@ -225,6 +227,25 @@ struct Asks {
 impl Asks {
     /// The worker to ask, and whether it was started before: only where it `may_have` been.
     async fn readies(&self, may_have: bool) -> Result<(Kept, bool), Failure> {
+        let printed = self.printed.clone();
+        if let Some(far) = &self.far {
+            // On the machine of the flow_env: where its files are, none sent there.
+            let prints: Prints = Arc::new(move |line| printed.prints(line));
+            let (talk, hands) = (Talk::new(), Hands::new(self.loading.clone()));
+            let at = self.flow.at.to_string_lossy().into_owned();
+            let by = (self.workers.controller.clone(), self.clock.clone());
+            let serves: (Arc<Talk>, Arc<dyn Dispatch>) = (talk.clone(), hands.clone());
+            let worker =
+                Worker::far(far, (&self.flow, &at), by, serves, prints, &self.workers).await?;
+            let printed = self.printed.clone();
+            let kept = Kept {
+                worker,
+                talk,
+                hands,
+                printed,
+            };
+            return Ok((kept, false));
+        }
         let held = self.workers.hold()?;
         let workspace = self.workspace.as_deref();
         let launching = self.workers.launches(&self.flow, workspace, &self.places);
@@ -289,6 +310,8 @@ fn describes(flow: &Found) -> WorkerCall {
     WorkerCall::FlowDescribe(FlowDescribeParams {
         at: flow.at.to_string_lossy().into_owned(),
         entry: flow.entry.clone(),
+        place: flow.id_place(),
+        root: flow.root(),
     })
 }
 
@@ -296,6 +319,8 @@ fn takes(flow: &Found, given: Map<String, Value>) -> WorkerCall {
     WorkerCall::FlowParams(FlowParamsParams {
         at: flow.at.to_string_lossy().into_owned(),
         entry: flow.entry.clone(),
+        place: flow.id_place(),
+        root: flow.root(),
         params: given,
     })
 }

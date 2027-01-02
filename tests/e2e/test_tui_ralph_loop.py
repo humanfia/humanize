@@ -1,4 +1,4 @@
-"""`hmz` at the prompt, start to finish: an installed flow set up, run, watched and kept.
+"""`hmz` at the prompt, start to finish: a published flow set up, run, watched and kept.
 
 The interface is opened in the sample project, `ralph_loop` chosen in `/flow` and its agent
 set to the cheapest model of a CLI signed in here, a budget given, and the task typed. The
@@ -23,6 +23,7 @@ import pytest
 from hmz.sdk._internal.reach import local
 from hmz.tui import Humanize
 from tests.e2e.doubles_tui import TASK, Screen, cheapest
+from tests.e2e.real import published
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -93,7 +94,7 @@ async def test_a_task_typed_at_the_prompt_is_done_by_the_flow_set_up_there(
     async with app.run_test(size=SIZE) as pilot:
         screen = Screen(app, pilot)
         await screen.waits("The agent flow system")
-        await screen.sets_up("ralph_loop", cli, model, BUDGET)
+        await screen.sets_up(published("ralph_loop"), cli, model, BUDGET)
         await screen.starts(TASK)
         await screen.waits(TASK)
 
@@ -147,7 +148,7 @@ async def test_a_run_left_going_is_found_again_by_the_next_interface(
     async with first.run_test(size=SIZE) as pilot:
         screen = Screen(first, pilot)
         await screen.waits("The agent flow system")
-        await screen.sets_up("ralph_loop", cli, model, BUDGET)
+        await screen.sets_up(published("ralph_loop"), cli, model, BUDGET)
         await screen.starts(TASK)
         await screen.waits(" is working", seconds=180)
         # Leaving, and leaving it running.

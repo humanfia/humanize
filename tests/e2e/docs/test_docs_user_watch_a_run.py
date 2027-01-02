@@ -144,10 +144,12 @@ def _started(world: World) -> str:
         session.call(
             "epic.start",
             sub=sub,
-            flow="rlar",
+            flow="github.com/humanfia/basic-flows/rlar",
             task=_TASK,
             budget={"duration": 1800, "output_tokens": 200_000},
-            agents=dict.fromkeys(_roles(session, "rlar", here), AGENT),
+            agents=dict.fromkeys(
+                _roles(session, "github.com/humanfia/basic-flows/rlar", here), AGENT
+            ),
             idem=uuid.uuid4().hex,
         )
         world._until(session, lambda: _heard(session, sub, "started") >= 1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
@@ -227,7 +229,7 @@ async def test_the_log_and_the_monitor_in_the_terminal(world: World) -> None:
     world.call("settings.set", details=True)
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
-        # Set up as its `/flow rlar` page would leave it: an agent a role, and a budget.
+        # Set up as its `/flow <id>` page would leave it: an agent a role, and a budget.
         from pathlib import Path
 
         from tests.support.kept import Settings
@@ -239,7 +241,9 @@ async def test_the_log_and_the_monitor_in_the_terminal(world: World) -> None:
             None,
             {"duration": "PT30M", "output_tokens": 200_000},
         )
-        await pilot.press(*f"/flow rlar {_TASK}", "enter")
+        await pilot.press(
+            *f"/flow github.com/humanfia/basic-flows/rlar {_TASK}", "enter"
+        )
         await shows(pilot, "ctrl+c twice to stop")
         await _settled(pilot, 9.0)
         shots.tui(app, f"{_PAGE}-log")

@@ -34,7 +34,7 @@ def test_the_public_agent_reader_accepts_aliases_and_added_acp_clis(
     line = Hmz(tmp_path).read(
         [
             "-f",
-            "chat",
+            "./flows/chat",
             "-a",
             "alias=claude-code/opus:high,added=my-agent/model",
             "task",
@@ -73,7 +73,7 @@ def test_the_public_agent_reader_reports_invalid_specs(
     spec: str, diagnostic: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as exited:
-        Hmz(tmp_path).read(["-f", "chat", "-a", spec, "task"])
+        Hmz(tmp_path).read(["-f", "./flows/chat", "-a", spec, "task"])
 
     assert exited.value.code == 2
     assert (

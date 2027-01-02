@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -23,11 +23,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@local/none is not a flow on offer here."
+    "message": "./flows/none: there is no flow at <root>/project/flows/none on this machine: it holds no hmz.toml"
    },
    "method": "flows.get",
    "params": {
-    "name": "@local/none",
+    "flow": "./flows/none",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -35,11 +35,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@local/none is not a flow on offer here."
+    "message": "./flows/none: there is no flow at <root>/project/flows/none on this machine: it holds no hmz.toml"
    },
    "method": "flows.params",
    "params": {
-    "flow": "@local/none",
+    "flow": "./flows/none",
     "params": {},
     "workspace": "<root>/project"
    },
@@ -48,11 +48,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@local/many has 2 entry points, do, plan; name one as @local/many:<key>."
+    "message": "./flows/gone: there is no directory ./flows/gone on this machine"
    },
    "method": "flows.get",
    "params": {
-    "name": "@local/many",
+    "flow": "./flows/gone",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -60,11 +60,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@local/many has 2 entry points, do, plan; name one as @local/many:<key>."
+    "message": "./flows/gone: there is no directory ./flows/gone on this machine"
    },
    "method": "flows.params",
    "params": {
-    "flow": "@local/many",
+    "flow": "./flows/gone",
     "params": {},
     "workspace": "<root>/project"
    },
@@ -73,11 +73,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@local/many:none is not a flow on offer here."
+    "message": "./flows/many:none: it has no entry none; its hmz.toml has do, plan"
    },
    "method": "flows.get",
    "params": {
-    "name": "@local/many:none",
+    "flow": "./flows/many:none",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -85,11 +85,61 @@
   {
    "error": {
     "code": 404,
-    "message": "@local/many:none is not a flow on offer here."
+    "message": "./flows/many:none: it has no entry none; its hmz.toml has do, plan"
    },
    "method": "flows.params",
    "params": {
-    "flow": "@local/many:none",
+    "flow": "./flows/many:none",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./flows/bad: <root>/project/flows/bad: hmz.toml (flow): name: Field required; entries: Field required"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "./flows/bad",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./flows/bad: <root>/project/flows/bad: hmz.toml (flow): name: Field required; entries: Field required"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "./flows/bad",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./flows/ref: its hmz.toml is a ref to git.example/x/y, which is followed nowhere"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "./flows/ref",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./flows/ref: its hmz.toml is a ref to git.example/x/y, which is followed nowhere"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "./flows/ref",
     "params": {},
     "workspace": "<root>/project"
    },
@@ -98,11 +148,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@nobody/x is not a flow on offer here."
+    "message": "./packed.tar.gz: there is no directory ./packed.tar.gz on this machine"
    },
    "method": "flows.get",
    "params": {
-    "name": "@nobody/x",
+    "flow": "./packed.tar.gz",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -110,11 +160,11 @@
   {
    "error": {
     "code": 404,
-    "message": "@nobody/x is not a flow on offer here."
+    "message": "./packed.tar.gz: there is no directory ./packed.tar.gz on this machine"
    },
    "method": "flows.params",
    "params": {
-    "flow": "@nobody/x",
+    "flow": "./packed.tar.gz",
     "params": {},
     "workspace": "<root>/project"
    },
@@ -123,11 +173,11 @@
   {
    "error": {
     "code": 404,
-    "message": "x:y:z is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow"
+    "message": "/none/here: there is no directory /none/here on this machine"
    },
    "method": "flows.get",
    "params": {
-    "name": "x:y:z",
+    "flow": "/none/here",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -135,82 +185,7 @@
   {
    "error": {
     "code": 404,
-    "message": "x:y:z is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow"
-   },
-   "method": "flows.params",
-   "params": {
-    "flow": "x:y:z",
-    "params": {},
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "@user/none is not a flow on offer here."
-   },
-   "method": "flows.get",
-   "params": {
-    "name": "@user/none",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "@user/none is not a flow on offer here."
-   },
-   "method": "flows.params",
-   "params": {
-    "flow": "@user/none",
-    "params": {},
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "./none is not a flow on offer here."
-   },
-   "method": "flows.get",
-   "params": {
-    "name": "./none",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "./none is not a flow on offer here."
-   },
-   "method": "flows.params",
-   "params": {
-    "flow": "./none",
-    "params": {},
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "/none/here is not a flow on offer here."
-   },
-   "method": "flows.get",
-   "params": {
-    "name": "/none/here",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": 404,
-    "message": "/none/here is not a flow on offer here."
+    "message": "/none/here: there is no directory /none/here on this machine"
    },
    "method": "flows.params",
    "params": {
@@ -222,20 +197,145 @@
   },
   {
    "error": {
-    "code": 404,
-    "message": "git+ftp://h/r is not a flow on offer here."
+    "code": 400,
+    "message": ":main: `:ENTRY` alone names another entry of the package whose code loads it; a flow is started by a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`) or an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it"
    },
    "method": "flows.get",
    "params": {
-    "name": "git+ftp://h/r",
+    "flow": ":main",
     "workspace": "<root>/project"
    },
    "session": "test"
   },
   {
    "error": {
-    "code": 404,
-    "message": "git+ftp://h/r is not a flow on offer here."
+    "code": 400,
+    "message": ":main: `:ENTRY` alone names another entry of the package whose code loads it; a flow is started by a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`) or an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": ":main",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/goal: \"@local/goal\" is no flow reference: \"@local\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "@local/goal",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/goal: \"@local/goal\" is no flow reference: \"@local\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@local/goal",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@user/none: \"@user/none\" is no flow reference: \"@user\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "@user/none",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@user/none: \"@user/none\" is no flow reference: \"@user\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@user/none",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@nobody/x: \"@nobody/x\" is no flow reference: \"@nobody\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "@nobody/x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@nobody/x: \"@nobody/x\" is no flow reference: \"@nobody\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow of a flowverse is named by its id now: `hmz flow list` shows those of the catalogue"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@nobody/x",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x:y:z: \"x:y:z\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "x:y:z",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "x:y:z: \"x:y:z\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "x:y:z",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git+ftp://h/r: \"git+ftp://h/r\" is no flow reference: \"git+ftp:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub"
+   },
+   "method": "flows.get",
+   "params": {
+    "flow": "git+ftp://h/r",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git+ftp://h/r: \"git+ftp://h/r\" is no flow reference: \"git+ftp:\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a repository is named by its id now: HOST/REPO//DIR@VERSION, or github.com/OWNER/REPO/DIR@VERSION on GitHub"
    },
    "method": "flows.params",
    "params": {
@@ -247,20 +347,20 @@
   },
   {
    "error": {
-    "code": 404,
-    "message": "local/goal is not a flow on offer here."
+    "code": 400,
+    "message": "local/goal: \"local/goal\" is no flow reference: \"local\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone"
    },
    "method": "flows.get",
    "params": {
-    "name": "local/goal",
+    "flow": "local/goal",
     "workspace": "<root>/project"
    },
    "session": "test"
   },
   {
    "error": {
-    "code": 404,
-    "message": "local/goal is not a flow on offer here."
+    "code": 400,
+    "message": "local/goal: \"local/goal\" is no flow reference: \"local\" is no host: small letters, digits, `-` and `.`, with its port where its last label does not begin with a letter; write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone"
    },
    "method": "flows.params",
    "params": {
@@ -272,20 +372,20 @@
   },
   {
    "error": {
-    "code": 404,
-    "message": "many is not a flow on offer here -- The separate workspace flow is @local/many."
+    "code": 400,
+    "message": "many: \"many\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue"
    },
    "method": "flows.get",
    "params": {
-    "name": "many",
+    "flow": "many",
     "workspace": "<root>/project"
    },
    "session": "test"
   },
   {
    "error": {
-    "code": 404,
-    "message": "many is not a flow on offer here -- The separate workspace flow is @local/many."
+    "code": 400,
+    "message": "many: \"many\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow list` shows the ids of the catalogue"
    },
    "method": "flows.params",
    "params": {
@@ -297,12 +397,23 @@
   },
   {
    "error": {
+    "code": -32602,
+    "message": "flows.get needs flow."
+   },
+   "method": "flows.get",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
     "code": 404,
     "message": "There is no directory <root>/gone."
    },
    "method": "flows.setup",
    "params": {
-    "flow": "@local/goal",
+    "flow": "./flows/goal",
     "workspace": "<root>/gone"
    },
    "session": "test"
@@ -347,14 +458,6 @@
   "config/hmz/settings.toml": {
    "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
-  },
-  "data/hmz/flows/deep/er/goal/__init__.py": {
-   "mode": "0o644",
-   "text": "# never run here\n"
-  },
-  "data/hmz/flows/deep/er/goal/hmz.toml": {
-   "mode": "0o644",
-   "text": "format = \"0\"\ntype = \"flow\"\nid = \"goal\"\nname = \"goal\"\ndescription = \"all of goal\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"the user's\"\n"
   }
  },
  "told": []

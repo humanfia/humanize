@@ -1,14 +1,12 @@
 """Where harness drivers are, and which one a name is.
 
-Three places hold active drivers, each searched as :func:`manifest.scan` searches -- every directory
+Two places hold active drivers, each searched as :func:`manifest.scan` searches -- every directory
 holding an `hmz.toml`, and every archive holding one, is an entry -- for entries of
 `type = "harness-driver"`:
 
 1. `user`: the user's, `harnessdrivers/` in Humanize's data directory, where
    `hmz driver harness install` puts one given by a path or a URL;
-2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harnessdrivers/` in the
-   data directory;
-3. `builtin`: Humanize's own, a directory each beside this package's `_kit`.
+2. `builtin`: Humanize's own, a directory each beside this package's `_kit`.
 
 One id is answered by the nearest place in that order, and what a nearer one hides is kept
 apart as shadowed. Within one place, the first entry of an id in the order searched is taken
@@ -26,14 +24,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
 from hmz.drivers.envdriving.finding import (
-    DIRECTORIES,
     Installed,
     Origin,
     builtin,
     package_root,
     record,
     searched,
-    verses,
 )
 from hmz.drivers.envdriving.finding import places as driver_places
 from hmz.drivers.envdriving.finding import user as driver_user
@@ -66,11 +62,10 @@ class Package:
 
     Attributes:
       id: What it is called by, the harness of `-a <role>=<id>/...`.
-      origin: The place it was found in: `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user` or `builtin`.
       at: Its directory, or the archive holding it, where it was found.
       root: The directory holding its `hmz.toml`: `at`, or the archive unpacked.
       manifest: What its `hmz.toml` says.
-      verse: The flowverse it was installed out of, "" for any other place.
       installed: What its record says it was installed from, or None for one that was put
         there by hand -- and for every `builtin`.
     """
@@ -80,7 +75,6 @@ class Package:
     at: Path
     root: Path
     manifest: HarnessDriver
-    verse: str = ""
     installed: Installed | None = None
 
 
@@ -107,8 +101,8 @@ def user() -> Path:
     return driver_user("harness-driver")
 
 
-def places() -> list[tuple[Origin, Path, str]]:
-    """Every directory searched, nearest first, each with its place and flowverse."""
+def places() -> list[tuple[Origin, Path]]:
+    """Every directory searched, nearest first, each with its place."""
     return driver_places("harness-driver", builtin())
 
 
@@ -120,7 +114,7 @@ def stamp() -> tuple[object, ...]:
     different stamp, while nothing is read.
     """
     said: list[object] = []
-    for _, place, _ in places():
+    for _, place in places():
         try:
             children = sorted(place.iterdir())
             said.append((str(place), place.stat().st_mtime_ns))
@@ -142,7 +136,7 @@ def harnesses() -> Found:
     chosen: dict[str, Package] = {}
     shadowed: list[Package] = []
     skipped: list[Skipped] = []
-    for origin, place, verse in places():
+    for origin, place in places():
         seen: dict[str, Path] = {}
         found, passed = searched(origin, place, "harness-driver")
         skipped.extend(passed)
@@ -178,7 +172,6 @@ def harnesses() -> Found:
                 entry.at,
                 root,
                 said,
-                verse,
                 None if origin == "builtin" else record(entry.at),
             )
             if said.id in chosen:
@@ -211,27 +204,14 @@ def named(name: str) -> Package | None:
     return harnesses().find(name)
 
 
-def installed(id_: str, verse: str = "") -> list[Path]:
-    """Every directory an install put a harness of an id in, nearest first.
+def installed(id_: str) -> list[Path]:
+    """Every directory an install put a harness of an id in: the user's, or none.
 
-    The user's, then each flowverse's: found by its place and its record, whether or not the
-    search takes what is there now -- one that no longer reads is still installed, and still
-    to be removed.
+    Found by its place and its record, whether or not the search takes what is there now --
+    one that no longer reads is still installed, and still to be removed.
 
     Args:
       id_: The harness.
-      verse: The flowverse whose copy alone is wanted, or "" for every one.
     """
-    found = [] if verse else [user() / id_]
-    try:
-        held = sorted(
-            one / DIRECTORIES["harness-driver"] / id_
-            for one in verses().iterdir()
-            if one.is_dir()
-            and not one.name.startswith(".")
-            and (not verse or one.name == verse)
-        )
-    except OSError:
-        held = []
-    found.extend(held)
-    return [at for at in found if (kept := record(at)) is not None and kept.id == id_]
+    at = user() / id_
+    return [at] if (kept := record(at)) is not None and kept.id == id_ else []

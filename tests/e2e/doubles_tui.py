@@ -157,22 +157,22 @@ class Screen:
         await self.press(*["down" if steps > 0 else "up"] * abs(steps), "enter")
 
     async def sets_up(self, flow: str, cli: str, model: str, budget: str) -> None:
-        """Chooses `flow` in `/flow`, its one role `cli` on `model` at low effort, and saves.
+        """Names `flow` on `/flow`, loads it, and saves its one role `cli` on `model`.
+
+        The role is set at low effort.
 
         Args:
-          flow: The installed flow, by name.
+          flow: The flow, by its id or its path.
           cli: The CLI its agent runs on.
           model: What the model's name holds, searched for in the model picker.
           budget: How long a run may take, as the budget page takes it.
         """
-        await self.types("/flow")
+        await self.types(f"/flow {flow}")
         await self.press("enter")
-        await self.waits("/flow", "Installed", flow)
-        # Searched for, and then set up: its roles come first.
-        await self.press("slash")
-        await self.types(flow)
-        await self.press("enter", "enter")
-        await self.waits("Configure each role", "budget")
+        # Shown from what is known of it, with what loading it does said beside the key.
+        await self.waits("/flow", flow, "outside the sandbox")
+        await self.press("enter")
+        await self.waits("an epic needs one")
 
         # The role, then its CLI, its model and its effort, each from its own list.
         await self.press("enter")

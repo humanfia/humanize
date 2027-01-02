@@ -33,13 +33,13 @@ mod accounts;
 mod aichan;
 mod backups;
 mod btw;
+mod catalog;
 mod chat;
 mod env;
 mod envdrivers;
 mod epic;
 mod files;
 mod flows;
-mod flowverses;
 mod harnessdrivers;
 pub mod harnesses;
 mod hosts;
@@ -111,13 +111,13 @@ const FAMILIES: &[&[(&str, Handler)]] = &[
     aichan::METHODS,
     backups::METHODS,
     btw::METHODS,
+    catalog::METHODS,
     chat::METHODS,
     env::METHODS,
     envdrivers::METHODS,
     epic::METHODS,
     files::METHODS,
     flows::METHODS,
-    flowverses::METHODS,
     harnessdrivers::METHODS,
     harnesses::METHODS,
     hosts::METHODS,
@@ -155,7 +155,6 @@ pub trait Part: Send + Sync + 'static {
 /// What is begun as the daemon starts, beside what it is asked.
 pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[
     crate::nous::scan::begins,
-    flowverses::begins,
     crate::catalogue::begins,
     crate::watch::notices::Notices::begins,
     crate::aichan::begins,

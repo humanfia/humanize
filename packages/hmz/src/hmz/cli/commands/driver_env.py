@@ -15,8 +15,8 @@ __all__ = ["COMMANDS", "ENV"]
 
 
 def _where(one: Driver) -> str:
-    """The place a driver is found in, with its flowverse where it came out of one."""
-    return f"{one.origin} @{one.verse}" if one.verse else one.origin
+    """The place a driver is found in."""
+    return one.origin
 
 
 def _lines(kept: Kept) -> list[str]:
@@ -98,7 +98,7 @@ def _install(call: Call) -> None:
     if source.startswith(("./", "../")) or source in (".", ".."):
         # A path on this disk written from here is named whole: the daemon stands elsewhere.
         source = whole(source)
-    kept = call.client.envdrivers.install(source, call.version, workspace=whole("."))
+    kept = call.client.envdrivers.install(source, workspace=whole("."))
     call.answers(kept.answer, [kept.said or t("Done.")])
 
 
@@ -121,12 +121,7 @@ def _driver(at: str) -> tuple[Field, ...]:
         f(
             "origin",
             "string",
-            "where it was found: `user`, `flowverse` or `builtin`",
-        ),
-        f(
-            "verse",
-            "string",
-            "the flowverse it was installed from, or empty",
+            "where it was found: `user` or `builtin`",
         ),
         f("at", "string", "its folder or archive"),
         f("object", "string", "the object that implements it, `module:attr`"),
@@ -177,8 +172,8 @@ ENV: Final = Command(
     "list, install and remove env drivers",
     says="An env driver opens the environments of one kind, the `docker` "
     "of `-e ROLE=docker@NAME/PATH`. Each is a folder or archive whose hmz.toml "
-    'says `type = "env-driver"`. Your own take precedence over those '
-    "installed from a flowverse and then Humanize's own. Install project "
+    'says `type = "env-driver"`. Your own take precedence over '
+    "Humanize's own. Install project "
     "drivers before use. These commands list them, show one, install one with "
     "the Python packages it depends on, and remove one. Env drivers cannot be "
     "installed or removed while an epic is running.",
@@ -228,8 +223,7 @@ ENV: Final = Command(
         Command(
             "install",
             "install an env driver and what it depends on",
-            says="Copies the env driver into your own, or, for "
-            "`@FLOWVERSE/ID`, into that flowverse's, and installs the Python "
+            says="Copies the env driver into your own and installs the Python "
             "packages it depends on with uv. An installed one of the same id "
             "is replaced. Refused while an epic is running. A package may run a "
             "command of its own as it is installed or updated, with all your "
@@ -238,25 +232,13 @@ ENV: Final = Command(
                 Arg(
                     ("source",),
                     "where the env driver is: a folder or archive, "
-                    "`git+URL[@REF][#DIR]`, an https:// URL of an archive, or "
-                    "`@FLOWVERSE/ID`",
-                ),
-                Arg(
-                    ("--version",),
-                    "for `@FLOWVERSE/ID`, the version to install; the newest "
-                    "`v<semver>` when not given",
-                    metavar="VERSION",
+                    "`git+URL[@REF][#DIR]` or an https:// URL of an archive",
                 ),
             ),
             examples=(
                 Example(
                     "hmz driver env install ./e2b-driver",
                     "install the env driver in the folder `e2b-driver`",
-                ),
-                Example(
-                    "hmz driver env install @team/e2b --version v1.0.0",
-                    "install version v1.0.0 of the env driver `e2b` from the "
-                    "flowverse `team`",
                 ),
             ),
             prints="Prints what was done, in one line.",
@@ -270,21 +252,20 @@ ENV: Final = Command(
                 *_KEPT,
             ),
             methods=("envdrivers.install",),
-            see=("driver env list", "driver env rm", "flow source show"),
+            see=("driver env list", "driver env rm"),
             run=_install,
         ),
         Command(
             "rm",
             "remove an installed env driver",
-            says="Removes the nearest installed copy of the env driver, or "
-            "with `@FLOWVERSE/ID` the one installed from that flowverse. Asks "
+            says="Removes your installed copy of the env driver. Asks "
             "first unless `-y` is given; any answer other than yes changes "
             "nothing and exits with status 1. Refused while an epic is "
             "running.",
             args=(
                 Arg(
                     ("id",),
-                    "the installed env driver: its id, or `@FLOWVERSE/ID`",
+                    "the id of the installed env driver",
                 ),
                 YES,
             ),

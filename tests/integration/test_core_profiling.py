@@ -16,6 +16,7 @@ import pytest
 
 from hmz.sdk import Hmz
 from tests.support.doubles_core import AGENT, TOKENS, hmz_run, install
+from tests.support.integration import loop
 
 #: What a run's profiles are written to, in its epic.
 PROFILE = "profile.jsonl"
@@ -93,7 +94,7 @@ def test_what_a_run_was_asked_to_profile_is_written_and_laid_out(
         # One round: the first turn spends every token the run may.
         ran = hmz_run(
             "-f",
-            "ralph_loop",
+            loop("ralph_loop"),
             "-a",
             f"agent={AGENT}",
             "-p",

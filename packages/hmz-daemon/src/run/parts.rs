@@ -46,17 +46,17 @@ impl Shelf {
     pub fn new(places: &Places, drivers: Drivers, workers: Arc<Workers>) -> Self {
         let accounts = Arc::new(Accounts::over(places.clone(), drivers));
         let flows: Arc<dyn Flows> = Arc::new(Finding::new(places));
-        let asked = (places.clone(), flows.clone(), workers.clone());
+        let asked = (places.clone(), workers.clone());
         Self {
             places: places.clone(),
             flows,
-            declares: Arc::new(move |workspace: &Path| {
+            declares: Arc::new(move |workspace: &Path, far| {
                 Arc::new(Declaring {
                     places: asked.0.clone(),
-                    flows: asked.1.clone(),
                     workspace: workspace.to_owned(),
                     clock: Arc::new(SystemClock),
-                    workers: asked.2.clone(),
+                    workers: asked.1.clone(),
+                    far,
                 })
             }),
             workers,
@@ -119,7 +119,8 @@ pub fn grounds(
     Grounds {
         places: shelf.places.clone(),
         flows: shelf.flows.clone(),
-        declares: (shelf.declares)(workspace),
+        declares: (shelf.declares)(workspace, None),
+        loads: Some(shelf.declares.clone()),
         drivers: Arc::new(Installed {
             places: shelf.places.clone(),
             workspace: workspace.to_owned(),
@@ -150,7 +151,6 @@ pub fn epics(
         engine: Arc::new(flow::Epics {
             places: shelf.places.clone(),
             parts,
-            flows: shelf.flows.clone(),
             controller: Some(controller),
             workers: shelf.workers.clone(),
         }),
@@ -241,7 +241,7 @@ mod tests {
 
     use super::*;
     use crate::run::asked::environments;
-    use crate::run::drivers::{Drivers as _, Machines};
+    use crate::run::drivers::Machines;
     use crate::run::holding::reach;
     use crate::run::specs::EnvSpec;
 
@@ -380,42 +380,6 @@ mod tests {
         assert_eq!(count(&was, "driver.hello"), 1);
         assert_eq!(count(&was, "agent.check"), 2);
         assert_eq!(count(&of.join("double"), "agent.check"), 1);
-        checks.harnesses.close().await;
-    }
-
-    /// An agent whose driver of the user's will not load is checked, and bound to a
-    /// role, by the next of its id.
-    #[tokio::test]
-    async fn a_driver_that_will_not_load_is_passed_over() {
-        let root = tempfile::tempdir().unwrap();
-        let places = Places::under(root.path());
-        installs(&places, "double");
-        let mine = places.data.join("harnessdrivers/double");
-        let theirs = places.data.join("flowverses/theirs");
-        std::fs::create_dir_all(theirs.join("harnessdrivers")).unwrap();
-        std::fs::write(
-            theirs.join("hmz.toml"),
-            "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n",
-        )
-        .unwrap();
-        std::fs::rename(&mine, theirs.join("harnessdrivers/double")).unwrap();
-        installs(&places, "double");
-        std::fs::write(mine.join("harness_driver.py"), "raise SystemExit(3)\n").unwrap();
-        let manifest = std::fs::read_to_string(mine.join("hmz.toml")).unwrap();
-        let less = manifest.replace("\"steering\", ", "");
-        assert_ne!(less, manifest);
-        std::fs::write(mine.join("hmz.toml"), less).unwrap();
-        let checks = asked(&places);
-        checks.agent(check("m", false)).await.unwrap();
-        let known = Installed {
-            places,
-            workspace: root.path().to_owned(),
-            harnesses: checks.harnesses.clone(),
-        };
-        let nearest = known.harness("dbl").unwrap().unwrap();
-        assert!(!nearest.capabilities.contains("SteeringAgentMixin"));
-        let driven = known.driven(nearest).await;
-        assert!(driven.capabilities.contains("SteeringAgentMixin"));
         checks.harnesses.close().await;
     }
 

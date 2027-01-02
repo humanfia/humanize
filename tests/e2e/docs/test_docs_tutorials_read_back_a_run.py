@@ -119,8 +119,8 @@ def _ran(world: World) -> str:
             "discount": _WORK,
         }
     )
-    world.epic("goal", _EARLIER)
-    return world.epic("rlar", _TASK)
+    world.epic("github.com/humanfia/basic-flows/goal", _EARLIER)
+    return world.epic("github.com/humanfia/basic-flows/rlar", _TASK)
 
 
 def _remote(world: World) -> Path:

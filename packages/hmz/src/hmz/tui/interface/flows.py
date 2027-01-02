@@ -1,13 +1,12 @@
 """Flows set up, started and stopped, and runs gone back to.
 
 The flow menu (`/flow`) and what it is saved with, a flow started on what was typed, stopping one,
-`/epics` and carrying a run on, what this workspace has set up, and the flows with a newer version.
+`/epics` and carrying a run on, and what this workspace has set up.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -16,15 +15,13 @@ from textual import on, work
 
 from hmz.sdk.frontend import Runs, effort_written
 from hmz.sdk.frontend import runs_written as written
-from hmz.tui.flows.menu import INSTALLED, Flows, Lists
-from hmz.tui.flows.shelf import Shelf
+from hmz.tui.flows.menu import Flows, Lists
+from hmz.tui.flows.refs import kind
 from hmz.tui.pick.calls import (
     _UNREACHED,
     LOCAL_DAEMON,
-    _rpc,
     agents_here,
     daemon_names,
-    keeps_here,
     kept_here,
     sets_up_here,
 )
@@ -32,18 +29,18 @@ from hmz.tui.pick.epics import Epics
 from hmz.tui.pick.flowsetup import (
     Chosen,
     budget_from,
-    declaration,
     declared_of,
     forget_declared,
     params_model,
     params_of,
+    told,
 )
 from hmz.tui.pick.remote import FOLLOWS, RemoteEpics
 from hmz.tui.pick.runs import RESUMES
 from hmz.tui.words import t
 
 from .chats import _Chats
-from .state import _by_path, _Remembered, _remembered_of
+from .state import _Remembered, _remembered_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -52,11 +49,6 @@ if TYPE_CHECKING:
     from hmz.sdk.frontend import Ran
 
 __all__ = ["_Flows"]
-
-
-#: How long this machine's daemon is given to fetch one flowverse as the interface opens: a
-#: first clone or download, on a slow connection, is a while.
-_FETCHING = 600.0
 
 
 def _still_there(chosen: list[str]) -> None:
@@ -77,6 +69,25 @@ def _still_there(chosen: list[str]) -> None:
     except _UNREACHED:
         return
     chosen[:] = [one for one in chosen if one in there]
+
+
+def refused(named: str) -> str | None:
+    """Why a flow named after `$` or `/flow` is refused, or None for a path or an id.
+
+    Args:
+      named: The flow, as it was typed.
+
+    Returns:
+      What is refused, with the forms of a flow reference, or None.
+    """
+    if kind(named) is not None:
+        return None
+    return t(
+        "{name} is no path and no id: a flow is named by its id, as "
+        "github.com/OWNER/REPO[/DIR][@VERSION] or HOST/REPO[//DIR][@VERSION], or by a "
+        "path, as ./DIR",
+        name=escape(repr(named)),
+    )
 
 
 class _Flows(_Chats):
@@ -136,137 +147,18 @@ class _Flows(_Chats):
         self.action_epics()
         return True
 
-    @work
-    async def _freshens_flows(self) -> None:
-        """Takes what each flowverse says now, quietly, and says what has a newer version.
-
-        A flowverse is somebody else's repository or archive, and one only ever fetched again
-        when somebody thinks to press a key is one that is months behind by the time anybody
-        notices. Every start is the moment to do it, and often enough that the versions
-        offered are the versions there are. Only the flowverses: what is installed out of them
-        stays as it was installed, so a run is never somebody else's newer version by surprise
-        -- and a fetch, touching nothing a flow runs from, is as safe under a running flow as
-        beside one.
-
-        In the background and one at a time, the way the backends are asked what they run: a
-        fetch is a network round trip, and a prompt that waited on one would open late on a
-        slow connection and not at all on a machine with no network. One that failed goes to
-        the log, and what was fetched last time goes on being what is offered.
-
-        Every one fetched from somewhere, whether or not it has ever been fetched: `official`
-        on a machine Humanize was installed on this morning is a list of flows to install that
-        nobody can see until this lands -- and one read where it stands on this machine too,
-        whose refs' repositories may have been tagged since. Not one somebody has written
-        into: a fetch resets the clone to what the repository says now, which is a fair thing
-        to do on a key somebody pressed and not behind them.
-
-        Once they are in, every installed flow whose flowverse lists a newer version is said,
-        once, in the transcript -- which version, and where it is updated from.
-
-        All of it of this machine's daemon, for the flowverses of the machine and the ones the
-        refs to flowverses of the workspace it runs in name: `flowverses.list` for which there are,
-        `flowverses.fetch` for each, and `flowverses.get` either side of a fetch for whether it
-        brought anything down.
-        """
-        import asyncio
-
-        here = {"workspace": str(Path.cwd())}
-
-        def index(name: str) -> object:
-            """What one flowverse lists, or None where it would not say."""
-            try:
-                return _rpc(LOCAL_DAEMON, "flowverses.get", {"name": name, **here})
-            except _UNREACHED:
-                return None
-
-        try:
-            verses = cast(
-                "dict[str, Any]",
-                await asyncio.to_thread(_rpc, LOCAL_DAEMON, "flowverses.list", here)
-                or {},
-            )
-        except _UNREACHED as why:
-            self.log(f"failed to read the flowverses: {why}")
-            return
-        for one in cast("list[dict[str, Any]]", verses.get("verses") or []):
-            name = str(one.get("name") or "")
-            if not one.get("url") or (one.get("fetched") and one.get("edited")):
-                continue
-            was = await asyncio.to_thread(index, name)
-            try:
-                await asyncio.to_thread(
-                    _rpc,
-                    LOCAL_DAEMON,
-                    "flowverses.fetch",
-                    {"name": name, **here},
-                    writes=True,
-                    seconds=_FETCHING,
-                )
-            except _UNREACHED as why:
-                # Not raised at whoever opened the interface: nobody asked for this, and what
-                # was fetched last time is still there to install from.
-                self.log(f"failed to update flowverse {name}: {why}")
-                continue
-            if await asyncio.to_thread(index, name) != was:
-                # Something came down, so the menus holding what the flowverse listed before
-                # it are holding a list that is out of date.
-                self._flows_changed()
-        newer = await self._counts_updates()
-        if newer:
-            listed = ", ".join(
-                f"{one.get('flow')} {one.get('from')} \N{UPWARDS ARROW} {one.get('to')}"
-                for one in newer
-            )
-            said = t(
-                "Flow updates available: {listed}; install them from `/flow`.",
-                listed=escape(listed),
-            )
-            self.show(f"[dim]{said}[/dim]")
-
-    async def _counts_updates(self) -> list[dict[str, Any]]:
-        """Counts the installed flows with a newer version, for the status line, and answers.
-
-        Each as `flowverses.list` of this machine's daemon answers it for the workspace the
-        interface runs in: `flow`, `from`, `to`.
-        """
-        import asyncio
-
-        try:
-            listed = await asyncio.to_thread(
-                _rpc,
-                LOCAL_DAEMON,
-                "flowverses.list",
-                {"workspace": str(Path.cwd())},
-            )
-        except _UNREACHED as why:
-            self.log(f"failed to read flowverses for updates: {why}")
-            return []
-        newer = cast(
-            "list[dict[str, Any]]",
-            cast("dict[str, Any]", listed or {}).get("updates") or [],
-        )
-        self._updates = len(newer)
-        return newer
-
-    @work(group="updates", exclusive=True)
-    async def _recounts_updates(self) -> None:
-        """Counts them again, once one may have been updated or uninstalled."""
-        await self._counts_updates()
-
     def _flows_changed(self) -> None:
-        """Tells whatever is drawn that the flows and flowverses are not the ones it read.
+        """Tells whatever is drawn that the flows are not the ones it read.
 
-        A sheet that lists flows reads them once and holds the list. That is right while
-        nothing underneath changes and wrong the moment a fetch or an install lands: a version
-        that arrived is one the menu does not offer, and an update it does not mark.
+        A sheet that lists flows reads them once and holds the list, which is wrong once a
+        flow has been set up or loaded again underneath it.
 
-        Every sheet on the stack rather than the one on top: a fetch lands where it lands, and
-        the menu underneath is the one somebody comes back to.
+        Every sheet on the stack rather than the one on top: the menu underneath is the one
+        somebody comes back to.
         """
         for screen in self.screen_stack:
             if isinstance(screen, Lists):
                 screen.reread()
-        self._recounts_updates()
         # And whether the last run here is of a flow that can be picked up, which is a
         # question about a flow.
         self._looks_for_resume()
@@ -310,13 +202,11 @@ class _Flows(_Chats):
         self._asks("stop")
 
     @work
-    async def action_flow(
-        self, named: str = "", page: str = INSTALLED, task: str = ""
-    ) -> None:
+    async def action_flow(self, named: str = "", task: str = "") -> None:
         """Opens the flow menu: which flow runs, what its roles are, and where flows come from.
 
-        One menu walked into rather than a sheet per question: what is installed, the roles of
-        the one that is opened, and the flowverses more are installed from. Nothing held in it
+        One menu walked into rather than a sheet per question: what the catalogue lists, a flow
+        picked and what its hmz.toml says, and the roles of the one loaded. Nothing held in it
         is applied until it is saved on the way out, so opening it to look at the flows and
         walking back out again leaves the interface exactly as ready to be typed at as it was.
 
@@ -330,9 +220,7 @@ class _Flows(_Chats):
         opens on it holding the task where it is not.
 
         Args:
-          named: A flow of your own, as a path, to open the menu already holding.
-          page: Which page to open on where no flow is named: what is installed, or the
-            flowverses.
+          named: A flow, by its path or its id, to open the menu on: picked, not loaded.
           task: What to start the flow named on, or "" to set it up and no more.
         """
         # A chat on the screen is no flow running: choosing one goes to the workspace's
@@ -343,16 +231,19 @@ class _Flows(_Chats):
                 f"hmz: {t('A flow cannot be chosen while one is running.')}", "red"
             )
             return
+        if named and (why := refused(named)) is not None:
+            self.show(f"hmz: {why}", "red")
+            return
         if named and task:
             self._quick_flow(named, task)
             return
-        chosen = await self._chooses(named, running=running, page=page)
+        chosen = await self._chooses(named, running=running)
         if chosen is None:
             return  # walked out without saving, which changes nothing at all
         self._took_flow(chosen, running=running)
 
     async def _chooses(
-        self, named: str, *, running: bool, page: str = INSTALLED
+        self, named: str, *, running: bool, loaded: bool = False
     ) -> Chosen | None:
         """Puts the flow menu up and answers with whatever it was saved holding.
 
@@ -364,7 +255,8 @@ class _Flows(_Chats):
           named: A flow to open the menu already holding, or "" for the one running, or the
             one in force where none is.
           running: Whether a flow is running, which is what takes the flows away.
-          page: Which page to open on where no flow is named.
+          loaded: Whether the flow named was pressed for already -- a `$` line sent -- and
+            is loaded rather than shown from its hmz.toml.
 
         Returns:
           The flow, what its roles are given and how the flow itself is set up, or None for a
@@ -385,14 +277,27 @@ class _Flows(_Chats):
         # And a menu opened under an epic is on the flow that epic runs, which another frontend may
         # have started and is then not the one in hand.
         going = self._run.flow if running and self._run is not None else ""
-        flow = named or going or self._flow_named
+        # A flow is picked, not loaded: the menu opens on what its hmz.toml says, and loads it
+        # only on the key that says so. Loaded already are one a `$` line sent (sending it was
+        # the press), the one going (its start was), and the one in force once a load of it
+        # was pressed for here -- not one this workspace merely kept from an earlier time.
+        wanted = named or going or self._flow_named
+        pressed = (
+            loaded
+            or (bool(going) and wanted == going)
+            or (wanted == self._flow_named and self._declared is not None)
+        )
+        picked = "" if pressed else wanted
+        flow = "" if picked else wanted
         holding = flow == self._flow_named
         # What every flow declares is asked afresh for the menu, and the one it opens on
         # asked now, off the event loop, for the menu to find it answered.
         forget_declared()
         if flow:
             await asyncio.to_thread(declared_of, flow)
-        chosen = await self.push_screen_wait(
+        if picked:
+            await asyncio.to_thread(told, picked)
+        return await self.push_screen_wait(
             Flows(
                 flow,
                 self._models if holding else {},
@@ -409,16 +314,12 @@ class _Flows(_Chats):
                 else None,
                 unavailable=frozenset(unavailable),
                 running=running,
-                # A flow that was named has been chosen, so what is left to answer is what
-                # drives it -- and one named as a path is not in the list to choose from at
-                # all, so a menu that opened on that list would be offering to undo it.
-                inside=bool(named),
-                page=page,
+                # A flow that was named and loaded has been chosen, so what is left to answer
+                # is what drives it.
+                inside=bool(named) and not picked,
+                picked=picked,
             )
         )
-        # What was updated or uninstalled there is no longer one to count.
-        self._recounts_updates()
-        return chosen
 
     @on(Flows.Told)
     def _took_flows(self, event: Flows.Told) -> None:
@@ -429,22 +330,20 @@ class _Flows(_Chats):
         """
         for one in event.lines:
             self.show(one)
-        # Said by the Flows page too, as each thing lands: what it updated or uninstalled is
-        # no longer one to count.
-        self._recounts_updates()
 
     @work
     async def _quick_flow(self, named: str, task: str) -> None:
         """Starts one flow on what was typed after its name, setting it up first if it needs to.
 
-        The whole of what `$ralph_loop fix the build` is: that flow, said that. A
+        The whole of what `$github.com/humanfia/basic-flows/ralph_loop fix the build` is: that
+        flow, said that, sending the line being the press that loads it. A
         flow this workspace has already set up runs on the spot -- the menu would be answers
         already given -- and one it has not opens that menu inside it, holding the line that
         was typed until it is saved, since a flow nobody has answered for is a flow with no
         agents to run on.
 
         Args:
-          named: The flow, by the name it is offered under.
+          named: The flow, by its path or its id.
           task: What to start it on, or "" for a `$` that named a flow and said nothing after
             it -- which is choosing that flow and no more, there being nothing to start on.
 
@@ -463,41 +362,10 @@ class _Flows(_Chats):
             else:
                 self.show(self._task_wanted(named))
             return
-        # A path is a flow of your own, which `/flow` takes as well as a name it offers.
-        path = "/" in named and await asyncio.to_thread(
-            lambda: os.path.exists(Path(named).expanduser())  # noqa: PTH110 -- `Path` raises on 3.13
-        )
-        # The flows on offer, as this machine's daemon lists them, off the screen's thread:
-        # one not reached is said so, and nothing is chosen.
-        shelf = Shelf(workspace=str(Path.cwd()))
-        offered = () if path else await asyncio.to_thread(shelf.all)
-        if shelf.failed:
-            self.show(f"hmz: {escape(shelf.failed)}", "red")
-            return
-        if not path and named not in {one.name for one in offered}:
+        if (why := refused(named)) is not None:
             # Said the way `/nosuchcommand` is: the sigil was meant, and the name after it is
-            # the half to correct. A path is not one of the answers -- it would swallow the
-            # prose after it -- so `/flow` is where a flow of your own by path is reached.
-            from hmz.sdk.frontend import MINE, OFFICIAL
-            from hmz.sdk.frontend import flow_renamed as renamed
-
-            # And a name said the way it was before the `@` is told what it is now, as `-f`
-            # tells it: of the three flowverses always there, or of one the daemon lists.
-            there = [OFFICIAL, *MINE]
-            if "/" in named:
-                there += [one.name for one in await asyncio.to_thread(shelf.verses)]
-            now, whose = renamed(named, there), named.partition("/")[0]
-            said = (
-                t(
-                    "No such flow: {name}; a flow of {whose} is called {now} now.",
-                    name=named,
-                    whose=whose,
-                    now=now,
-                )
-                if now != named
-                else t("No such flow: {name}.", name=named)
-            )
-            self.show(f"hmz: {said}", "red")
+            # the half to correct.
+            self.show(f"hmz: {why}", "red")
             return
         if self._run is not None and not self.chatting():
             # The same answer `/flow <name>` gives while one runs, since it is the same thing
@@ -511,7 +379,7 @@ class _Flows(_Chats):
             lambda: self._remembered_for(named, self._remembered(named))
         )
         if chosen is None:
-            chosen = await self._chooses(named, running=False)
+            chosen = await self._chooses(named, running=False, loaded=True)
             if chosen is None:
                 # Walked out of the menu, so nothing was chosen and nothing runs. Said, or a
                 # line that was typed to start something would have vanished without a word.
@@ -533,12 +401,9 @@ class _Flows(_Chats):
         names: object = kept.get("flows")
         if not isinstance(names, list):
             return {}
+        # Without `load`: what each was set up with is told with nothing of it fetched or run.
         return {
-            str(name): dict(
-                kept_here(str(Path.cwd()), str(name)).get("remembered") or {}
-            )
-            if _by_path(str(name))
-            else _remembered_of(declaration(str(name)))
+            str(name): _remembered_of(told(str(name)))
             for name in cast("list[object]", names)
         }
 
@@ -642,50 +507,26 @@ class _Flows(_Chats):
         self._flow_named = chosen.flow
         self._models, self._envs = dict(chosen.agents), dict(chosen.envs)
         self._params, self._budget = chosen.params, chosen.budget
+        self._params_kept = {}
         self._profile_flow = chosen.profile_flow
         self._profile_environment = chosen.profile_environment
         self._backup = chosen.backup
-        if _by_path(chosen.flow):
-            # No flow on offer for the daemon to set up: written via settings.set.
-            self._remembers_path(
-                chosen.flow,
-                {
-                    "agents": {
-                        role: written(runs) for role, runs in self._models.items()
-                    },
-                    "envs": self._envs,
-                    "params": json.loads(chosen.params.model_dump_json())
-                    if chosen.params is not None
-                    else {},
-                    "budget": json.loads(
-                        chosen.budget.model_dump_json(exclude_none=True)
-                    )
-                    if chosen.budget is not None
-                    else {},
-                    "profile_flow": chosen.profile_flow,
-                    "profile_environment": chosen.profile_environment,
-                    "backup": list(chosen.backup)
-                    if chosen.backup is not None
-                    else None,
-                },
-            )
-        else:
-            self._sets_up(
-                chosen.flow,
-                agents={role: written(runs) for role, runs in self._models.items()},
-                envs=self._envs,
-                # As JSON, which is what a settings file holds and reads back through the model.
-                params=json.loads(chosen.params.model_dump_json())
-                if chosen.params is not None
-                else None,
-                budget=json.loads(chosen.budget.model_dump_json())
-                if chosen.budget is not None
-                else None,
-                profile_flow=chosen.profile_flow,
-                profile_environment=chosen.profile_environment,
-                # None is the defaults, left for whatever they are when an epic starts.
-                backup=list(chosen.backup) if chosen.backup is not None else None,
-            )
+        self._sets_up(
+            chosen.flow,
+            agents={role: written(runs) for role, runs in self._models.items()},
+            envs=self._envs,
+            # As JSON, which is what a settings file holds and reads back through the model.
+            params=json.loads(chosen.params.model_dump_json())
+            if chosen.params is not None
+            else None,
+            budget=json.loads(chosen.budget.model_dump_json())
+            if chosen.budget is not None
+            else None,
+            profile_flow=chosen.profile_flow,
+            profile_environment=chosen.profile_environment,
+            # None is the defaults, left for whatever they are when an epic starts.
+            backup=list(chosen.backup) if chosen.backup is not None else None,
+        )
         if running:
             self._reconfigured()
         elif not same and not starting:
@@ -694,16 +535,6 @@ class _Flows(_Chats):
         if starting:
             # Said already, `$` and all, so it starts rather than being written down twice.
             self._starts(starting)
-
-    @work(group="sets-up", exclusive=True)
-    async def _remembers_path(self, flow: str, remembered: Mapping[str, Any]) -> None:
-        """Writes down what this workspace runs a path-named flow with (`settings.set`)."""
-        try:
-            await asyncio.to_thread(
-                keeps_here, str(Path.cwd()), flow=flow, remembered=dict(remembered)
-            )
-        except (LookupError, OSError, RuntimeError, ValueError) as why:
-            self.show("[dim]" + escape(t("Not saved: {why}", why=str(why))) + "[/dim]")
 
     @work(group="sets-up", exclusive=True)
     async def _sets_up(self, flow: str, **said: Any) -> None:
@@ -952,6 +783,7 @@ class _Flows(_Chats):
             if spec
         }
         self._params = params_of(ran.flow, ran.params)
+        self._params_kept = {}
         try:
             self._budget = Budget.model_validate(ran.budget) if ran.budget else None
         except ValueError:
@@ -1022,7 +854,7 @@ class _Flows(_Chats):
             },
             params=self._params.model_dump(mode="json")
             if self._params is not None
-            else None,
+            else self._params_kept or None,
             # As JSON, which is what a budget crosses a socket as and reads back from.
             budget=json.loads(self._budget.model_dump_json())
             if self._budget is not None

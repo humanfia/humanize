@@ -9,3 +9,4 @@ object = "local_driver:LocalDriver"
 env-mixins = ["cpu", "memory", "gpu", "image"]
 pool = "none"
 here-default = true
+standing = true

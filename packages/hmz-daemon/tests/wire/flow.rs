@@ -289,12 +289,13 @@ fn pool_role() -> Value {
 
 fn spec() -> Value {
     json!({
-        "ref": "fix:main",
+        "ref": "/flows/fix:main",
         "name": "fix",
         "description": "Fixes.",
         "hidden": false,
         "resumable": true,
         "at": "/flows/fix",
+        "files": "0123456789abcdef0123456789abcdef",
         "params": {"type": "object", "properties": {"n": {"type": "integer"}}},
         "agents": [agent_role()],
         "envs": [env_role()],
@@ -422,8 +423,10 @@ fn error_data() -> Value {
 
 fn flow_run() -> Value {
     json!({
-        "at": "/flows/fix",
+        "at": "/c/r/-/0a/fix",
         "entry": "main",
+        "place": "github.com/o/r/fix",
+        "root": "/c/r/-/0a",
         "call": "c0",
         "attempt": "1",
         "task": "fix it",
@@ -657,18 +660,18 @@ fn methods(table: &mut Table) {
     table.params::<BlobCloseParams>(M, method::BLOB_CLOSE, vec![json!({"blob": "b1"})]);
     table.result::<Nothing>(M, method::BLOB_CLOSE, nothing());
 
-    table.params::<FlowResolveParams>(
+    table.params::<FlowFetchParams>(
         M,
-        method::FLOW_RESOLVE,
+        method::FLOW_FETCH,
         vec![
-            json!({"ref": "other:main", "from": "/flows/fix"}),
-            json!({"ref": "other", "from": null}),
+            json!({"id": "github.com/o/r/fix@v1"}),
+            json!({"id": "git.example/team/flows//fix"}),
         ],
     );
-    table.result::<FlowResolveResult>(
+    table.result::<FlowFetchResult>(
         M,
-        method::FLOW_RESOLVE,
-        vec![json!({"at": "/flows/other", "entry": "main"})],
+        method::FLOW_FETCH,
+        vec![json!({"at": "/c/r/-/0a/fix", "root": "/c/r/-/0a", "commit": "0a".repeat(20)})],
     );
     table.params::<DriverGetParams>(
         M,
@@ -1037,13 +1040,19 @@ fn calls(table: &mut Table) {
     table.params::<FlowDescribeParams>(
         C,
         method::FLOW_DESCRIBE,
-        vec![json!({"at": "/f", "entry": "main"})],
+        vec![
+            json!({"at": "/f", "entry": "main"}),
+            json!({"at": "/c/r/-/0a/f", "entry": "main", "place": "github.com/o/r/f@v1", "root": "/c/r/-/0a"}),
+        ],
     );
     table.result::<FlowSpec>(C, method::FLOW_DESCRIBE, vec![spec(), spec_least()]);
     table.params::<FlowParamsParams>(
         C,
         method::FLOW_PARAMS,
-        vec![json!({"at": "/f", "entry": "main", "params": {"rounds": "[1, 2]"}})],
+        vec![
+            json!({"at": "/f", "entry": "main", "params": {"rounds": "[1, 2]"}}),
+            json!({"at": "/c/r/-/0a/f", "entry": "main", "params": {}, "place": "github.com/o/r/f@v1", "root": "/c/r/-/0a"}),
+        ],
     );
     table.result::<FlowParamsResult>(
         C,

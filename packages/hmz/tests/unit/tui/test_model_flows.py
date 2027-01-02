@@ -108,8 +108,35 @@ def test_a_declaration_is_read_off_the_answer() -> None:
 
 def test_an_answer_leaving_things_out_is_read_at_their_defaults() -> None:
     assert Declaration.read({"name": "bare"}) == Declaration(
-        "bare", params={}, remembered={}
+        "bare", params={}, remembered={}, loaded=False
     )
+
+
+def test_a_flow_is_loaded_once_its_roles_are_answered_and_not_before() -> None:
+    """What its hmz.toml says is told apart from what its code declared."""
+    told = Declaration.read(
+        {
+            "name": "bare",
+            "entries": [{"key": "main", "name": "bare", "description": "Bare."}],
+            "agents": None,
+            "envs": None,
+            "params": None,
+        }
+    )
+    loaded = Declaration.read(
+        {
+            "name": "bare",
+            "agents": [],
+            "envs": [],
+            "params": {},
+            "fetched": [{"repository": "git.test/team/flows", "commit": "c0ffee"}],
+        }
+    )
+
+    assert not told.loaded
+    assert told.entries == (("main", "bare", "Bare."),)
+    assert loaded.loaded
+    assert loaded.fetched[0]["commit"] == "c0ffee"
 
 
 def test_the_params_are_the_fields_the_flow_declares_in_its_order() -> None:

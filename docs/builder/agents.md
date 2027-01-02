@@ -15,7 +15,7 @@ Declare each role as a parameter of the flow function, or group them in an `Agen
 
 ::: code-group
 
-```python [.hmz/flows/careful/__init__.py]
+```python [flows/careful/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -49,13 +49,12 @@ async def careful(task: str, agents: Agents) -> str:
     )
 ```
 
-```toml [.hmz/flows/careful/hmz.toml]
+```toml [flows/careful/hmz.toml]
 format = "0"
 type = "flow"
-id = "careful"
 name = "Careful"
 
-[entries.careful]
+[entries.main]
 function = "__init__:careful"
 ```
 
@@ -66,7 +65,7 @@ function = "__init__:careful"
 Run the flow with one `-a` flag per role:
 
 ```sh
-hmz run -f @local/careful -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/careful -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-opus-4-1 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```
@@ -110,7 +109,7 @@ async def chase(task: str, agents: Agents) -> list[str]:
 - From the command line, repeat `-a` (or comma-separate entries with the same role name) to supply multiple agents in order; scalar roles still refuse duplicate bindings:
 
 ```sh
-hmz run -f @local/chase -a lead=claude/claude-opus-4-1 \
+hmz run -f ./flows/chase -a lead=claude/claude-opus-4-1 \
     -a chasers=claude/claude-sonnet-4-5 -a chasers=codex/gpt-5 \
     -p budget.cost=5 "Find and fix regressions"
 ```
@@ -250,17 +249,17 @@ The derived agent shares sessions and hooks with the original, and retains the r
 
 Open **New epic** and pick the flow in the **Flow** menu under the message box to see one row per role under **Agents**, in the **Flow setup** panel. Optional roles are marked **Optional**. Each row lists only the harnesses that can fill the role. See [Start an epic](../user/epics.md).
 
-![Humanize Desktop's New epic page for @local/careful: under Agents, a row for coder and a row for reviewer marked Optional](/shots/builder-agents-app.svg)
+![Humanize Desktop's New epic page for ./flows/careful: under Agents, a row for coder and a row for reviewer marked Optional](/shots/builder-agents-app.svg)
 
 ### In the terminal
 
-Run `/flow @local/careful` to open the flow setup with one row per role.
+Run `/flow ./flows/careful` to open the flow setup with one row per role.
 
 ![The terminal interface's setup of careful: rows for coder and reviewer, each an agent, then budget and the rest](/shots/builder-agents-tui.svg)
 
 ### From the command line
 
-Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refuses the run: `@local/careful needs an agent for 'coder'`. If the role has a `default_agent`, the refusal ends with the `-a` that takes it; nothing takes it for you.
+Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refuses the run: `./flows/careful needs an agent for 'coder'`. If the role has a `default_agent`, the refusal ends with the `-a` that takes it; nothing takes it for you.
 
 ## Good to know
 

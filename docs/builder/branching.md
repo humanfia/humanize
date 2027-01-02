@@ -15,7 +15,7 @@ This flow has a coder read the code once, then forks the session twice. Both for
 
 ::: code-group
 
-```python [.hmz/flows/two_ways/__init__.py]
+```python [flows/two_ways/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -68,13 +68,12 @@ async def two_ways(
     return await asyncio.gather(*(attempt(way) for way in WAYS))
 ```
 
-```toml [.hmz/flows/two_ways/hmz.toml]
+```toml [flows/two_ways/hmz.toml]
 format = "0"
 type = "flow"
-id = "two_ways"
 name = "Two ways"
 
-[entries.two_ways]
+[entries.main]
 function = "__init__:two_ways"
 ```
 
@@ -89,7 +88,7 @@ Call `derive_worktree` to give each attempt its own checkout so they do not over
 Run the flow in a git repository with at least one commit:
 
 ```sh
-hmz run -f @local/two_ways -a coder=claude/claude-haiku-4-5 \
+hmz run -f ./flows/two_ways -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -165,7 +164,7 @@ from hmz.sdk import Hmz
 
 def test_both_ways_are_forks_of_one_reading() -> None:
     run = Hmz().run(
-        "@local/two_ways",
+        "./flows/two_ways",
         "Add a discount code to checkout",
         agents={"coder": "claude/claude-haiku-4-5"},
         budget={"output_tokens": 20000, "duration": 600},

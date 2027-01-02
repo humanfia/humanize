@@ -11,7 +11,7 @@ Use `load(ref)` to find another flow, then await it to run it as a step inside y
 
 ## Load a flow and call it
 
-Save this flow as `.hmz/flows/shipped/__init__.py`. It calls `goal` from the official flowverse (see [Find and install flows](../user/flows.md)) and `review`, another entry point of the same flow:
+Save this flow as `flows/shipped/__init__.py`. It calls the published flow `github.com/humanfia/basic-flows/goal` (see [Find and name flows](../user/flows.md)) and `review`, another entry point of the same flow:
 
 ```python
 from hmz.flows import (
@@ -65,7 +65,7 @@ async def shipped(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """The task as a goal, then a review of the change."""
-    goal = load("goal")
+    goal = load("github.com/humanfia/basic-flows/goal")
     await goal(
         task,
         agents={"worker": agents["coder"]},
@@ -82,12 +82,11 @@ async def shipped(
     )
 ```
 
-Declare both entry points in `.hmz/flows/shipped/hmz.toml`:
+Declare both entry points in `flows/shipped/hmz.toml`:
 
 ```toml
 format = "0"
 type = "flow"
-id = "shipped"
 name = "Shipped"
 
 [entries.shipped]
@@ -100,7 +99,7 @@ function = "__init__:review"
 Run it from the command line:
 
 ```sh
-hmz run -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f ./flows/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 ![The output of hmz run for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
@@ -125,30 +124,26 @@ If a flow is defined in the same file, it is already a flow object. You can awai
 
 ## Name the flow
 
-Pass a flow ref to `load`. `hmz run -f` accepts the same forms, except `:review`.
+Pass a flow ref to `load`. `hmz run -f` accepts the same forms, except `:review`; there a relative path starts from the directory of the flow env.
 
 | Ref | What it names |
 | --- | --- |
 | `:review` | The entry point `review` of the flow calling `load`, as its `hmz.toml` declares it. |
-| `goal` | A flow by its `id`. It must declare one entry point. |
-| `humanize1:gen-plan` | The entry point `gen-plan` of the flow `humanize1`, RLCR. |
-| `@local/shipped:shipped` | A flow of one flowverse only: `@local`, `@user` or `@<flowverse>`. |
-| `./flows/mine`, `/abs/path`, `~/flows/mine.tar.gz` | A path to a flow directory, or to a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. A relative path starts from the workspace directory. |
-| `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |
+| `../polish`, `./parts/check`, `/abs/path`, `~/flows/mine` | A path to a flow's directory on the machine the flow runs on. A path beginning with `.` starts from the directory of the calling flow, not from the workspace. |
+| `../polish:once` | The entry point `once` of the flow at that path. |
+| `github.com/humanfia/basic-flows/goal` | A published flow by its id: the directory `goal` of the repository `github.com/humanfia/basic-flows`, on its default branch. |
+| `github.com/humanfia/humanize-rlcr@v2.0.0:gen-plan` | The entry point `gen-plan` of a flow, at the tag `v2.0.0`. |
 
-For a bare name, `load` first checks the calling flow's own location. A project flow can find its siblings there. If that fails, `load` checks user flows, then flows installed from `official`, then flows installed from other flowverses. An installed flow must use `@local/<id>` or a path to load a project flow.
+A ref without `:<key>` names the entry point `main`; a flow without one raises `FlowNotFound`, listing the keys it has. A short name such as `goal` is no ref and raises `FlowRefError`: nothing is searched for.
 
-A ref without `:<key>` selects the one entry point its flow declares; naming a flow that declares several without a key raises `FlowNotFound`, listing the keys.
-
-Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `ssh`, and `file`; `http` and `git` are refused, since nothing protects what is fetched over them. `@<rev>` is [a branch, a tag or a commit](../reference/hmz-toml.md#urls). Omitting it uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`. A private repository needs a sign-in kept for its host on the machine the flow runs on: a git credential helper, such as `gh auth setup-git` sets up, or an `ssh` URL and a key. `git` is not given `GIT_ASKPASS` for a repository a flow names, and `GH_TOKEN` or `GITHUB_TOKEN` only where GitHub has it; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names).
+A path is read from the disk at each `load`, as it then is, and its modules are imported afresh. An id is fetched by git over https on the machine the flow runs on, when you first call the flow or read a property like `expected_params`, and not at `load`. The version after `@` is a whole commit id, a tag or a branch; without one, the default branch is fetched. A private repository needs a sign-in kept for its host on that machine, such as `gh auth setup-git` sets up; GitHub's token is given to GitHub only, and no password is asked for. See [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names) and the [full grammar](../reference/cli.md#flow-references).
 
 `load` raises these exceptions:
 
 | Exception | When |
 | --- | --- |
 | `FlowRefError` | The text is not a ref, or `:<key>` is used where no flow is asking. |
-| `FlowNotFound` | The ref names no flow. For a `git+` ref, this is raised when the repository is first fetched, if it cannot be. |
-| `FlowLoadConflict` | Two flows with the same id, or that import the same top-level module name, are loaded in one epic. |
+| `FlowNotFound` | No flow is where the path or id says, or it has no entry point of that key. For an id, this is raised when the repository is first fetched, if it cannot be. |
 | `FlowDefinitionError` | The named flow is written wrong, its `hmz.toml` is missing or invalid, an entry point names no `@flow` function, importing it fails, or it lists a package under [`dependencies`](flow.md#use-other-python-packages) that the flow your run started with does not list the same way. |
 
 ## Pass agents and environments
@@ -203,6 +198,6 @@ Open the epic and look under **Called flows** in the **Epic** panel to see each 
 - Run several flow calls at once with `asyncio.gather` (see [Concurrent turns](async.md)).
 - A flow can call itself. Calls nest at most 64 flows deep, counting the flow the epic started with; one level deeper raises `FlowDepthExceeded`, which is a subclass of `RecursionError`.
 - Awaiting a flow outside an epic raises `FlowRuntimeError`. Calling a flow after your own call or the epic has finished raises `FlowCancelled`.
-- Within one epic, loading the same ref from the same module returns the same flow object, and a `git+` URL at a given revision is fetched at most once.
+- An id at one commit is fetched once on each machine and kept in Humanize's cache; a checkout whose files were changed is fetched again.
 - When you resume an epic, a called flow resumes if called with the same task, agents, environments, and params (see [Resumable flows](resumable.md)).
 - `load` and calling a flow work only inside an epic, so pytest cannot import a module that calls `load` at its top. Test a flow that calls others by running the whole of it (see [Test a flow](testing.md)).

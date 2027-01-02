@@ -63,6 +63,8 @@ pub struct Grounds {
     pub places: Places,
     pub flows: Arc<dyn Flows>,
     pub declares: Arc<dyn Declares>,
+    /// What asks a flow on the machine of a flow_env what it declares, where that is another.
+    pub loads: Option<crate::flow_names::serving::Loads>,
     pub drivers: Arc<dyn Drivers>,
     pub accounts: Arc<dyn Accounts>,
     pub books: Arc<dyn Books>,

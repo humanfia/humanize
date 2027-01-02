@@ -36,7 +36,6 @@ def _one(id_: str, origin: str, **said: Any) -> Said:
         "name": id_.title(),
         "description": "",
         "origin": origin,
-        "verse": "",
         "at": f"/srv/{id_}",
         "object": "x:Y",
         "aliases": (),

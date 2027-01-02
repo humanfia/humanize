@@ -13,7 +13,7 @@ An epic is one run of a flow on one task. Before it starts, you set the agent fo
 
 | Part | What it is | Needed |
 | --- | --- | --- |
-| Flow | The flow to run: installed or local. See [Find and install flows](flows.md). | Yes |
+| Flow | The flow to run: a path or an id. See [Find and name flows](flows.md). | Yes |
 | Task | What the flow is to do, in your own words. | Yes |
 | Agents | A [nous](nous.md) for each agent role: harness, account, model and [effort](efforts.md). | For each required role |
 | Environments | A place for each environment role: a driver, a [runtime](runtimes.md) and a directory. | For each required role |
@@ -58,11 +58,9 @@ As you fill the form, the daemon checks the setup, as `hmz flow check` does. Its
 
 Click **Save setup** at the foot of the **Flow setup** panel to save the form for that flow in that folder without starting an epic, as `hmz flow setup` does. The page shows `Setup saved.`, and the next new epic of that flow there opens with the same setup. **Save setup** is hidden when **No folder** is picked.
 
-If no flow is installed, the page shows `No flow installed yet.` and a button for **Open Flows**.
-
 ## In the terminal {#in-the-terminal}
 
-Type `/flow @local/review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
+Type `/flow ./flows/review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to pick one from a list first.
 
 ![The page of a flow in the terminal interface: a row for each role, Parameters, Budget, profiling and Backup](/shots/user-epics-roles.svg)
 
@@ -86,7 +84,7 @@ Changes apply only when you save. Press <kbd>tab</kbd> to reach **Save**, or pre
 Start the flow on a task:
 
 ```text
-/flow @local/review_loop Add a discount code to checkout
+/flow ./flows/review_loop Add a discount code to checkout
 ```
 
 ![Setting a flow up in the terminal, saving it and starting it on a task](/shots/user-epics-terminal.svg)
@@ -98,7 +96,7 @@ Start the flow on a task:
 Run `hmz run` to pass the full setup on one line and run the epic to completion in the current directory.
 
 ```sh
-hmz run -f @local/review_loop \
+hmz run -f ./flows/review_loop \
   -a actor=claude/claude-haiku-4-5:high \
   -a reviewer=claude/claude-opus-4-1 \
   -e 'repo=local/~/shop' \
@@ -110,7 +108,7 @@ hmz run -f @local/review_loop \
 
 | Option | What it sets | Written as |
 | --- | --- | --- |
-| `-f`, `--flow` | The flow | A name (`rlar`, `@local/review_loop`), a path starting with `.`, `/` or `~`, or `git+URL` |
+| `-f`, `--flow` | The flow | A name (`rlar`, `./flows/review_loop`), a path starting with `.`, `/` or `~`, or `git+URL` |
 | `-a`, `--agents` | An agent role | `ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]`, or `ROLE=NAME` for a virtual nous |
 | `-e`, `--envs` | An environment role | `ROLE=DRIVER[@RUNTIME][/WORKDIR]`, for example `repo=ssh@gpu-box/srv/shop` |
 | `-p`, `--params` | A param or budget limit | `KEY=VALUE`; `budget.cost=5`, `budget.duration=30m`, `budget.output_tokens=20000`, `budget.graceful=off` |

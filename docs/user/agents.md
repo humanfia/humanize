@@ -122,8 +122,8 @@ The terminal displays raw IDs rather than product names.
 Pass `-a` to `hmz run` once per role, or join multiple roles with commas. Pass `-a` to `hmz chat start` with no role.
 
 ```sh
-hmz run -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
-hmz run -f rlar -a actor=claude/claude-opus-4-1:high,reviewer=codex@work/gpt-5 -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f github.com/humanfia/basic-flows/rlar -a actor=claude/claude-opus-4-1:high,reviewer=codex@work/gpt-5 -p budget.cost=5 "Add a discount code to checkout"
 hmz chat start -a claude/claude-haiku-4-5 "Where is checkout handled?"
 ```
 

@@ -96,6 +96,11 @@ class Declaration:
       params: Its params, as a JSON schema.
       remembered: What the workspace last set it up with: `agents`, `envs`, `params`,
         `budget`, `profile_flow`, `profile_environment` and `backup`.
+      entries: Every entry of its package's hmz.toml: key, name and description.
+      fetched: What it was fetched as, one record a repository, as `Fetched` of the daemon's
+        protocol has it; none for a flow named by a path, or read without `load`.
+      unknown: Whether what it declares is told only once an epic of it has started.
+      loaded: Whether its code was read: whether agents, envs and params were answered.
     """
 
     name: str
@@ -107,6 +112,10 @@ class Declaration:
     envs: tuple[EnvRole, ...] = ()
     params: Mapping[str, Any] | None = None
     remembered: Mapping[str, Any] | None = None
+    entries: tuple[tuple[str, str, str], ...] = ()
+    fetched: tuple[Mapping[str, Any], ...] = ()
+    unknown: bool = False
+    loaded: bool = True
 
     @classmethod
     def read(cls, said: Mapping[str, Any]) -> Declaration:
@@ -155,6 +164,20 @@ class Declaration:
             ),
             params=dict(cast("dict[str, Any]", said.get("params") or {})),
             remembered=dict(cast("dict[str, Any]", said.get("remembered") or {})),
+            entries=tuple(
+                (
+                    str(one.get("key") or ""),
+                    str(one.get("name") or ""),
+                    str(one.get("description") or ""),
+                )
+                for one in cast("list[dict[str, Any]]", said.get("entries") or [])
+            ),
+            fetched=tuple(
+                dict(one)
+                for one in cast("list[dict[str, Any]]", said.get("fetched") or [])
+            ),
+            unknown=said.get("unknown") is True,
+            loaded=said.get("agents") is not None,
         )
 
 

@@ -75,6 +75,15 @@ async fn lets_go(bench: &Bench, steps: &Steps, most: usize) -> Vec<String> {
     gone
 }
 
+/// What a run ended with, its flow's refs begun as the table begins them: `demo`, where a run
+/// begins them with the directory the flow is in.
+fn as_kept(bench: &Bench, value: &Value) -> Value {
+    let at = bench.launch.flow.at.canonicalize().unwrap();
+    let text = value.to_string();
+    let text = text.replace(&format!("{}:", at.display()), "demo:");
+    serde_json::from_str(&text).unwrap()
+}
+
 /// A run of the flow with a budget, and one for each call it makes, every turn held.
 async fn crowded(golden: &Value, budget: &Value, each: &Value) -> (Bench, Arc<Steps>) {
     let mut bench = Bench::new(json!({}));
@@ -161,7 +170,7 @@ async fn a_budget_that_runs_out_among_many_calls_is_counted_as_the_table_has_it(
             let Outcome::Done(value) = ran.await.unwrap().unwrap() else {
                 panic!("{name}: it returned")
             };
-            assert_eq!(value, case["value"], "{name}");
+            assert_eq!(as_kept(&bench, &value), case["value"], "{name}");
             assert_eq!(usage(&*running), case["usage"], "{name}");
             assert_eq!(subs(&running.at().unwrap()), case["subs"], "{name}");
             assert!(steps.is_closed(), "{name}");
@@ -237,7 +246,7 @@ async fn a_hard_limit_reached_by_many_turns_together_stops_them_all() {
             };
             let why = format!("demo:leaf: its budget's {what} spent");
             let (said, spent) = stopped(&turns, &json!([kind, false, why]));
-            assert_eq!(value, said, "{name}");
+            assert_eq!(as_kept(&bench, &value), said, "{name}");
             assert_eq!(usage(&*running), spent, "{name}");
             assert_eq!(subs(&running.at().unwrap()), case["subs"], "{name}");
             assert!(steps.is_closed(), "{name}");

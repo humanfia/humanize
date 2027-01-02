@@ -87,12 +87,11 @@ async fn a_native_line_said_before_there_is_a_conversation_is_a_turn_of_its_own(
     assert!(alice.of("asked").iter().any(told));
 }
 
-/// A line that names a flow is refused, and what the chat prefers decides a name
-/// that is a skill of the harness's too.
+/// A line that names a flow, by a path or an id, is refused; a name is a skill of the harness's,
+/// whatever the chat prefers.
 #[tokio::test]
 async fn a_line_that_names_a_flow_is_refused() {
-    let flows = &[("both", "a flow"), ("ship", "ships it")];
-    let had = Had::over(FakeAgent::new("Otter", []), flows, None);
+    let had = Had::over(FakeAgent::new("Otter", []), None);
     had.agent
         .lists(vec![native(Sigil::Dollar, "both", How::Pass)]);
     had.starts("hello").await;
@@ -103,15 +102,13 @@ async fn a_line_that_names_a_flow_is_refused() {
             &format!("{name} names a flow, which the frontend starts"),
         )
     };
-    assert_eq!(had.says("$ship it").await, Err(refused("$ship")));
+    assert_eq!(had.says("$./ship it").await, Err(refused("$./ship")));
+    let id = "$git.example/team/flows//ship";
+    assert_eq!(had.says(&format!("{id} it")).await, Err(refused(id)));
     had.says("$both once").await.unwrap();
     had.turned(2, false).await;
     assert_eq!(turn(&had, 1), ("$both once".into(), true));
     had.asks(json!({"do": "set", "prefer": "flow"}))
-        .await
-        .unwrap();
-    assert_eq!(had.says("$both twice").await, Err(refused("$both")));
-    had.asks(json!({"do": "set", "prefer": "native"}))
         .await
         .unwrap();
     had.says("$both twice").await.unwrap();
@@ -119,12 +116,12 @@ async fn a_line_that_names_a_flow_is_refused() {
     assert_eq!(turn(&had, 2), ("$both twice".into(), true));
 }
 
-/// What a line can start with is told whole, the harness's first, then hmz's own,
-/// then the flows, with what `$` prefers and who says so; and what a chat cannot be set to is
+/// What a line can start with is told whole, the harness's first, then hmz's own, and no flow,
+/// with what `$` prefers and who says so; and what a chat cannot be set to is
 /// refused, and changes nothing.
 #[tokio::test]
 async fn what_a_chat_can_be_told_and_is_set_to_is_told_whole() {
-    let had = Had::over(FakeAgent::new("Otter", []), &[("ship", "ships it")], None);
+    let had = Had::over(FakeAgent::new("Otter", []), None);
     had.agent
         .lists(vec![native(Sigil::Slash, "compact", How::Call)]);
     let given = json!({
@@ -136,7 +133,6 @@ async fn what_a_chat_can_be_told_and_is_set_to_is_told_whole() {
     let entry = |sigil: &str, name: &str, about: &str, how: &str, source: &str| json!({"sigil": sigil, "name": name, "about": about, "how": how, "source": source});
     let mut entries = vec![entry("/", "compact", "compact it", "call", "native")];
     entries.extend(RESERVED.iter().map(|name| entry("/", name, "", "", "hmz")));
-    entries.push(entry("$", "ship", "ships it", "", "flow"));
     let told = |prefer: &str, from: &str, permission: &str| {
         members(json!({
             "entries": entries, "prefer": prefer, "prefer_from": from, "permission": permission,

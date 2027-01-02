@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -198,14 +198,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -397,13 +397,13 @@
    "mode": "0o600",
    "text": "<stamp 2>\n"
   },
-  "data/hmz/epics/<root>-project/<stamp 1>/epic.amounts-measures_<journal 1>.jsonl": {
-   "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"amounts:measures\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"resumable\": false, \"under\": \"epic.jsonl\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
-  },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./amounts:reads\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"amounts:reads\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [\"least=ssh@[box]<root>/there/home/work\", \"boxes=local<root>/project\"], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 4>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"amounts:measures\", \"task\": \"one\", \"epic\": \"epic.amounts-measures_<journal 1>.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"amounts:measures\", \"epic\": \"epic.amounts-measures_<journal 1>.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./amounts:reads\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"<root>/project/amounts:reads\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [\"least=ssh@[box]<root>/there/home/work\", \"boxes=local<root>/project\"], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 4>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"<root>/project/amounts:measures\", \"task\": \"one\", \"epic\": \"epic.run-lock-uR3h-<hex 5>-project-amounts-measures_<journal 1>.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"<root>/project/amounts:measures\", \"epic\": \"epic.run-lock-uR3h-<hex 5>-project-amounts-measures_<journal 1>.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.run-lock-uR3h-<hex 5>-project-amounts-measures_<journal 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"<root>/project/amounts:measures\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"resumable\": false, \"under\": \"epic.jsonl\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
    "mode": "0o600",
@@ -411,19 +411,19 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
    "mode": "0o644",
-   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"amounts:reads\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"kept\",\"value\":{\"CPUs\":\"every one\",\"memory\":\"all\",\"GPUs\":[2,<hex 5>],\"types\":[\"int\"]}}\n{\"t\":\"call\",\"id\":2,\"parent\":1,\"digest\":\"<hex 6>\",\"seq\":0,\"ref\":\"amounts:measures\"}\n{\"t\":\"end\",\"id\":2,\"ok\":true}\n{\"t\":\"end\",\"id\":1,\"ok\":false}\n"
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"<root>/project/amounts:reads\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"kept\",\"value\":{\"CPUs\":\"every one\",\"memory\":\"all\",\"GPUs\":[2,<hex 6>],\"types\":[\"int\"]}}\n{\"t\":\"call\",\"id\":2,\"parent\":1,\"digest\":\"<hex 7>\",\"seq\":0,\"ref\":\"<root>/project/amounts:measures\"}\n{\"t\":\"end\",\"id\":2,\"ok\":true}\n{\"t\":\"end\",\"id\":1,\"ok\":false}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/.held": {
    "mode": "0o600",
    "text": ""
   },
-  "data/hmz/epics/<root>-project/<stamp 2>/epic.amounts-measures_<journal 2>.jsonl": {
-   "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"amounts:measures\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"resumable\": false, \"under\": \"epic.jsonl\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
-  },
   "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./amounts:reads\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 2>\", \"ref\": \"amounts:reads\", \"picked_up\": \"<stamp 1>\", \"spent_before\": 0.0, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [\"least=ssh@[box]<root>/there/home/work\", \"boxes=local<root>/project\"], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"amounts:measures\", \"task\": \"one\", \"epic\": \"epic.amounts-measures_<journal 2>.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"amounts:measures\", \"epic\": \"epic.amounts-measures_<journal 2>.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./amounts:reads\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 2>\", \"ref\": \"<root>/project/amounts:reads\", \"picked_up\": \"<stamp 1>\", \"spent_before\": 0.0, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [\"least=ssh@[box]<root>/there/home/work\", \"boxes=local<root>/project\"], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"files\": \"<hex 4>\", \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"<root>/project/amounts:measures\", \"task\": \"one\", \"epic\": \"epic.run-lock-uR3h-<hex 5>-project-amounts-measures_<journal 2>.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"<root>/project/amounts:measures\", \"epic\": \"epic.run-lock-uR3h-<hex 5>-project-amounts-measures_<journal 2>.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.run-lock-uR3h-<hex 5>-project-amounts-measures_<journal 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"<root>/project/amounts:measures\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"resumable\": false, \"under\": \"epic.jsonl\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/host.log": {
    "mode": "0o600",
@@ -431,7 +431,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": {
    "mode": "0o644",
-   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"amounts:reads\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"kept\",\"value\":{\"CPUs\":\"every one\",\"memory\":\"all\",\"GPUs\":[2,<hex 5>],\"types\":[\"int\"]}}\n{\"t\":\"end\",\"id\":1,\"ok\":false}\n{\"t\":\"call\",\"id\":2,\"parent\":1,\"digest\":\"<hex 6>\",\"seq\":0,\"ref\":\"amounts:measures\"}\n{\"t\":\"end\",\"id\":2,\"ok\":true}\n{\"t\":\"end\",\"id\":2,\"ok\":true}\n{\"t\":\"end\",\"id\":1,\"ok\":true}\n"
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"<root>/project/amounts:reads\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"kept\",\"value\":{\"CPUs\":\"every one\",\"memory\":\"all\",\"GPUs\":[2,<hex 6>],\"types\":[\"int\"]}}\n{\"t\":\"end\",\"id\":1,\"ok\":false}\n{\"t\":\"call\",\"id\":2,\"parent\":1,\"digest\":\"<hex 7>\",\"seq\":0,\"ref\":\"<root>/project/amounts:measures\"}\n{\"t\":\"end\",\"id\":2,\"ok\":true}\n{\"t\":\"end\",\"id\":2,\"ok\":true}\n{\"t\":\"end\",\"id\":1,\"ok\":true}\n"
   }
  },
  "told": [
@@ -443,7 +443,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -477,7 +477,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "amounts:reads",
+     "ref": "<root>/project/amounts:reads",
      "resume": "",
      "roles": [
       "worker"
@@ -511,7 +511,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -545,7 +545,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "amounts:reads",
+     "ref": "<root>/project/amounts:reads",
      "resume": "True",
      "roles": [
       "worker"
@@ -805,7 +805,7 @@
      "params": {},
      "profile_environment": false,
      "profile_flow": false,
-     "ref": "amounts:reads",
+     "ref": "<root>/project/amounts:reads",
      "resume": "True",
      "roles": [
       "worker"

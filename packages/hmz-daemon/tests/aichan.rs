@@ -395,8 +395,9 @@ fn a_conversation_is_held_to_its_workspace() {
     let to = json!({"workspace": other});
     let out = format!("hosts.stop is out of Ai-chan's scope: the host of {other}.");
     refuses("hosts.stop", to.clone(), &out);
-    let out = format!("flows.list is out of Ai-chan's scope: the workspace {other}.");
-    refuses("flows.list", to, &out);
+    let to = json!({"workspace": other, "flow": "./x"});
+    let out = format!("flows.get is out of Ai-chan's scope: the workspace {other}.");
+    refuses("flows.get", to, &out);
     let out = "settings.set is out of Ai-chan's scope: the daemon.";
     refuses("settings.set", json!({"details": true}), out);
     let out = "Ai-chan is read-only, and hosts.stop changes things.";
@@ -500,8 +501,9 @@ fn a_conversation_of_an_epic_reaches_it_alone() {
     assert_ne!(said["error"]["code"], json!(403), "{said}");
     let out = format!("runs.get is out of Ai-chan's scope: the epic {other}.");
     assert_eq!(no(&mut ai, "runs.get", named(&other)), out);
-    let out = format!("flows.list is out of Ai-chan's scope: the workspace {mine}.");
-    assert_eq!(no(&mut ai, "flows.list", json!({"workspace": mine})), out);
+    let out = format!("flows.get is out of Ai-chan's scope: the workspace {mine}.");
+    let asked = json!({"workspace": mine, "flow": "./x"});
+    assert_eq!(no(&mut ai, "flows.get", asked), out);
     let held = ai.does("hosts.list", json!({}))["held"].clone();
     assert_eq!(held.as_array().unwrap().len(), 1, "{held}");
     assert_eq!(held[0]["slot"], json!(ours.slot));
@@ -593,6 +595,22 @@ fn the_widest_reach_has_its_ends() {
     named["config"] = json!({});
     let out = "Ai-chan is read-only, and machines.check changes things.";
     assert_eq!(no(&mut ai, "machines.check", named), out);
+
+    // A catalogue named by the call is fetched from whatever host it names, and that host
+    // asked of every repository it lists: refused before anything is fetched. The public
+    // one stays hers to read.
+    let out = "Ai-chan is read-only, and catalog.list changes things.";
+    for other in ["evil.example/c", "github.com/o/c", " github.com/o/c@main "] {
+        assert_eq!(no(&mut ai, "catalog.list", json!({"catalog": other})), out);
+    }
+    for public in [
+        json!({}),
+        json!({"catalog": ""}),
+        json!({"catalog": "github.com/humanfia/flowverse"}),
+    ] {
+        let said = ai.call("catalog.list", public);
+        assert_ne!(said["error"]["code"], json!(403), "{said}");
+    }
 }
 
 /// An epic of hers is on nobody's list of the epics, though only
@@ -845,14 +863,10 @@ fn a_conversation_is_said_to_as_a_chat_is() {
     );
     let resting = "Ai-chan is not answering, so there is nothing to stop";
     refuses("chat.stop", json!({}), resting);
-    // REQ-DAEMON-042: she runs no flow, so that flows change while she answers.
     chat.say("wait");
     chat.hears("text");
     let going = home.client().does("hosts.status", chat.slot());
     assert_eq!(going["state"], "running", "{going}");
-    let none = json!({"flow": "none"});
-    let said = home.client().does("flowverses.uninstall", none);
-    assert_eq!(said["said"], "none was not installed");
     chat.say("a word");
     chat.between();
     let set = chat.calls("chat.set", json!({"prefer": "flow"}));

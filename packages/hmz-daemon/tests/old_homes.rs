@@ -119,14 +119,8 @@ fn a_home_of_0_3_is_neither_read_nor_changed() {
     ] {
         assert_eq!(client.does(method, json!({}))[list], json!([]), "{method}");
     }
-    for method in ["accounts.list", "machines.list", "flows.list"] {
-        let params = json!({"workspace": env.workspace});
-        let params = if method == "flows.list" {
-            params
-        } else {
-            json!({})
-        };
-        let listed = client.does(method, params).to_string();
+    for method in ["accounts.list", "machines.list"] {
+        let listed = client.does(method, json!({})).to_string();
         for old in ["\"old\"", "@user/old", "@local/old", ".hmz"] {
             assert!(!listed.contains(old), "{method} {old}: {listed}");
         }

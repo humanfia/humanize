@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -35,6 +35,10 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": 409,
+    "message": "could not reach lab over the ssh driver: ssh://lab.example cannot be reached from here: cannot put coganchor there: could not tell what ssh://lab.example is: `uname -sm` said \"\" (ssh: no route to it)"
+   },
    "method": "epic.start",
    "params": {
     "agents": {
@@ -47,12 +51,6 @@
     "flow_env": "ssh@lab/x",
     "sub": "s1",
     "task": "hi"
-   },
-   "result": {
-    "attempt": "<attempt 1>",
-    "run": 1,
-    "slot": "",
-    "workspace": "<root>/project"
    },
    "session": "test"
   },
@@ -76,29 +74,17 @@
     ],
     "cost_accounted": null,
     "cost_complete": null,
-    "ended": {
-     "at": "<float>",
-     "chat": "",
-     "epic": "",
-     "error": "EnvConnectionError",
-     "fields": {},
-     "flow": "./works:works",
-     "how": "refused",
-     "kind": "flow",
-     "run": 1,
-     "task": "hi",
-     "why": "could not reach lab over the ssh driver: ssh://lab.example cannot be reached from here: cannot put coganchor there: could not tell what ssh://lab.example is: `uname -sm` said \"\" (ssh: no route to it)"
-    },
+    "ended": null,
     "epic": "",
-    "epic_kind": "flow",
-    "flow": "./works:works",
+    "epic_kind": "",
+    "flow": "",
     "flows": [],
     "pending": [],
-    "run": 1,
+    "run": 0,
     "slot": "",
     "starting": [],
     "state": "idle",
-    "task": "hi",
+    "task": "",
     "usage": null
    },
    "session": "test"
@@ -119,62 +105,10 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "",
      "type": "welcome",
      "workspace": "<root>/project"
-    },
-    {
-     "seq": 1,
-     "text": "imported",
-     "type": "printed"
-    },
-    {
-     "agents": {
-      "worker": "claude/claude-haiku-4-5"
-     },
-     "at": "<float>",
-     "attempt": "<attempt 1>",
-     "backup": [],
-     "began": "<float>",
-     "budget": {
-      "cost": null,
-      "duration": "PT10M",
-      "graceful": true,
-      "output_tokens": null
-     },
-     "by": "test",
-     "client": "c1",
-     "envs": {},
-     "flow": "./works:works",
-     "kind": "flow",
-     "names": {
-      "worker": "<agent 1>"
-     },
-     "outworlders": [],
-     "params": {},
-     "profile_environment": false,
-     "profile_flow": false,
-     "ref": "works:works",
-     "resume": "",
-     "roles": [
-      "worker"
-     ],
-     "run": 1,
-     "seq": 2,
-     "task": "hi",
-     "type": "started"
-    },
-    {
-     "error": "EnvConnectionError",
-     "fields": {},
-     "how": "refused",
-     "mono": "<float>",
-     "result": null,
-     "run": 1,
-     "seq": 3,
-     "type": "ended",
-     "why": "could not reach lab over the ssh driver: ssh://lab.example cannot be reached from here: cannot put coganchor there: could not tell what ssh://lab.example is: `uname -sm` said \"\" (ssh: no route to it)"
     }
    ],
    "stands": {
@@ -219,68 +153,28 @@
      "type": "pending"
     },
     "run": {
-     "agents": {
-      "worker": "claude/claude-haiku-4-5"
-     },
-     "at": "<float>",
-     "attempt": "<attempt 1>",
-     "backup": [],
-     "began": "<float>",
-     "budget": {
-      "cost": null,
-      "duration": "PT10M",
-      "graceful": true,
-      "output_tokens": null
-     },
-     "by": "test",
      "chat": "",
-     "client": "c1",
-     "envs": {},
      "epic": "",
-     "flow": "./works:works",
-     "kind": "flow",
-     "names": {
-      "worker": "<agent 1>"
-     },
-     "outworlders": [],
-     "params": {},
-     "profile_environment": false,
-     "profile_flow": false,
-     "ref": "works:works",
-     "resume": "",
-     "roles": [
-      "worker"
-     ],
-     "run": 1,
+     "run": 0,
      "slot": "",
      "state": "idle",
      "stopping": null,
-     "task": "hi",
      "type": "run"
     },
     "sessions": {
      "open": [],
-     "run": 1,
+     "run": 0,
      "type": "sessions",
      "working": []
     },
     "usage": {
-     "api_equivalent": 0.0,
-     "budget": {
-      "cost": null,
-      "duration": "PT10M",
-      "graceful": true,
-      "output_tokens": null
-     },
-     "cost_accounted": true,
-     "cost_complete": true,
-     "run": 1,
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
      "type": "usage",
-     "usage": {
-      "cost": 0.0,
-      "duration": "<lasting>",
-      "output_tokens": 0
-     }
+     "usage": null
     },
     "waiting": {
      "given": [],

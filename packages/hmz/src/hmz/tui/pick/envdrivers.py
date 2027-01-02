@@ -32,7 +32,6 @@ __all__ = ["EnvDrivers", "Installing"]
 
 def _driver_line(one: Mapping[str, Any]) -> str:
     """What a row says about an installed env driver: where it is from and what it fills."""
-    verse = str(one.get("verse") or "")
     origin = str(one.get("origin") or "")
     mixins = [str(each) for each in one.get("env_mixins") or ()]
     installed = one.get("installed")
@@ -42,7 +41,7 @@ def _driver_line(one: Mapping[str, Any]) -> str:
         else ""
     )
     said = [
-        f"@{verse}" if verse else origin,
+        origin,
         *((version,) if version else ()),
         *((str(one["name"]),) if one.get("name") else ()),
         *(
@@ -60,7 +59,7 @@ def _driver_line(one: Mapping[str, Any]) -> str:
 
 
 #: The rows of the form an env driver is installed on.
-_FROM, _VERSION = "source", "version"
+_FROM = "source"
 
 #: What the row of a package that was skipped is put up under, in front of where it is: no
 #: driver's id holds a colon.
@@ -70,10 +69,9 @@ _SKIPPED = "skipped:"
 class Installing(Form[str]):
     """Where an env driver is installed from, on one form, installed from its button.
 
-    A directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an
-    archive's `https://` URL, or `@<flowverse>/<id>` for one a flowverse lists -- the
-    version then, blank for its default. Installed as the button is pressed, with what it
-    depends on: what the daemon refuses is said here, with the form still up.
+    A directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an
+    archive's `https://` URL. Installed as the button is pressed, with what it depends on:
+    what the daemon refuses is said here, with the form still up.
     """
 
     def __init__(self, daemon: str) -> None:
@@ -84,27 +82,19 @@ class Installing(Form[str]):
         """
         super().__init__()
         self._daemon = daemon
-        self._typed_in = {_FROM: "", _VERSION: ""}
+        self._typed_in = {_FROM: ""}
         self._busy = False
         self._noted = ""
 
     def asked(self) -> list[Question]:
-        """Where it is from, and the version of one a flowverse lists."""
+        """Where it is from."""
         return [
             Question(
                 _FROM,
                 t("Source"),
-                t(
-                    "a directory or archive, git+<url>, an https:// archive, "
-                    "or @<flowverse>/<id>"
-                ),
+                t("a directory or archive, git+<url>, or an https:// archive"),
                 needed=not self._typed_in.get(_FROM, "").strip(),
                 path=True,
-            ),
-            Question(
-                _VERSION,
-                t("Version"),
-                t("for one a flowverse lists; blank for its default"),
             ),
         ]
 
@@ -144,20 +134,19 @@ class Installing(Form[str]):
             return
         if (
             self._daemon == LOCAL_DAEMON
-            and not source.startswith(("~", "@", "git+", "https://", "http://"))
+            and not source.startswith(("~", "git+", "https://", "http://"))
             and os.path.exists(source)  # noqa: PTH110 -- `Path` raises on 3.13
         ):
             # Typed in this terminal, where a relative path is under its directory.
             source = str(Path(source).absolute())
-        self._installs(source, self._typed_in.get(_VERSION, "").strip())
+        self._installs(source)
 
     @work(exclusive=True)
-    async def _installs(self, source: str, version: str) -> None:
+    async def _installs(self, source: str) -> None:
         """Installs it off the loop, and answers with what the daemon said of it.
 
         Args:
           source: Where from.
-          version: Its version, or "" for the default.
         """
         import asyncio
 
@@ -170,7 +159,6 @@ class Installing(Form[str]):
                 "envdrivers.install",
                 {
                     "source": source,
-                    **({"version": version} if version else {}),
                     **_where(self._daemon),
                 },
                 writes=True,
@@ -189,7 +177,7 @@ class Installing(Form[str]):
 class EnvDrivers(Picks):
     """Every env driver the daemon has: where each is from, what it fills, what went wrong.
 
-    User, flowverse and built-in drivers have a name, machine mixins and pool roles.
+    User and built-in drivers have a name, machine mixins and pool roles.
     Drivers whose hosts could not start and skipped packages show the reason in red.
     Project sources appear among the skipped packages. The button below the list
     opens the install form. Press enter on an installed driver to remove it.
@@ -319,7 +307,6 @@ class EnvDrivers(Picks):
             self._fill()
             return
         builtin = listed.get("origin") == "builtin"
-        verse = str(listed.get("verse") or "")
         try:
             chosen = await showing.push_screen_wait(
                 Acts(
@@ -347,7 +334,7 @@ class EnvDrivers(Picks):
                 self._daemon,
                 "envdrivers.remove",
                 {
-                    "id": f"@{verse}/{driver}" if verse else driver,
+                    "id": driver,
                     **_where(self._daemon),
                 },
                 writes=True,

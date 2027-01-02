@@ -22,6 +22,9 @@ CODER, LAB, ROUNDS = "\x1eagent\x1ecoder", "\x1eenv\x1elab", "\x1eparam\x1eround
 MIRROR = "\x1ebackup\x1emirror"
 WORKSPACE, RESUME = "\x1eenv\x1eworkspace", "\x1eresume"
 
+#: The row a flow picked is loaded from, and the flow: by its path in the folder.
+LOAD, SHIP = "\x1eload", "./ship"
+
 #: Where a role that is the flow's own environment was put.
 PLACE = "ssh@box/srv"
 
@@ -57,11 +60,36 @@ DECLARED: dict[str, Any] = {
     "remembered": REMEMBERED,
 }
 
+
+def _get(declared: dict[str, Any]) -> Any:
+    """`flows.get` of one flow: what its hmz.toml says, and what its code declares on `load`."""
+
+    def answers(params: dict[str, Any]) -> dict[str, Any]:
+        if params.get("load"):
+            return declared
+        return {
+            **declared,
+            "resumable": None,
+            "resumes": None,
+            "agents": None,
+            "envs": None,
+            "params": None,
+        }
+
+    return answers
+
+
 ANSWERS: dict[str, Any] = {
-    "flows.list": {
-        "flows": [{"whose": "local", "name": "ship", "about": "Ships it."}],
-        "flow": "ship",
-        "running": [],
+    "catalog.list": {
+        "catalog": "github.com/humanfia/flowverse",
+        "flows": [
+            {
+                "id": "github.com/humanfia/basic-flows/ship",
+                "description": "Ships it.",
+                "versions": ["v1.0.0"],
+            }
+        ],
+        "skipped": [],
     },
     "flows.get": DECLARED,
     "flows.backends": {
@@ -75,7 +103,8 @@ ANSWERS: dict[str, Any] = {
     },
     "machines.list": {"machines": [{"driver": "ssh", "name": "box"}]},
     "settings.get": {
-        "backup": {"targets": [{"name": "mirror", "url": "git@x"}], "defaults": []}
+        "flow": SHIP,
+        "backup": {"targets": [{"name": "mirror", "url": "git@x"}], "defaults": []},
     },
     "nous.list": {"nous": [{"name": "smart", "virtual": True}, {"name": "plain"}]},
     "flows.check": {},
@@ -87,11 +116,15 @@ class Daemon:
 
     def __init__(self, **over: Any) -> None:
         self.answers = {**ANSWERS, **over}
+        if isinstance(self.answers["flows.get"], dict):
+            self.answers["flows.get"] = _get(self.answers["flows.get"])
         self.asked: list[tuple[str, dict[str, Any]]] = []
 
     def __call__(self, method: str, params: dict[str, Any], **_: Any) -> Any:
         self.asked.append((method, params))
         answer = self.answers[method]
+        if callable(answer):
+            return answer(params)
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -121,14 +154,18 @@ class Opened:
     async def _starts(self, folder: str, start: dict[str, Any]) -> None:
         self.started.append((folder, start))
 
-    async def ready(self, pilot: Any) -> NewEpic:
+    async def told(self, pilot: Any) -> NewEpic:
+        """The page put up, once it has read its flow's hmz.toml and offers to load it."""
         await pilot.app.push_screen(self.page)
-        for _ in range(200):
-            await pilot.pause()
-            if CODER in _rows(self.page):
-                return self.page
-            await asyncio.sleep(0.01)
-        raise AssertionError("the page never read its flow")
+        await _settled(pilot, lambda: LOAD in _rows(self.page))
+        return self.page
+
+    async def ready(self, pilot: Any) -> NewEpic:
+        """The page put up, and its flow loaded from the row that says what that does."""
+        page = await self.told(pilot)
+        page.dropped(LOAD, LOAD)
+        await _settled(pilot, lambda: CODER in _rows(page))
+        return page
 
 
 def _rows(page: NewEpic) -> list[str]:
@@ -178,7 +215,7 @@ async def test_it_opens_holding_what_the_folder_last_set_the_flow_up_with() -> N
         assert "\x1eagent\x1eflow" not in _rows(page)
         assert "\x1eenv\x1eworkspace" not in _rows(page)
         held = {one.held: page.shown(one) for one in page.asked()}
-        assert held[FLOW] == "ship"
+        assert held[FLOW] == SHIP
         assert held[CODER] == "claude/opus:high"
         assert held[LAB] == "Folder"
         assert held[ROUNDS] == "4"
@@ -188,7 +225,10 @@ async def test_it_opens_holding_what_the_folder_last_set_the_flow_up_with() -> N
         assert held["\x1egrace-time"] == "on"
         assert held["\x1eprofile-flow"] == "on"
         assert held[MIRROR] == "off"
-        assert opened.daemon.of("flows.get") == [{"name": "ship", "workspace": "/work"}]
+        assert opened.daemon.of("flows.get") == [
+            {"flow": SHIP, "workspace": "/work"},
+            {"flow": SHIP, "workspace": "/work", "load": True},
+        ]
         said = _said(page)
         for heading in ("ENVIRONMENT", "AGENTS", "PARAMETERS", "BUDGET", "BACKUP"):
             assert heading in said
@@ -241,7 +281,7 @@ async def test_start_has_the_daemon_check_the_set_up_and_then_starts_it() -> Non
         ((folder, start),) = opened.started
         assert folder == "/work"
         assert start == {
-            "flow": "ship",
+            "flow": SHIP,
             "task": "ship it",
             "agents": {"coder": "claude/opus:high"},
             "envs": {},
@@ -328,7 +368,7 @@ async def test_a_role_drops_every_nous_and_model_that_can_fill_it() -> None:
             pilot,
             lambda: (
                 page.shown(next(one for one in page.asked() if one.held == CODER))
-                == "agent:ship:coder:claude/opus:high"
+                == "agent:./ship:coder:claude/opus:high"
             ),
         )
 
@@ -355,7 +395,7 @@ async def test_left_without_starting_it_keeps_what_was_written_and_opens_on_it()
 
         (draft,) = opened.kept
         assert draft is not None
-        assert draft.flow == "ship"
+        assert draft.flow == SHIP
         assert draft.typed[TASK] == "half a thought"
 
         again = Opened(Daemon(), draft=draft)
@@ -433,21 +473,29 @@ async def test_an_epic_picked_up_works_where_the_flows_own_environment_was_put()
         assert start["envs"] == both
 
 
-async def test_with_no_flow_installed_it_says_so_and_starts_nothing() -> None:
-    daemon = Daemon(**{"flows.list": {"flows": [], "flow": "", "running": []}})
+async def test_with_no_flow_picked_it_says_so_and_starts_nothing() -> None:
+    daemon = Daemon(
+        **{
+            "catalog.list": {"flows": [], "skipped": []},
+            "settings.get": {"backup": {"targets": [], "defaults": []}},
+        }
+    )
     opened = Opened(daemon)
     async with _Stands().run_test(size=(100, 40)) as pilot:
         await pilot.app.push_screen(opened.page)
         page = opened.page
         await _settled(
             pilot,
-            lambda: "No flow installed yet." in str(page.query_one("#tuning").render()),
+            lambda: (
+                "Pick a flow the catalogue lists, or type its path or its id."
+                in str(page.query_one("#tuning").render())
+            ),
         )
 
         await pilot.press("ctrl+s")
         await pilot.pause()
 
-        assert "Install a flow first, from Flows." in _said(page)
+        assert "Pick a flow first." in _said(page)
         assert not opened.started
 
 
@@ -475,3 +523,44 @@ async def test_an_epic_started_under_a_question_of_the_interface_closes_the_page
         await _settled(pilot, lambda: len(pilot.app.screen_stack) == 1)
         assert said == ["yes"]
         assert len(opened.started) == 1
+
+
+async def test_a_flow_picked_is_read_off_its_hmz_toml_until_it_is_loaded() -> None:
+    """Nothing loaded, checked or validated before the press."""
+    opened = Opened(Daemon())
+    async with _Stands().run_test(size=(100, 40)) as pilot:
+        page = await opened.told(pilot)
+        await pilot.press(*"ship it", "enter")
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+        assert CODER not in _rows(page)
+        assert "Load the flow first." in _said(page)
+        load = _row(page, LOAD)
+        assert "the path ./ship" in load.about
+        assert "this machine" in load.about
+        assert "outside the sandbox" in load.about
+        asked = [method for method, _ in opened.daemon.asked]
+        assert "flows.check" not in asked
+        assert "flows.params" not in asked
+        assert opened.daemon.of("flows.get") == [{"flow": SHIP, "workspace": "/work"}]
+        assert not opened.started
+
+
+async def test_what_was_fetched_to_load_a_flow_is_said_under_it() -> None:
+    """What the load answers was fetched is shown."""
+    fetched = {
+        "machine": "this machine",
+        "repository": "github.com/humanfia/basic-flows",
+        "version": None,
+        "commit": "a" * 40,
+        "before": None,
+        "first": False,
+    }
+    opened = Opened(Daemon(**{"flows.get": {**DECLARED, "fetched": [fetched]}}))
+    async with _Stands().run_test(size=(100, 40)) as pilot:
+        page = await opened.ready(pilot)
+
+        about = _row(page, FLOW).about
+        assert "github.com/humanfia/basic-flows at its default branch" in about
+        assert "a" * 40 in about

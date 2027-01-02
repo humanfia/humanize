@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 _PAGE = "tutorials-overnight-run"
 
 #: The flow the page runs, which can be picked up, and the task it is set.
-_FLOW = "stateful_ralph"
+_FLOW = "github.com/humanfia/basic-flows/stateful_ralph"
 _TASK = "Add a discount code to checkout"
 
 
@@ -277,7 +277,7 @@ def test_a_person_says_they_are_away_in_the_app(world: World) -> None:
     world.says(
         {"discount": {"text": "Added a discount code to checkout.", "after": 60}}
     )
-    name = _going(world, "@local/sign_off", _TASK, {"coder": AGENT})
+    name = _going(world, "./flows/sign_off", _TASK, {"coder": AGENT})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
         expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()

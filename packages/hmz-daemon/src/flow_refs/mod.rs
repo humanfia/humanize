@@ -14,7 +14,7 @@ mod tests;
 pub const GITHUB: &str = "github.com";
 
 /// The forms, for a refusal to name.
-const FORMS: &str = "write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id \
+pub const FORMS: &str = "write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), an id \
     (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), \
     either with `:ENTRY` after it, or `:ENTRY` alone";
 

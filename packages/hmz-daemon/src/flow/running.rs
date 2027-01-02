@@ -78,7 +78,7 @@ impl Flowing {
 
     /// Runs the flow, once it is loaded and its record is in place, until it answers or is not
     /// waited for any more.
-    async fn flows(&self, at: String) -> Result<Outcome, Failure> {
+    async fn flows(&self, at: super::starting::Placed) -> Result<Outcome, Failure> {
         let epic = &self.epic;
         let run = epic
             .talk()
@@ -462,6 +462,7 @@ fn live(call: &Call) -> Option<LiveCall> {
         canonical: flow.canonical.clone(),
         name: flow.name.clone(),
         depth: call.depth,
+        resumable: flow.resumable,
         since: call.began,
         done: live.done,
         total: live.total,

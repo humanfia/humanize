@@ -414,7 +414,10 @@ fn settings_set_refuses_whole() {
         ),
         (
             json!({ "flow": "named", "remembered": { "agents": {} } }),
-            "named is set up with flows.setup, which knows what it declares.",
+            "\"named\" is no flow reference: write a path (`./DIR`, `../DIR`, `/DIR`, `~/DIR`), \
+             an id (`github.com/OWNER/REPO[/DIR][@VERSION]`, `HOST/REPO[//DIR][@VERSION]`), either \
+             with `:ENTRY` after it, or `:ENTRY` alone; a flow has no short name now: `hmz flow \
+             list` shows the ids of the catalogue.",
         ),
         (
             json!({ "flow": " ", "remembered": { "agents": {} } }),

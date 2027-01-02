@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -50,8 +50,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -76,8 +75,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -113,8 +111,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -146,8 +143,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -175,8 +171,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [],
@@ -201,8 +196,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -232,8 +226,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -262,8 +255,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -296,8 +288,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -324,8 +315,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -354,8 +344,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -383,8 +372,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -414,8 +402,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -444,8 +431,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -470,8 +456,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -498,8 +483,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      },
      {
       "agent_mixins": [
@@ -528,8 +512,7 @@
       ],
       "requires_python": "",
       "site": "",
-      "url": "",
-      "verse": ""
+      "url": ""
      }
     ],
     "said": "installed nested",
@@ -563,8 +546,7 @@
      ],
      "requires_python": "",
      "site": "",
-     "url": "",
-     "verse": ""
+     "url": ""
     }
    },
    "session": "test"
@@ -831,7 +813,7 @@
   },
   "data/hmz/harnessdrivers/nested/.installed.json": {
    "mode": "0o644",
-   "text": "{\n  \"id\": \"nested\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"\",\n  \"url\": \"<root>/srv/nested\",\n  \"path\": \"\"\n}"
+   "text": "{\n  \"id\": \"nested\",\n  \"version\": \"current\",\n  \"commit\": \"\",\n  \"url\": \"<root>/srv/nested\",\n  \"path\": \"\"\n}"
   },
   "data/hmz/harnessdrivers/nested/hmz.toml": {
    "mode": "0o644",
@@ -851,7 +833,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 2>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -1249,7 +1231,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.1.0",
+     "protocol": "5.2.0",
      "slot": "chat:<hex 3>",
      "type": "welcome",
      "workspace": "<root>/project"
