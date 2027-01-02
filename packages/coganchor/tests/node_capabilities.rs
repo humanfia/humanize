@@ -785,7 +785,9 @@ fn what_an_older_build_left_is_kept_from_what_is_fenced() {
     let native = json!({
         "target": format!("local:{}", works.display()), "workspace": works, "native": true,
     });
-    let bare = machine.fence(&[], &[]);
+    let mut bare = machine.fence(&[], &[]);
+    // What a target is asked to hold its own programs to.
+    bare["policy"]["drawn"] = json!([["/", "read"]]);
     let mut ways = vec![("a turn", "landlock", json!({"fence": bare}))];
     ways.push((
         "a turn on a target",

@@ -9,10 +9,10 @@
 //! such channel to each shared anchor, and one to each machine's shared cog (`harness`) and node
 //! of `flow`, each a process of its own, in its [`Pool`]: opened by the first turn or session that
 //! needs it, every later one lent the same ([`Held`]), and ended once none has held it for the
-//! controller's idle time. Each `anchors.open`, each `targets.check` and each turn is a scope on its
-//! anchor's channel ([`Scoped`], `scope.open`), with exports, commands and tunnels of its own; closing it closes
-//! those and nothing else the channel carries. A channel that ends under them fails every turn
-//! and session on it, and the next to need it opens it again.
+//! controller's idle time. Each `anchors.open`, each `targets.check` and each turn is a scope on
+//! its anchor's channel ([`Scoped`], `scope.open`), with exports, commands and tunnels of its own;
+//! closing it closes those and nothing else the channel carries. A channel that ends under them
+//! fails every turn and session on it, and the next to need it opens it again.
 //!
 //! A `tcp://` target is an anchor already listening there, serving its own exports, reached
 //! inside TLS-PSK under its secret: one channel of the pool per target and secret. A `slurm://`

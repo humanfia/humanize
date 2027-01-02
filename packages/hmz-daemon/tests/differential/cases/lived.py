@@ -108,7 +108,10 @@ _NODES = {
 _COG = "coganchor(1): the node that runs agents is `harness`; the files of an earlier one are left"
 TALKED = {
     r"/calls/\d+/found/run/hmz/cog\.(json|sock)": (_COG, "<absent>"),
-    r"/calls/\d+/found/run/hmz/harness\.(json|json\.lock|log)": (_COG, "new, -rw-------"),
+    r"/calls/\d+/found/run/hmz/harness\.(json|json\.lock|log)": (
+        _COG,
+        "new, -rw-------",
+    ),
     r"/calls/\d+/found/run/hmz/harness\.sock": (_COG, "new, srw-------"),
 }
 #: What a runner leaves beside: what it started, which whoever finds it gone waits for.

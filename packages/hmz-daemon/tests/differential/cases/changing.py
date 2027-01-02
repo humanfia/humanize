@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from . import case
+from .accounts import LOGIN
 from .chat import listens
 from .routes import (
     NAMED,
@@ -130,7 +131,7 @@ def balanced_among(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True, differs=NAMED | LOGIN)
 def signed_into_again(on: Side) -> None:
     """A sign-in of the CLI's own that expires in a turn, is had again, and is taken away."""
     as_accounts()

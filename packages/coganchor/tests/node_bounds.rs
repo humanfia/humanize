@@ -699,6 +699,44 @@ fn answered_beside(channel: Channel, id: u64, other: &mut Channel) -> Value {
     answer
 }
 
+/// A channel that nobody reads, filled by what runs on it, holds up no other of its node: whatever
+/// the node is of, another starts something, and hears all of it, meanwhile.
+#[test]
+fn a_channel_that_floods_holds_up_no_other_of_its_node() {
+    let start = |channel: &mut Channel, kind: &str, name: &str, script: &str| match kind {
+        "exec" => channel.runs(script, json!({})),
+        "turn" => {
+            channel.turn(name, script, json!({}));
+            name.to_owned()
+        }
+        _ => {
+            channel.flow(name, script);
+            name.to_owned()
+        }
+    };
+    for (capability, kind) in [("work", "exec"), ("harness", "turn"), ("flow", "flow")] {
+        let node = Node::new(capability);
+        let channel = || match capability {
+            "work" => node.working(),
+            _ => node.channel(),
+        };
+        let mut flooded = channel();
+        start(&mut flooded, kind, "floods", "exec yes");
+        std::thread::sleep(Duration::from_secs(2));
+        let mut other = channel();
+        let began = Instant::now();
+        let name = start(&mut other, kind, "other", "echo said; exit 4");
+        let said = other.ended(kind, &name);
+        let took = began.elapsed();
+        assert_eq!(
+            (said.out.as_slice(), &said.exited["exit_code"]),
+            (&b"said\n"[..], &json!(4)),
+            "{capability}"
+        );
+        assert!(took < PATIENCE, "{capability}: {took:?}");
+    }
+}
+
 /// Opening what a scope or a turn's state is served from, which takes as long as the file system
 /// does, holds up no other channel.
 #[cfg(target_os = "linux")]
