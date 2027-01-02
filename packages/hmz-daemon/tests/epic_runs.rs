@@ -987,7 +987,7 @@ fn no_worker_with_no_python_found() {
     let why = ended["error"]["message"].as_str().unwrap_or_default();
     let tried = named.join("python3").display().to_string();
     assert!(why.contains(&tried), "{ended}");
-    assert_eq!((ran(&bin), ran(&tool)), (None, None));
+    assert_eq!((ran(&bin), ran(&on_path)), (None, None));
 }
 
 /// Any other program a flow names is its own or on `PATH`: the `python3` beside the daemon is
