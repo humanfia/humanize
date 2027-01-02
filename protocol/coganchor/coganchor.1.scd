@@ -6,19 +6,13 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 # SYNOPSIS
 
-*coganchor* [*--no-ssh-reuse*] *node* *--cap* _work,harness[,flow]_ *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
+*coganchor* [*--no-ssh-reuse*] *node* *--cap* work|harness|flow *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *cog* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
+*coganchor* [*--no-ssh-reuse*] *node* *--cap* work *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--stage* _dir_] [*--seat* _fd_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
+*coganchor* [*--no-ssh-reuse*] *node* *--cap* relay *--control* stdio [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
-
-*coganchor* [*--no-ssh-reuse*] *anchor* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
-
-*coganchor* [*--no-ssh-reuse*] *attach* *node* [*--cap* _work,harness[,flow]_] [*--idle* _seconds_] [*--log-level* _level_]
-
-*coganchor* [*--no-ssh-reuse*] *attach* *anchor*|*cog* [*--idle* _seconds_] [*--log-level* _level_]
+*coganchor* [*--no-ssh-reuse*] *attach* *node* *--cap* work|harness|flow [*--idle* _seconds_] [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *controller* *--socket* _path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
@@ -28,13 +22,10 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 # DESCRIPTION
 
-*coganchor* has the modes *node*, *cog*, *anchor*, *controller*, *attach*
-and *internal*. No mode, or an unknown one, is a usage error. The help lists
-*node*, *cog*, *anchor*, *controller* and *attach*. *internal* is reserved for *coganchor*
-starting itself and is not an interface. *cog*, *anchor*, *attach cog*, and
-*attach anchor* are retained as compatibility shims mapping to *node --cap harness*,
-*node --cap work*, *attach node --cap harness*, and *attach node --cap work*
-respectively.
+*coganchor* has the modes *node*, *controller*, *attach* and *internal*. No
+mode, or an unknown one, is a usage error. The help lists *node*,
+*controller* and *attach*. *internal* is reserved for Humanize's own programs
+of the same release and is not an interface.
 
 Every mode first drops the empty and relative entries of the process's *PATH*;
 a *PATH* that is unset or left with none becomes the system's standard search
@@ -49,130 +40,72 @@ why and goes on.
 *controller*
 	The one process other programs of the user speak to. It serves the
 	JSON-RPC methods of _openrpc.json_ on the Unix-domain socket *--socket*
-	names and starts every cog and anchor itself. Before it binds the socket
-	it reads one line from standard input, the JSON object
+	names and starts every node but that of a *tcp://* target. Before it binds
+	the socket it reads one line from standard input, the JSON object
 	{"ice_servers": [_server_, ...]}, each _server_ a STUN or TURN URL
 	(RFC 7064, RFC 7065) or {urls, username?, credential?}, then closes
 	standard input. Once listening it writes *listening* _pid_ and a line feed
 	to standard output and the starting process exits 0, the controller
 	running on in a session of its own with no controlling terminal and
 	_/dev/null_ as standard input. It exits 0 after *--idle* seconds with no
-	session and no node, and on SIGTERM or SIGINT; it ignores SIGHUP. It keeps
-	one control channel to each shared anchor, each shared cog and, for
-	flows, each shared node it reaches (one *attach anchor*, *attach cog* or
-	*attach node* process each), carrying every turn and
-	session of it at once, and one edge between each cog and anchor (or two
-	cogs) its turns join, which those turns share; it ends a channel or edge
-	that no turn or session has held for *--idle* seconds.
+	session and no node, and on SIGTERM or SIGINT; it ignores SIGHUP.
 
-*anchor*
-	A node serving the files, commands and TCP connections of the machine it
-	runs on, under its exports. Every path a request names is resolved
-	through the exports, longest virtual path first; a path outside every
-	export is refused with EACCES. Each export's real directory is held open
-	from when the exports are given, and every file operation resolves its
-	paths beneath it one component at a time: a path a symbolic link would
-	lead out of its export is refused with EXDEV before anything is done, an
-	absolute link target counting as inside only where it names a path below
-	the export's real path as given. An export bounds only the paths a
-	request names: an anchor runs any command it is asked to. Under *--control
-	stdio* it serves one control channel on standard input and output and
-	exits 0 when that ends. Under *--control tcp:*... it first reads one line
-	{"secret": _text_} from standard input, then closes it, serves each
-	accepted TCP connection as a control channel inside TLS 1.3 PSK under
-	that secret, writes *hmz internal anchor serve listening* _host_ _port_
-	to standard error once bound, and runs until interrupted. Under
-	*--listen unix:*_path_ it is the user's shared anchor of the machine,
-	held apart from the calling process as *controller* is: while another
-	process holds _record_*.lock* it writes *hmz:* _record_ *is held by pid*
-	_pid_ and exits 1; otherwise it writes its record, binds _path_, points
-	its standard output and standard error at its log (see FILES), writes
-	*listening* _pid_ and a line feed to standard output, and the starting
-	process exits 0, the anchor running on in a session of its own. It
+*node*
+	Serves the one capability *--cap* names, of the machine it runs on: *work*,
+	its files, commands and TCP connections, under its exports; *harness*,
+	turns; *flow*, flow workers; *relay*, nothing but edges between other nodes
+	that pass through it. A node of *work* is called an anchor, one of *harness*
+	a cog. Each node is a process of its own: one that ends or crashes ends no
+	other.
+
+	An anchor resolves every path a request names through its exports, longest
+	virtual path first; a path outside every export is refused with EACCES, and
+	one a symbolic link would lead out of its export with EXDEV before anything
+	is done, an absolute link target counting as inside only where it names a
+	path below the export's real path as given. An export bounds only the paths
+	a request names: an anchor runs any command it is asked to.
+
+	Under *--control stdio* a node serves one control channel on standard input
+	and output and exits 0 when that ends. Under *--control tcp:*... it first
+	reads one line {"secret": _text_} from standard input, then closes it,
+	serves each accepted TCP connection as a control channel inside TLS 1.3 PSK
+	under that secret, writes *hmz internal anchor serve listening* _host_
+	_port_ to standard error once bound, and runs until interrupted.
+
+	Under *--listen unix:*_path_ it is the user's shared node of its capability
+	on the machine, held apart from the calling process as *controller* is:
+	while another process holds _record_*.lock* it writes *hmz:* _record_ *is
+	held by pid* _pid_ and exits 1; otherwise it writes its record, binds
+	_path_, points its standard output and standard error at its log (see
+	FILES), writes *listening* _pid_ and a line feed to standard output, and the
+	starting process exits 0, the node running on in a session of its own. It
 	serves each connection to _path_ from a process of the same user as a
-	control channel, and closes any other. Each control channel, under any
-	*--control* or *--listen*, has its own scopes, edges, commands and
-	tunnels, which end with it and with no other channel; a scope, a turn's or
-	a session's exports with the commands and tunnels started in it, ends
-	with its *scope.close* and with no other scope, and every request on the
-	channel's edges is served from the scope it names. Under *--listen*,
-	once no channel has been open for *--idle* seconds, or on SIGUSR1, it
-	stops listening: it removes _path_, releases its lock, serves the
-	channels already open to their end, and then exits 0. On SIGTERM or
-	SIGINT it ends every channel and exits 0; it ignores SIGHUP. The control
-	channel is _control.openrpc.json_; the wire between nodes is
-	_node.proto_.
+	control channel, which begins with its *node.hello* call; a connection
+	whose first line is anything else, a callback connection's among them (see
+	*--callbacks*), or that sends none within 30 seconds, is closed, and so is
+	one of another user's. Once no channel has been open for *--idle* seconds,
+	or on SIGUSR1, it stops listening: it removes _path_, releases its lock,
+	serves the channels already open to their end, and then exits 0. On SIGTERM
+	or SIGINT it ends every channel and exits 0; it ignores SIGHUP.
 
-*attach node*
-	Run on a machine, by the controller down that machine's road: makes
-	standard input and output a control channel to the user's unified shared
-	node of the machine, the one listening on _node.sock_ in the machine
-	directory (see FILES), started where none of this build listens as
-	*coganchor node --cap* _caps_ *--listen unix:*_machine_*/node.sock*
-	*--record* _machine_*/node.json* *--idle* _seconds_. A node of another
-	build that listens there is replaced, as under *attach anchor*. Serves
-	*work*, *harness*, and optionally *flow* capabilities to any number of
-	control channels at once. Under *--cap flow*, the
-	node launches and supervises fenced flow worker processes with per-flow
-	local Unix-domain sockets and ephemeral 128-bit tokens exported via
-	*HMZ_FLOW_CALLBACK*=<token>:<socket>, strictly isolated inside each
-	flow's fence directory (_machine_*/tmp/*_<flow-dir>_*/s*). It exits 1
-	where no node comes to listen within 30 seconds, one cannot be started, or
-	the one that listens lacks a capability *--cap* asks for, which it names.
+	Each control channel, under any *--control* or *--listen*, has its own
+	scopes, edges, commands, tunnels, state, turns and flows, which end with it
+	and with no other channel; a scope, a turn's or a session's exports with the
+	commands and tunnels started in it, ends with its *scope.close* and with no
+	other scope, and every request on the channel's edges is served from the
+	scope it names. The control channel is _control.openrpc.json_; the wire
+	between nodes is _node.proto_.
 
-*attach anchor*
-	Run on a machine, by the controller down that machine's road: makes
-	standard input and output a control channel to the user's shared anchor
-	of the machine, the one listening on _anchor.sock_ in the machine
-	directory (see FILES). It first verifies the listener's user id and exits
-	1 if verification fails. Where the anchor listening there runs a build
-	whose *digest* (in its record) is not this program's, it sends that
-	anchor SIGUSR1 and starts one of its own build in its place; where none
-	listens, it starts one, as *coganchor anchor --listen*
-	*unix:*_machine_*/anchor.sock* *--record* _machine_*/anchor.json* *--idle*
-	_seconds_, losing quietly to another *attach* starting one at the same
-	moment and using that one. Only ENOENT or ECONNREFUSED on connecting is
-	taken for none listening; any other error, and a lock held by an anchor
-	not listening, is waited out. It then carries bytes unread between its standard input and output and
-	the connection, ends the connection's writing half at the end of its
-	standard input, and exits 0 once the anchor ends the channel. A build's
-	*digest* is _digest_ where the program runs as *coganchor-*_digest_ (16
-	lowercase hex digits, as the controller ships it), and otherwise the
-	first 16 hex digits of the SHA-256 of its path, a NUL, its size in
-	decimal, a NUL, and its modification time as _seconds_*.*_nanoseconds_.
-	It exits 1 where no anchor comes to listen within 30 seconds or one
-	cannot be started.
-
-*attach cog*
-	As *attach anchor*, for the user's shared cog of the machine: the one
-	listening on _cog.sock_ in the machine directory, started where none of
-	this build listens as *coganchor cog --listen unix:*_machine_*/cog.sock*
-	*--record* _machine_*/cog.json* *--idle* _seconds_. It exits 1 where no
-	cog comes to listen within 30 seconds or one cannot be started.
-
-*cog*
-	Under *--listen unix:*_path_ the user's shared cog of the machine, held
-	apart from the calling process, recording itself, listening, logging,
-	idling, draining on SIGUSR1 and stopping on SIGTERM or SIGINT exactly as
-	*anchor --listen* does; it also collects every process its turns leave
-	behind whose parent has gone. Each connection to _path_ from a process of
-	the same user is a control channel and begins with its *node.hello*
-	call; a connection whose first line is anything else, a callback
-	connection's among them (see *--callbacks*), or that sends none within 30
-	seconds, is closed. Each control channel has its own edges, state and turns,
-	which end with it and with no other channel; a turn ends with its
-	*turn.stop* and with no other turn, and many turns ride one edge, each in
-	a scope of its own. A turn is started by
-	*turn.start* with the options of its own (OPTIONS, *turn options*) and its
-	program; the cog runs every turn of every channel at once, each with its
+	A turn is started by *turn.start* with the options of its own (OPTIONS,
+	*turn options*) and its program, and ends with its *turn.stop* and with no
+	other turn; the cog runs every turn of every channel at once, each with its
 	program in its own standard streams (or terminal), environment and
 	working directory -- a plain turn's in a process group (on a terminal, a
 	session) of its own -- held to its own fence and answered its own paths.
 	A turn's status, sent as *turn.exited*,
 	is its program's own, or 127 where the native CLI is missing, or 130
-	where the turn was given up. A cog writes nothing to standard output once
-	listening, and leaves no program of a channel's turns running once the
-	channel has ended.
+	where the turn was given up. A cog leaves no program of a channel's turns
+	running once the channel has ended.
 
 	A turn with a target runs its program with its work landing on the
 	target *--target* names. Paths the agent names inside the workspace are
@@ -214,17 +147,11 @@ why and goes on.
 	namespace:* _why_ if the cog cannot verify the mount.
 
 	A plain turn (the turn option *plain*) runs its program on this machine
-	as it is, no target and no mirror, held as *--plain* holds it below, in
-	the turn's own seat; one held to nothing whose program cannot be started
-	is refused by *turn.start* with its errno. Under *--plain* a cog is no
-	node: it runs _program_ on this machine at once, with this process's
-	descriptors, working directory and environment (or, given *--seat*, the
-	working directory and environment that hands over), no target, no mirror
-	and no control channel, and exits with the program's status; it is what
-	the controller's *procs.run* runs a held program under. Given no *--fence*,
-	*--map* or *--redirect* it replaces itself with _program_. Given
-	*--fence*, the program runs inside that fence, put
-	up by this process on any machine whose *fence.able* (_openrpc.json_) allows it
+	as it is, no target and no mirror; one held to nothing whose program cannot
+	be started is refused by *turn.start* with its errno. The controller's
+	*procs.run* holds a program in the same way. Given *--fence*, the program
+	runs inside that fence, put up on any machine whose *fence.able*
+	(_openrpc.json_) allows it
 	(Landlock, or bubblewrap, on Linux; Seatbelt on macOS), its scratch as
 	*TMPDIR*, *TMP* and *TEMP* and, where the fence cuts the network, a
 	loopback proxy passing only the fence's hosts as every client's proxy.
@@ -249,6 +176,26 @@ why and goes on.
 	aarch64 Linux, can trace the program, and can verify that */proc* belongs
 	to its PID namespace. Whatever the program started that still runs when
 	the program ends is killed then.
+
+*attach node*
+	Run on a machine, by the controller down that machine's road: makes
+	standard input and output a control channel to the user's shared node of
+	the capability *--cap* names, the one listening on _cap_*.sock* in the
+	machine directory (see FILES). It exits 1 where the listener is another
+	user's. Where the node listening there runs a build whose *digest* (in its
+	record) is not this program's, it sends that node SIGUSR1 and starts one of
+	its own build in its place; where none listens, it starts one, as
+	*coganchor node --cap* _cap_ *--listen unix:*_machine_*/*_cap_*.sock*
+	*--record* _machine_*/*_cap_*.json* *--idle* _seconds_. It then carries
+	bytes unread between its standard input and output and the connection, ends
+	the connection's writing half at the end of its standard input, and exits 0
+	once the node ends the channel. A build's
+	*digest* is _digest_ where the program runs as *coganchor-*_digest_ (16
+	lowercase hex digits, as the controller ships it), and otherwise the
+	first 16 hex digits of the SHA-256 of its path, a NUL, its size in
+	decimal, a NUL, and its modification time as _seconds_*.*_nanoseconds_.
+	It exits 1 where no node comes to listen within 30 seconds or one
+	cannot be started.
 
 Every failure that ends a mode with status 1 writes *hmz:* _reason_ and a line
 feed to standard error. Log lines go to standard error as _YYYY-MM-DD
@@ -287,16 +234,21 @@ channel.
 *--idle* _seconds_
 	Positive number; default 600.
 
-## anchor
+## node, attach node
+
+*--cap* work|harness|flow|relay
+	Required; one capability (see *node* above), *relay* under *node --control
+	stdio* alone. Anything else is a usage error.
 
 *--control* stdio|tcp:[_host_:]_port_
-	Exactly one of *--control* and *--listen* is required. _host_ defaults
-	to 127.0.0.1; _port_ 0 picks a free port.
+	(*node --cap work*; *stdio* also with *relay*) Exactly one of *--control*
+	and *--listen* is required. _host_ defaults to 127.0.0.1; _port_ 0 picks a
+	free port.
 
 *--listen* unix:_path_
-	_path_ absolute; it MUST be in an existing directory owned by the user
-	and writable by no other user, and is created with mode 0600 in place of
-	whatever is there. The anchor removes it as it stops listening only
+	(*node*) _path_ absolute; it MUST be in an existing directory owned by the
+	user and writable by no other user, and is created with mode 0600 in place
+	of whatever is there. The node removes it as it stops listening only
 	while it is still the socket it bound. Requires *--record*.
 
 *--record* _path_
@@ -305,72 +257,15 @@ channel.
 	exits 1 without touching the socket.
 
 *--idle* _seconds_
-	(*--listen*) Positive number; default 600.
+	(*--listen*, *attach node*) Positive number; default 600. Under *attach
+	node* that of a node it starts.
 
 *--export* _virtual_[:_real_]
-	Repeatable; split at the first *:*, _real_ defaulting to _virtual_. An
-	anchor given exports serves those alone, in every scope, and refuses
-	exports from its control channel; one given none serves in each scope
-	what *scope.open* gives it. Each _real_ is a directory held open while
+	(*node --cap work*) Repeatable; split at the first *:*, _real_ defaulting
+	to _virtual_. A node given exports serves those alone, in every scope, and
+	refuses exports from its control channel; one given none serves in each
+	scope what *scope.open* gives it. Each _real_ is a directory held open while
 	it is served; one that cannot be opened is a usage error.
-
-## node, attach node
-
-*--cap* _capabilities_
-	Comma-separated non-empty list of unique capabilities from *work*,
-	*harness*, and *flow*. Invalid or empty capability names exit with status
-	*2*.
-
-*--listen* unix:_path_
-	As under *anchor*. Requires *--record*.
-
-*--record* _path_
-	The record file; see FILES (*schemas/node-record.schema.json*).
-
-*--idle* _seconds_
-	Positive number; default 600.
-
-*--export* _virtual_[:_real_]
-	Repeatable, when *work* capability is enabled; as under *anchor*.
-
-## attach anchor, attach cog
-
-*--idle* _seconds_
-	Positive number; default 600. The *--idle* of a node it starts.
-
-## cog
-
-*--listen* unix:_path_
-	As under *anchor*. Exactly one of *--listen* and *--plain* is required;
-	*--listen* takes no _program_. Requires *--record*.
-
-*--record* _path_
-	(*--listen*) The record file; see FILES. While another process holds
-	_path_*.lock*, the mode writes *hmz:* _path_ *is held by pid* _pid_ and
-	exits 1 without touching the socket.
-
-*--idle* _seconds_
-	(*--listen*) Positive number; default 600.
-
-*--plain*
-	Run _program_ here as it is (see *cog* above); takes only *--fence*,
-	*--sandbox*, *--map*, *--redirect*, *--stage* and *--log-level*, each as
-	the turn option of its name, and *--seat*.
-
-*--seat* _fd_
-	(*--plain*) A pipe the process holds above its standard streams, handing
-	over the working directory and the whole environment _program_ runs with in
-	place of the process's own: eight bytes, an unsigned big-endian count of
-	the bytes that follow, at most 67108864, then the directory, absolute, and
-	each _name_*=*_value_, each ended by a NUL byte, no _name_ twice. Its
-	*PATH* is held to the rule the process holds its own to (see DESCRIPTION).
-	What the cog reads of a working directory and an environment as it sets
-	_program_ up is then these: it stands in the directory as the kernel names
-	it, and takes *PATH*, *HOME*, *TMPDIR*, *TEMP*, *TMP* and *XDG_RUNTIME_DIR*
-	of the environment as its own, a *TMPDIR*, *TEMP* or *TMP* that is not an
-	absolute path, or one of the six that is missing, as unset. Where _fd_ is
-	no such pipe, or what it hands over is not that, the mode exits 1.
-	*procs.run* starts a cog this way, from */* and with no environment.
 
 ## turn options
 
@@ -443,11 +338,11 @@ against the turn's *cwd* where it has one.
 
 *--stage* _dir_
 	Absolute. Under *--plain*: where a program walled in by nothing keeps the
-	copies *--map* answers reads with. A plain cog that bubblewrap runs inside a
-	wall is given the fence's _stage_, or else the wall's *tmp*.
+	copies *--map* answers reads with. Where bubblewrap puts up the wall, they
+	are kept in the fence's _stage_, or else the wall's *tmp*.
 
 *--plain*
-	A plain turn (see *cog* above); takes only *--fence*, *--sandbox*,
+	A plain turn (see *node* above); takes only *--fence*, *--sandbox*,
 	*--map*, *--redirect*, *--stage* and *--home*. Any other turn option is
 	refused.
 
@@ -692,10 +587,10 @@ against the turn's *cwd* where it has one.
 # EXIT STATUS
 
 *0*
-	*--version* or a help was written; *anchor* served until its control
-	channel ended or it was interrupted; *controller*, *anchor --listen* or
-	*cog --listen* is listening apart from its starter, or stopped; *attach
-	anchor* or *attach cog* carried its channel to its end.
+	*--version* or a help was written; *node --control* served until its
+	control channel ended or it was interrupted; *controller* or *node
+	--listen* is listening apart from its starter, or stopped; *attach node*
+	carried its channel to its end.
 
 *1*
 	A connection, protocol, operating-system or value error; the record is
@@ -706,19 +601,17 @@ against the turn's *cwd* where it has one.
 	A usage error, its reason written to standard error.
 
 *126*
-	*cog --plain*, or the *exit_code* of a plain turn: the fence could not be
+	The *exit_code* of a plain turn or of *procs.run*: the fence could not be
 	put up; *coganchor cog:* _why_ is written to its standard error and the
 	program never ran. Under *--native*, a turn's status where the target
 	could not put its program's fence up: *hmz internal fence:* _why_ is
 	written to the program's standard error, and the program never ran.
 
 *127*
-	*cog --plain*, or the *exit_code* of a plain turn: the program could not
+	The *exit_code* of a plain turn or of *procs.run*: the program could not
 	be run.
 
-
-_status_
-	# ENVIRONMENT
+# ENVIRONMENT
 
 No option and no secret is read from an environment variable. The variables
 *coganchor* reads and sets are those of _effects.yaml_.
@@ -735,6 +628,22 @@ No option and no secret is read from an environment variable. The variables
 	absolute path of the per-flow isolated Unix-domain socket
 	_machine_*/tmp/*_<flow-dir>_*/s* inside the flow's fence directory.
 
+*XDG_RUNTIME_DIR*, *XDG_CACHE_HOME*, *TMPDIR*, *TEMP*, *TMP*, *HOME*
+	Locate the machine directory (_$XDG_RUNTIME_DIR/hmz_ or
+	_${TMPDIR}/hmz-<uid>_) and the user's cache directory.
+
+*PATH*
+	Searched for executables started by the *controller*, *node* and *attach*
+	modes.
+
+*HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
+	The proxy that a fence with a list of hosts reaches them by. Nothing
+	else *coganchor* connects to goes through it.
+
+*SSLKEYLOGFILE*
+	The file the TLS secrets of each connection between machines are
+	appended to, where it is set.
+
 # FILES
 
 _record_
@@ -744,43 +653,27 @@ _record_
 	removes it. JSON Schema: _schemas/controller-record.schema.json_.
 
 _record_*.lock*
-	Held with an exclusive flock(2) while the mode runs; *anchor --listen*
+	Held with an exclusive flock(2) while the mode runs; *node --listen*
 	releases it once it stops listening. A reader takes the controller or
-	anchor as running exactly while a shared flock on it cannot be granted.
-
-_record_ of *anchor --listen*
-	As the controller's, exactly *pid*, *started*, *socket*, *version*,
-	*protocol* (the node protocol) and *digest* (the *digest* of its build,
-	as under *attach anchor*). It does not remove it. JSON Schema:
-	_schemas/anchor-record.schema.json_.
-
-_record_ of *cog --listen*
-	As that of *anchor --listen*. JSON Schema:
-	_schemas/cog-record.schema.json_.
+	node as running exactly while a shared flock on it cannot be granted.
 
 _record_ of *node --listen*
-	As that of *anchor --listen*, plus *capabilities* (array of enabled
-	capabilities from *work*, *harness*, *flow*). JSON Schema:
+	As the controller's, exactly *pid*, *started*, *socket*, *version*,
+	*protocol* (the node protocol) and *digest* (the *digest* of its build,
+	as under *attach node*). It does not remove it. JSON Schema:
 	_schemas/node-record.schema.json_.
 
 _record_ with its extension replaced by *.log*
-	The log of *node --listen*, *anchor --listen* or *cog --listen*, mode 0600, appended to.
+	The log of *node --listen*, mode 0600, appended to.
 
-_machine_*/node.sock*, _machine_*/node.json*, _machine_*/node.json.lock*, _machine_*/node.log*
-	The socket, record, lock and log of the user's unified shared node of the
-	machine, as *attach node* starts it.
-
-_machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, _machine_*/anchor.log*
-	The socket, record, lock and log of the user's shared anchor of the
-	machine, as *attach anchor* starts it. _machine_ is the machine
+_machine_*/*_cap_*.sock*, _machine_*/*_cap_*.json*, _machine_*/*_cap_*.json.lock*, _machine_*/*_cap_*.log*
+	The socket, record, lock and log of the user's shared node of the
+	capability _cap_, *work*, *harness* or *flow*, of the machine, as *attach
+	node* starts it. _machine_ is the machine
 	directory: *$XDG_RUNTIME_DIR/hmz* where *XDG_RUNTIME_DIR* names an
 	absolute directory of the user's, otherwise *hmz-*_uid_ in the temporary
 	directory (the first of *TMPDIR*, *TEMP*, *TMP*, _/tmp_, _/var/tmp_,
 	_/usr/tmp_ the user can write in), made with mode 0700.
-
-_machine_*/cog.sock*, _machine_*/cog.json*, _machine_*/cog.json.lock*, _machine_*/cog.log*
-	The socket, record, lock and log of the user's shared cog of the
-	machine, as *attach cog* starts it.
 
 _machine_*/homes/hmz.*_XXXXXXXX_*/*
 	The directory a plain or supervised turn's *--home* is built in, mode
@@ -821,25 +714,7 @@ _machine_*/tmp/*_XXXXXX_*/*
 
 The socket, the record and the lock have their modification time renewed at
 least every 3600 seconds while the mode runs. The socket is removed on exit,
-and by *anchor --listen* and *cog --listen* as they stop listening.
-
-# ENVIRONMENT
-
-*XDG_RUNTIME_DIR*, *XDG_CACHE_HOME*, *TMPDIR*, *TEMP*, *TMP*, *HOME*
-	Locate the machine directory (_$XDG_RUNTIME_DIR/hmz_ or
-	_${TMPDIR}/hmz-<uid>_) and the user's cache directory.
-
-*PATH*
-	Searched for executables started by *controller*, *cog*, *anchor*, and
-	*attach* modes.
-
-*HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
-	The proxy that a fence with a list of hosts reaches them by. Nothing
-	else *coganchor* connects to goes through it.
-
-*SSLKEYLOGFILE*
-	The file the TLS secrets of each connection between machines are
-	appended to, where it is set.
+and by *node --listen* as it stops listening.
 
 # EXAMPLES
 
@@ -854,19 +729,19 @@ echo '{"ice_servers": []}' | coganchor controller \\
 Reach this user's shared anchor of a machine over ssh, as the controller does:
 
 ```
-ssh box '"$HOME/.cache/hmz/coganchor-0123456789abcdef" attach anchor'
+ssh box '"$HOME/.cache/hmz/coganchor-0123456789abcdef" attach node --cap work'
 ```
 
 Reach this user's shared cog of this machine, as the controller does for a
 turn whose harness is local:
 
 ```
-coganchor attach cog
+coganchor attach node --cap harness
 ```
 
 Serve a project directory over TCP for a *tcp://* target:
 
 ```
-echo '{"secret": "..."}' | coganchor anchor --control tcp:0.0.0.0:7400 \\
+echo '{"secret": "..."}' | coganchor node --cap work --control tcp:0.0.0.0:7400 \\
     --export /project:/srv/work/project
 ```
