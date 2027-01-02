@@ -16,7 +16,7 @@ import hmz
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-#: What Humanize is installed as.
+#: What Humanize is installed as, and the drivers, which a release has the daemon fetch.
 PACKAGES = (
     "hmz",
     "hmz-drivers",

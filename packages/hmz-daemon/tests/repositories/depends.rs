@@ -35,7 +35,6 @@ fn indexed(home: &mut Home, packages: &[&str]) {
         ("UV_NO_CONFIG", "1".into()),
         ("UV_PYTHON_DOWNLOADS", "never".into()),
         ("HMZ_PYTHON", String::new()),
-        ("HMZ_PYTHON_FOUND", PYTHON.into()),
     ];
     let given = given.map(|(name, value)| (name.to_owned(), value));
     home.given.extend(given);
@@ -138,7 +137,7 @@ fn a_flow_runs_with_what_it_depends_on() {
     assert_eq!(ended["how"], "refused", "{told:?}");
     assert_eq!(made(&home).len(), 2);
 
-    // The interpreter the daemon was told of has it, and that is not the one it runs on.
+    // The first `python3` on `PATH` is not the one it runs on, whatever that has.
     let said = watching.starts(&lacks).to_string();
     assert!(said.contains("No module named 'hmz.sdk'"), "{said}");
     assert_eq!(made(&home).len(), 2);

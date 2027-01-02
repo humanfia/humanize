@@ -282,7 +282,6 @@ env:
     - GIT_SSH_COMMAND
     - GIT_SSH
     - HMZ_PYTHON  # the Python the user names for driver hosts and flows
-    - HMZ_PYTHON_FOUND  # the same, as whoever starts this process found it
     - UV_INDEX_URL  # by `uv`
     # dynamic env var pattern: PIP_{option} # by `pip`
     - NO_PROXY
@@ -350,7 +349,6 @@ env:
     # dynamic env var pattern: {account:variables} # for a CLI, from its account alone: every other of its kind is removed
     # dynamic env var pattern: {harness:env} # for a CLI
     - HMZ_CALLBACK  # for a program of a harness driver's that has no callbacks; nothing answers there
-    - HMZ_PYTHON_FOUND  # for the runners, and unset for all else
     # For git:
     - GIT_TERMINAL_PROMPT
     - GIT_SSH_COMMAND

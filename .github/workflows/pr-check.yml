@@ -174,7 +174,7 @@ jobs:
               - packages/hmz-drivers/tests/support/**
               - packages/hmz/src/hmz/cli/**
               - packages/hmz-flowrt/src/hmz/**
-              - packages/hmz-sdk-python/src/hmz/sdk/module.py
+              - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/coganchor/**
               - Cargo.toml
               - Cargo.lock

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import subprocess
 import sys
 import tomllib
@@ -1093,22 +1094,183 @@ def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
     assert DEFAULT == "hmz.flows._internal.engine"
 
 
-def test_the_command_line_takes_public_names_of_the_sdk_alone() -> None:
-    """`hmz.sdk`, what it keeps for `hmz` itself, and the classes it answers with."""
-    reached = {
-        module: past
-        for module, named in _imports().items()
-        if _covers("hmz.cli", module)
-        and (
-            past := {
-                one
-                for one in named
-                if _covers("hmz.sdk", one)
-                and one not in ("hmz.sdk", "hmz.sdk.frontend")
-                and not _covers("hmz.sdk.families", one)
-            }
-        )
-    }
+def _sources_in(*roots: str) -> Iterator[tuple[Path, str]]:
+    """Each source beneath these directories of `packages/` that is no test, with its text."""
+    for root in roots:
+        at = ROOT / "packages" / root
+        found = [
+            one
+            for one in sorted(at.rglob("*"))
+            if one.suffix in {".py", ".rs", ".sh"}
+            and not {"tests", "__pycache__"} & {*one.relative_to(at).parts[:-1]}
+            and one.name != "tests.rs"
+        ]
+        assert found, f"{at} has no source"
+        yield from ((one, one.read_text()) for one in found)
+
+
+#: What of a Rust source may hold a `//` or a `"`, by what it is: a literal, whose `//` is its
+#: own -- a URL's, or of the other language it holds -- or a comment, each to its own end.
+RUST = re.compile(
+    r"""
+    (?P<literal>
+        (?<![A-Za-z0-9_]) [bc]? r (?P<hashes>\#*) " .*? " (?P=hashes)
+        | " (?: \\. | [^"\\] )* "
+        | ' (?: \\[^\n] [^'\n]* | [^'\\\n] ) '
+    )
+    | // [^\n]*
+    | /\* .*? \*/
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+
+def _code(source: Path, text: str) -> str:
+    """What a source has beside what it says of itself: no comment and no docstring."""
+    if source.suffix == ".rs":
+        return RUST.sub(lambda one: one["literal"] or " ", text)
+    if source.suffix == ".sh":
+        return re.sub(r"^[ \t]*#.*", "", text, flags=re.MULTILINE)
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if (
+            isinstance(
+                node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+            )
+            and ast.get_docstring(node, clean=False) is not None
+        ):
+            node.body[0] = ast.Pass()
+    # `from hmz import sdk` has it as `hmz.sdk` too.
+    taken = [
+        f"{one}.{alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for one in _spelled(node, _package(source))
+        for alias in node.names
+    ]
+    return "\n".join([ast.unparse(tree), *taken])
+
+
+#: The sources under the daemon, and what of Humanize's none of them is to know of: a client's
+#: SDK, and, for a driver, what a flow is written with and the anchor it is run by.
+UNKNOWN: dict[tuple[str, ...], tuple[str, ...]] = {
+    ("hmz-daemon/src", "coganchor/src", "hmz-flowrt/src"): ("sdk",),
+    ("hmz-drivers",): ("sdk", "flows", "coganchor"),
+}
+
+#: The sources that name one all the same, each by the one line that does: a flow may refuse its
+#: run by an `hmz.sdk.Refused`, where it depends on the SDK, and its worker says so, as
+#: `protocol/flow/openrpc.json` has it. It looks for that where the flow has imported it, and
+#: imports nothing.
+TELLS = {
+    "hmz-flowrt/src/hmz/flows/_internal/faults.py": "sdk = sys.modules.get('hmz.sdk')",
+}
+
+
+def test_nothing_under_the_daemon_knows_of_what_is_above_it() -> None:
+    """By name at all: a module that is gone, or is run by another program, counts as well."""
+    told: dict[str, list[str]] = {}
+    for roots, names in UNKNOWN.items():
+        spelled = re.compile(rf"\bhmz(?:\.|/|::)(?:{'|'.join(names)})\b")
+        for source, text in _sources_in(*roots):
+            lines = [
+                line.strip()
+                for line in _code(source, text).splitlines()
+                if spelled.search(line)
+            ]
+            if lines:
+                at = source.relative_to(ROOT / "packages").as_posix()
+                told[at] = lines
+    assert told == {at: [line] for at, line in TELLS.items()}
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "named"),
+    [
+        ("a.py", '"""Of `hmz.sdk`."""\n# hmz.sdk\n', False),
+        ("a.py", "def a():\n    from hmz.sdk import Client\n", True),
+        ("a.py", "from hmz import sdk\n", True),
+        ("a.py", "import_module('hmz.sdk')\n", True),
+        ("a.rs", "    /// Of `hmz.sdk`.\n    let a = 1; // hmz.sdk\n", False),
+        ("a.rs", 'const A: &str = "import hmz.sdk";\n', True),
+        ("a.rs", 'include_str!("../src/hmz/sdk/programs.sh")\n', True),
+        # A comment ends with its line, whatever is on the next ones.
+        ("a.rs", 'let a = 1; // note\nuse hmz::sdk::x;\nlet b = "s";\n', True),
+        ("a.rs", 'let a = 1; // a "note" of hmz.sdk\nlet b = "s";\n', False),
+        ("a.rs", "let a = 1; /* of\n hmz.sdk */ let b = 2;\n", False),
+        # And a literal holds none, but what is another language's there.
+        (
+            "a.rs",
+            'const A: &str = r#"\nhalf = len(sys.argv) // 2\nfrom hmz.sdk import Refused\n"#;\n',
+            True,
+        ),
+        ("a.rs", 'const A: &str = "\n a // b\n import hmz.sdk\n";\n', True),
+        ("a.rs", "let a = ['\"', '\\'']; // hmz.sdk\nlet b = '\"';\n", False),
+        ("a.rs", "fn a<'a>(a: &'a str) {} // hmz.sdk\n", False),
+        ("a.sh", "# hmz.sdk\n\n  # hmz.sdk\necho\n", False),
+        ("a.sh", "# A note.\npython -m hmz.sdk\n", True),
+    ],
+)
+def test_what_a_source_says_of_itself_is_told_from_what_it_does(
+    name: str, text: str, named: bool
+) -> None:
+    source = ROOT / "packages/hmz-flowrt/src/hmz/flows" / name
+    assert bool(re.search(r"\bhmz(?:\.|/|::)sdk\b", _code(source, text))) is named
+
+
+def _stated(module: str) -> set[str]:
+    """The names that the stub of a public module of the SDK states."""
+    at = ROOT / "protocol/sdk/sdk" / Path(*module.split("."))
+    stub = next(
+        one for one in (at / "__init__.pyi", at.with_suffix(".pyi")) if one.is_file()
+    )
+    stated: set[str] = set()
+    for node in ast.parse(stub.read_text()).body:
+        if isinstance(node, ast.ImportFrom):
+            stated |= {one.asname for one in node.names if one.asname}
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            stated.add(node.target.id)
+        elif isinstance(node, ast.TypeAlias):
+            stated.add(node.name.id)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            stated.add(node.name)
+    return {one for one in stated if not one.startswith("_")}
+
+
+#: The modules of the SDK its clients import: what anybody may, and what it keeps for them.
+PUBLIC = ("hmz.sdk", "hmz.sdk.frontend")
+
+
+@pytest.mark.parametrize("client", ["hmz.cli", "hmz.tui", "hmz.web"])
+def test_a_client_takes_public_names_of_the_sdk_alone(client: str) -> None:
+    """`hmz.sdk`, what it keeps for these clients, and the classes its families answer with."""
+    stated = {module: _stated(module) for module in PUBLIC}
+    read, reached, seen = _read(), dict[str, set[str]](), False
+    for source in _all_sources():
+        module = _module(source)
+        if not _covers(client, module):
+            continue
+        past = {
+            one
+            for held in (read.named, read.by_name, read.handed)
+            for one in held[module]
+            if _covers("hmz.sdk", one)
+            and one not in PUBLIC
+            and not _covers("hmz.sdk.families", one)
+        }
+        for node, _ in _within(ast.parse(source.read_text())):
+            (first, *_) = _spelled(node, _package(source))
+            if isinstance(node, ast.ImportFrom) and first in PUBLIC:
+                seen = True
+                past |= {
+                    f"{first}.{one.name}"
+                    for one in node.names
+                    if one.name not in stated[first]
+                    and f"{first}.{one.name}" not in PUBLIC
+                }
+        if past:
+            reached[module] = past
+    assert seen, f"{client} takes nothing of the SDK, so this checks nothing"
     assert not reached, f"these reach past the SDK's public names: {reached}"
 
 

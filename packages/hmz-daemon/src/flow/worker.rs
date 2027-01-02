@@ -22,7 +22,7 @@ use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
 pub use crate::plugins::WORKS as PYTHON;
-use crate::plugins::for_flows::{self, FlowPython, Named};
+use crate::plugins::for_flows::FlowPython;
 use crate::plugins::{is_our_worker, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
@@ -82,7 +82,7 @@ pub async fn launch(
     places: &Places,
 ) -> Result<Launch, Failure> {
     if flow.format == "0" {
-        let python = python(&flow.dependencies, places).await?;
+        let python = provisioning::waited(&places.cache, &flow.dependencies).await?;
         return Ok(Launch {
             program: python.program.clone(),
             args: PYTHON.map(str::to_owned).into(),
@@ -93,13 +93,7 @@ pub async fn launch(
     let command = command(flow)?;
     let cwd = Some(flow.at.clone());
     if is_our_worker(&flow.at, command) {
-        // Any that is here with the package, where there is one. The first time it is looked for,
-        // one or more are started to ask.
-        let found = tokio::task::spawn_blocking(for_flows::find).await;
-        let python = match found.map_err(unstarted)? {
-            Ok(python) => python,
-            Err(_) => python(&[], places).await?,
-        };
+        let python = provisioning::waited(&places.cache, &[]).await?;
         let works = PYTHON.map(str::to_owned).into_iter();
         return Ok(Launch {
             program: python.program.clone(),
@@ -117,24 +111,9 @@ pub async fn launch(
     })
 }
 
-/// The Python of the worker of a format 0 flow that depends on this much: the one the user names
-/// where it has the package, for which nothing is installed, and else that of an environment made
-/// for it.
-async fn python(dependencies: &[String], places: &Places) -> Result<FlowPython, Failure> {
-    // The first time, the one the user names is started to ask.
-    let named = tokio::task::spawn_blocking(for_flows::asked_named).await;
-    match named.map_err(unstarted)?.map_err(unstarted)? {
-        Some(Named::Has(python)) => Ok(python),
-        Some(Named::Lacks(base)) => {
-            provisioning::here(&places.cache, dependencies, Some(base)).await
-        }
-        None => provisioning::here(&places.cache, dependencies, None).await,
-    }
-}
-
 /// Has what a flow that depends on nothing is run by here, where it is not there yet.
 pub async fn prepared(places: &Places) -> Result<(), String> {
-    let python = python(&[], places).await;
+    let python = provisioning::waited(&places.cache, &[]).await;
     python.map(|_| ()).map_err(|why| why.message)
 }
 

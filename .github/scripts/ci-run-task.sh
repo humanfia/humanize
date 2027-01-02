@@ -84,7 +84,7 @@ task_static() {
     npx --yes "@asyncapi/cli@${ASYNCAPI_VERSION}" validate "$doc"
   done
 
-  for pkg in hmz hmz-flowrt hmz-drivers hmz-sdk hmz-web; do
+  for pkg in hmz hmz-flowrt hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir "$_STATIC_DIST_DIR"
   done
 
@@ -93,8 +93,6 @@ task_static() {
   for file in index.html vendor/codemirror.js i18n/en.json; do
     grep -qx "hmz/web/static/$file" <<< "$listed"
   done
-
-  grep -qx "hmz/drivers/__main__.py" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_drivers-*.whl)
 
   uvx twine@7.0.0 check --strict "$_STATIC_DIST_DIR"/*
 

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use common::flows::{self, hears, leaves, offered, tasked, waits};
 use common::processes::{children, runs};
 use common::pythons::{
-    as_this_one, checked_out, installed, python, ran, script, started_as, works,
+    as_this_one, checked_out, installed, makes, python, ran, script, started_as, works,
 };
 use common::{IsolatedEnv, RpcClient, built, listener};
 
@@ -941,25 +941,25 @@ fn the_worker_of_humanize_is_the_python_named() {
     }
 }
 
-/// It is the one a client filled in where the
-/// user names none, and theirs where they do.
+/// Where none is named it runs in an environment the daemon makes, and on no Python that is here with
+/// the package in it: neither that beside the daemon nor that beside the `hmz` on `PATH`.
 #[test]
-fn the_python_filled_in_is_gone_by_where_none_is_named() {
-    for is_named in [false, true] {
-        let (env, named, on_path, mut command) = homes();
-        let found = env.tmp.path().join("found");
-        python(&named);
-        python(&found);
-        command.env("HMZ_PYTHON_FOUND", found.join("python3"));
-        if !is_named {
-            command.env_remove("HMZ_PYTHON");
-        }
-        let ended = ends(&env, &on_path, command, OURS);
-        assert_eq!(ended["how"], "done", "{ended}");
-        let with = Some("-Pm hmz.flows.worker --package .".to_owned());
-        let expected = if is_named { (with, None) } else { (None, with) };
-        assert_eq!((ran(&named), ran(&found)), expected);
-    }
+fn the_worker_of_humanize_has_an_environment_where_no_python_is_named() {
+    let (env, _, on_path, command) = homes();
+    let within = |name: &str| env.tmp.path().join(name);
+    let (bin, tool, made) = (within("bin"), within("tool"), within("made"));
+    python(&bin);
+    python(&tool);
+    script(&tool.join("hmz"), "");
+    makes(&on_path, &made);
+    std::os::unix::fs::symlink(tool.join("hmz"), on_path.join("hmz")).unwrap();
+    let mut command = installed(&bin, &command);
+    command.env_remove("HMZ_PYTHON");
+    let ended = ends(&env, &on_path, command, OURS);
+    assert_eq!(ended["how"], "done", "{ended}");
+    let with = "-Pm hmz.flows.worker --package .";
+    assert_eq!(ran(&made).as_deref(), Some(with));
+    assert_eq!((ran(&bin), ran(&tool)), (None, None));
 }
 
 /// A file of that name in the flow's own directory is the flow's own worker.

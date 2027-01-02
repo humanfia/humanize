@@ -283,7 +283,7 @@ def serve_tcp(
             "tcp://127.0.0.1:0",
         ],
         env={
-            "HMZ_PYTHON_FOUND": sys.executable,
+            "HMZ_PYTHON": sys.executable,
             **env,
             "SHELL": login_shell(under / "login"),
         },

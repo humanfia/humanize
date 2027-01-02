@@ -18,11 +18,12 @@ import re
 import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.support.core.published import PUBLISHED
 
 #: Found before a test's own `PATH` is set, which may not have it.
 JQ = shutil.which("jq")
@@ -35,11 +36,8 @@ pytestmark = pytest.mark.skipif(
 #: The rules, in the repository `hmz/tests/` is in.
 SCRIPT = Path(__file__).resolve().parents[2] / ".github/scripts/release-line.sh"
 
-#: Every distribution of the repository, as PyPI names it.
-PACKAGES = {
-    tomllib.loads(one.read_text())["project"]["name"]
-    for one in (SCRIPT.parents[2] / "packages").glob("*/pyproject.toml")
-}
+#: Every distribution a release has on PyPI.
+PACKAGES = set(PUBLISHED)
 
 #: `gh api [--paginate] PATH --jq PROGRAM`: GitHub's releases and refs, through the program.
 _GH = """
@@ -568,8 +566,8 @@ def _unlisted(package: str) -> Any:
 
 
 def _pypi_silent(line: Repository) -> str:
-    line.pypi_silent_on = "hmz-drivers"
-    return "PyPI did not say which versions of hmz-drivers"
+    line.pypi_silent_on = "hmz-flowrt"
+    return "PyPI did not say which versions of hmz-flowrt"
 
 
 def _pypi_down(line: Repository) -> str:

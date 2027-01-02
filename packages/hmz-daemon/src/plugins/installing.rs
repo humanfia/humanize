@@ -108,7 +108,7 @@ impl Wanted {
                 at.display()
             ));
         }
-        setup(&held, &manifest)?;
+        setup(&held, &manifest, &places.cache)?;
         // One that its own command leaves a link in would be installed and never found.
         unlinked(&held)?;
         Ok(Staged {

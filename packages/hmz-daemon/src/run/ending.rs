@@ -30,9 +30,6 @@ impl End {
     }
 }
 
-/// What a flow raises to refuse its run, by the name its class has.
-const REFUSES: &str = "hmz.sdk._internal.model.Refused";
-
 /// What no flow raised as one of the flow API's own: an exception of another kind, and a
 /// conversation with a process that went wrong.
 fn crashes(kind: &str) -> bool {
@@ -93,10 +90,7 @@ pub fn ending(said: Result<Outcome, Failure>) -> End {
     // What a flow refused its run for, by a class of its own that may be another kind as well.
     let of = text("refused").filter(|_| !internal);
     // A limit that cannot count what is spent against it ends its run as one refused.
-    let refused = of.is_some()
-        || why.code.is_some()
-        || matches!(kind, "Refused" | "CostUnknown")
-        || raised == Some(REFUSES);
+    let refused = of.is_some() || why.code.is_some() || matches!(kind, "Refused" | "CostUnknown");
     let kind = of.unwrap_or(kind);
     let how = match kind {
         _ if internal => "crashed",
@@ -243,7 +237,9 @@ mod tests {
         let of = |said: &End| (said.how, said.recorded(), said.why.clone());
         let stopped = raised("KeyboardInterrupt");
         assert_eq!(of(&stopped), ("stopped", "stopped", String::new()));
-        let refused = raised(REFUSES);
+        // Of a refusal its worker says so, whatever its class is called.
+        let declined = Failure::new("Raised", "declined").with("type", json!("any.Name"));
+        let refused = ending(Err(declined.with("refused", json!(""))));
         assert_eq!(of(&refused), ("refused", "failed", "declined".to_owned()));
         assert_eq!((&*stopped.error, &*refused.error), ("", ""));
         assert_eq!(raised("theirs.Refused").how, "crashed");
@@ -292,17 +288,6 @@ mod tests {
         let spent = said("CostExceeded", None);
         assert_eq!((spent.0, &*spent.2), ("budget", "CostExceeded"));
         assert_eq!(said("Raised", None).0, "crashed");
-    }
-
-    /// The class a flow refuses its run with has the name it is told by here.
-    #[test]
-    fn a_refusal_is_known_by_the_name_of_its_class() {
-        let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
-        let says = "from hmz.sdk import Refused; print(Refused.__module__, Refused.__qualname__)";
-        let mut asked = std::process::Command::new(python);
-        let said = asked.args(["-c", says]).output().unwrap();
-        let named = String::from_utf8(said.stdout).unwrap();
-        assert_eq!(named.trim().replace(' ', "."), REFUSES);
     }
 
     #[test]

@@ -3,12 +3,13 @@
 # stable release goes from `release/X.Y`: the run on `main` dispatches another there, having cut the
 # branch for the line's first beta, and ends. The run on the right branch releases the branch's commit
 # at that moment as the next version of that stage, by the workflow that commit has. `main` says
-# 0.0.0; each job writes the version where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
-# once PyPI has every package that `hmz` depends on, then publishes the GitHub release, and only then
-# uploads `hmz`.
+# 0.0.0; each job writes the version where it builds. The tag `v<version>` is the run's result, never its
+# trigger: the run makes it once PyPI has `hmz-flowrt`, then publishes the GitHub release, and only then
+# uploads `hmz-sdk`, `hmz-web` and `hmz`.
 #
-# Each thing goes out by one channel: the Python packages by PyPI, the JavaScript SDK by npm, and the
-# programs, those in Rust and the desktop app, by the GitHub release.
+# Each thing goes out by one channel: the Python packages by PyPI, the JavaScript SDK by npm, the
+# programs, those in Rust and the desktop app, by the GitHub release, and the drivers by the
+# repository itself, where hmz-daemon fetches them at the tag of its release.
 #
 # It first plans, with release-line.sh, the one owner of the release rules: the line follows one there
 # is, its stage does not go back, and nothing is stable that was no beta; the version,
@@ -18,11 +19,12 @@
 # whose hmz-sdk states the SHA-256 of each archive of hmz-daemon, and then the desktop app, which is
 # built with the same -- the macOS disk image, the Windows installer, and the signed updates the installed apps fetch through the release's
 # `latest.json` -- and assembles the release's files. Then it publishes: to PyPI (environment `pypi`),
-# every package but `hmz`; the tag and the GitHub release (environment `release`), titled with the tag's
-# name, its notes generated automatically from Conventional Commits since the previous published
-# release; and `hmz` to PyPI, last, as an installed `hmz` fetches its programs from that release, as
-# the installed apps do that are offered it. A job that fails is rerun in the same run; each step that
-# publishes first looks at what is already there. docs/maintainer/releasing.md has the rest.
+# `hmz-flowrt`, which the daemon of the release installs for a flow; the tag and the GitHub release
+# (environment `release`), titled with the tag's name, its notes generated automatically from
+# Conventional Commits since the previous published release; and to PyPI the rest, `hmz-sdk` first and
+# `hmz` last, as `hmz-sdk` fetches its programs from that release, for whatever is made with it. A job
+# that fails is rerun in the same run; each step that publishes first looks at what is already there.
+# docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
@@ -345,7 +347,7 @@ jobs:
           merge-multiple: true
           path: daemons/
 
-      # Stamp lockstep versions across all 8 Python packages and pin first-party subpackage
+      # Stamp lockstep versions across all the Python packages and pin first-party subpackage
       # dependencies to `==<PEP440>`, write what hmz-sdk states of the archives in daemons/, then
       # build every wheel and sdist.
       - name: Build the wheels and the sdists
@@ -362,7 +364,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: .github/scripts/release-build.sh programs-wheel
 
-      - name: An install has the daemon of this release, and drivers its Python finds
+      - name: An install has the daemon of this release, which fetches its drivers
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           PEP440: ${{ needs.plan.outputs.pep440 }}
@@ -557,7 +559,7 @@ jobs:
           name: dist
           path: dist/
 
-      # Exactly the files a release of this version is: the 8 Python packages' wheels and sdists;
+      # Exactly the files a release of this version is: the 4 Python packages' wheels and sdists;
       # the standalone `hmz-connector` and `hmz-daemon` tarballs, 4 of each, the latter those that
       # `hmz-sdk` states; the disk image and the installer; and the updates, all of them or none
       # (none where the updater's key is not held). The Windows update goes beside the macOS one
@@ -577,25 +579,21 @@ jobs:
             release.sha256
           if-no-files-found: error
 
-  # The packages on PyPI but `hmz`, once every file of the release exists. The point of no return:
-  # PyPI takes a version's files once.
+  # `hmz-flowrt` on PyPI, once every file of the release exists. The point of no return: PyPI takes a
+  # version's files once.
   #
-  # One upload after another, each package after all it depends on and `hmz` last, so that whoever
-  # installs one while the run goes on, or after it failed half-way, finds what it needs: of `hmz`,
-  # the GitHub release too, which `publish-hmz` waits for. An upload is a job because pypi-publish
-  # does not support being run twice in one; within one it goes by file name.
-  publish:
-    name: publish to PyPI (${{ matrix.packages }})
+  # Every package goes after all it needs, so that whoever installs one while the run goes on, or after
+  # it failed half-way, finds what it needs. `hmz-flowrt` needs nothing of a release, and the release
+  # needs it: a daemon whose flow has no Python installs it in an environment of its own. An upload
+  # is a job because pypi-publish does not support being run twice in one.
+  publish-flowrt:
+    name: publish to PyPI (${{ matrix.package }})
     needs: [plan, assemble]
     strategy:
-      max-parallel: 1
-      fail-fast: true
       matrix:
         include:
-          - packages: hmz-flowrt hmz-sdk
+          - package: hmz-flowrt
             after: ""
-          - packages: hmz-drivers hmz-web
-            after: hmz-flowrt hmz-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -604,7 +602,7 @@ jobs:
     permissions:
       contents: read # release-line.sh
       id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
-    # Those of `publish-hmz` as well.
+    # Those of `publish-clients` as well.
     steps: &upload
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -628,21 +626,21 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: .github/scripts/release-publish.sh ready
 
-      # The uploads run in the order they are listed in; this is what holds them to it.
-      - name: What these packages need is there
+      # The uploads run in the order they are listed in; this is what holds them to it, and to the
+      # release itself, out of draft, rather than to the job that publishes it.
+      - name: What this package needs is there
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           AFTER: ${{ matrix.after }}
         run: .github/scripts/release-publish.sh after
 
       - name: The files of this upload
         env:
-          PACKAGES: ${{ matrix.packages }}
+          PACKAGE: ${{ matrix.package }}
         run: |
           mkdir upload
-          for pkg in $PACKAGES; do
-            cp dist/"${pkg//-/_}"-* upload/
-          done
+          cp dist/"${PACKAGE//-/_}"-* upload/
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -650,22 +648,22 @@ jobs:
           attestations: true
           skip-existing: true
 
-      # Every file of these packages, and only this run's, as PyPI lists them once its index has
+      # Every file of this package, and only this run's, as PyPI lists them once its index has
       # caught up.
       - name: PyPI holds this run's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-          PACKAGES: ${{ matrix.packages }}
+          PACKAGE: ${{ matrix.package }}
         run: .github/scripts/release-publish.sh uploaded
 
-  # The tag and the GitHub release, from this run's files, once PyPI has all that `hmz` depends on.
+  # The tag and the GitHub release, from this run's files, once PyPI has what its daemon installs.
   # Each step first looks at what a failed attempt left and goes on from there, and publishing the
   # release is the last. Authenticated as the `humanfia-release` GitHub App (via the `release`
   # environment), the only actor allowed to create `v*` tags under the `Release Tag Creation`
   # ruleset.
   release:
     name: publish the release
-    needs: [plan, publish]
+    needs: [plan, publish-flowrt]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -722,16 +720,23 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: .github/scripts/release-publish.sh release
 
-  # `hmz` on PyPI, by the same steps as the packages before it, and last of all: from here on
-  # `uv tool install hmz` gives this version, whose programs the GitHub release has.
-  publish-hmz:
-    name: publish to PyPI (${{ matrix.packages }})
+  # `hmz-sdk` on PyPI, and what reaches the daemon by it, by the same steps: one after another, and
+  # only once the GitHub release is published, which `hmz-sdk` fetches the programs from. `hmz` is the
+  # last of all: from here on `uv tool install hmz` gives this version.
+  publish-clients:
+    name: publish to PyPI (${{ matrix.package }})
     needs: [plan, assemble, release]
     strategy:
+      max-parallel: 1
+      fail-fast: true
       matrix:
         include:
-          - packages: hmz
-            after: hmz-flowrt hmz-sdk hmz-web hmz-drivers
+          - package: hmz-sdk
+            after: release
+          - package: hmz-web
+            after: release hmz-sdk
+          - package: hmz
+            after: release hmz-flowrt hmz-sdk hmz-web
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::pythons::{installed, python, ran, script};
+use common::pythons::{as_this_one, installed, makes, python, ran, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 fn put(at: &Path, text: &str) {
@@ -339,6 +339,43 @@ fn a_setup_has_the_worker_its_flow_would() {
     assert!(asked["error"].is_object(), "{asked}");
     let with = "-Pm hmz.flows.worker --package .";
     assert_eq!(ran(&named).as_deref(), Some(with));
+}
+
+/// Where no Python is named as well: the one of an environment that the daemon makes.
+#[test]
+fn a_setup_has_an_environment_where_no_python_is_named() {
+    let env = IsolatedEnv::new();
+    let (on_path, made) = (env.tmp.path().join("other"), env.tmp.path().join("made"));
+    makes(&on_path, &made);
+    let mut command = env.cmd();
+    command.env_remove("HMZ_PYTHON");
+    command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
+    command.env("SHELL", "/usr/bin/false");
+    let asked = sets_up(&env, command, r#"["hmz-flowrt-worker", "--package", "."]"#);
+    assert!(asked["error"].is_object(), "{asked}");
+    let with = "-Pm hmz.flows.worker --package .";
+    assert_eq!(ran(&made).as_deref(), Some(with), "{asked}");
+}
+
+/// A Python that flows do not run on makes none, and is refused by what it is.
+#[test]
+fn an_environment_is_not_made_on_a_python_too_old_for_it() {
+    let env = IsolatedEnv::new();
+    let on_path = env.tmp.path().join("other");
+    // The one of this test, which says it is an earlier one.
+    let earlier = "import sys; sys.version_info = (3, 9, 0); exec(sys.argv[1])";
+    let runs = as_this_one(&format!("python3 -c '{earlier}' \"$2\""));
+    let refuses = "[ \"$1\" = -c ] || { : > \"$0.made\"; exit 1; }";
+    script(&on_path.join("python3"), &format!("{refuses}\n{runs}"));
+    let mut command = env.cmd();
+    command.env_remove("HMZ_PYTHON");
+    command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
+    command.env("SHELL", "/usr/bin/false");
+    let asked = sets_up(&env, command, r#"["hmz-flowrt-worker", "--package", "."]"#);
+    let why = asked["error"]["message"].as_str().unwrap_or_default();
+    let needs = "is Python 3.9, and there is no uv: a flow needs uv, or a Python of 3.13 or later";
+    assert!(why.contains(needs), "{asked}");
+    assert!(!on_path.join("python3.made").exists());
 }
 
 /// Any other program a setup names is on `PATH`: the `python3` beside the daemon is Humanize's.

@@ -423,13 +423,7 @@ mod tests {
     /// What this process was itself told to reach whoever started it by is not for a command.
     #[test]
     fn a_command_is_handed_nothing_that_is_said_to_this_process_alone() {
-        let vars = [
-            "HOME",
-            "HMZ_CALLBACK",
-            "HMZ_FLOW_CALLBACK",
-            "HMZ_PYTHON_FOUND",
-            "PATH",
-        ];
+        let vars = ["HOME", "HMZ_CALLBACK", "HMZ_FLOW_CALLBACK", "PATH"];
         let vars = vars.map(|name| (OsString::from(name), OsString::from("x")));
         let given = handed(vars.into_iter());
         let names: Vec<&str> = given.keys().map(String::as_str).collect();

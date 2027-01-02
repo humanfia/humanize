@@ -35,7 +35,7 @@ pytestmark = [
     pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built"),
 ]
 
-NAMED, FOUND = "HMZ_PYTHON", "HMZ_PYTHON_FOUND"
+NAMED = "HMZ_PYTHON"
 
 #: A `uv` that makes the environment of drivers on this Python, of the packages this one has: no
 #: network is asked, and what is made is an environment all the same.
@@ -86,8 +86,7 @@ class Installed(NamedTuple):
 @pytest.fixture
 def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Installed]:
     project = install(tmp_path, monkeypatch)
-    for name in (NAMED, FOUND):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(NAMED, raising=False)
     monkeypatch.setenv("SHELL", _shell(tmp_path / "shell"))
     python = tmp_path / "installed" / "python3"
     python.parent.mkdir()
@@ -117,13 +116,13 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Insta
 
 
 def _env(said: str) -> dict[str, str]:
-    """What of the two variables an environment holds."""
+    """The Python an environment names, by whatever variable begins so."""
     lines = (one.partition("=") for one in said.splitlines())
-    return {name: value for name, _, value in lines if name in (NAMED, FOUND)}
+    return {name: value for name, _, value in lines if name.startswith(NAMED)}
 
 
 def _seen(project: Path) -> dict[str, dict[str, str]]:
-    """Each program started under the daemon that runs, and what of the two it was given."""
+    """Each program started under the daemon that runs, and the Python it was told of."""
     assert until(_is_up, 60)
     writes = "env > {0}.part && mv {0}.part {0}"
     link = local.attach("sdk", workspace=project, slot=where.chat())
@@ -183,44 +182,33 @@ def _runner() -> dict[str, str]:
 
 
 @pytest.mark.parametrize(
-    ("told", "seen"),
+    "told",
     [
-        pytest.param({FOUND: sys.executable}, {}, id="filled in"),
-        pytest.param({}, {}, id="found by the daemon"),
-        pytest.param(
-            {NAMED: sys.executable}, {NAMED: sys.executable}, id="named by the user"
-        ),
-        pytest.param(
-            {NAMED: sys.executable, FOUND: "/nowhere/python3"},
-            {NAMED: sys.executable},
-            id="both",
-        ),
+        pytest.param({}, id="named by nobody"),
+        pytest.param({NAMED: sys.executable}, id="named by the user"),
     ],
 )
 def test_what_runs_under_the_daemon_is_told_of_the_users_python_alone(
-    installed: Installed, told: dict[str, str], seen: dict[str, str]
+    installed: Installed, told: dict[str, str]
 ) -> None:
-    """And flows and drivers have the one filled in all the same."""
+    """And so is the runner, whatever its drivers run on."""
     daemon = daemon_bin.found()
     assert daemon is not None
     installed.runs(daemon, "run", **told)
-    assert _seen(installed.project) == _all(**seen)
+    assert _seen(installed.project) == _all(**told)
     if sys.platform == "linux":
-        # The one there is, whoever found it: only a runner is told of it.
-        ran = _runner()
-        assert ran.get(NAMED) == told.get(NAMED)
-        assert ran[FOUND]
+        assert _runner() == told
 
 
 def test_a_python_the_login_shell_exports_is_the_users(
     installed: Installed, tmp_path: Path
 ) -> None:
-    """It is no longer hidden by the one filled in."""
-    profile = f"export {NAMED}={sys.executable} {FOUND}=/of/the/profile"
+    """Where whoever starts the daemon names none."""
+    profile = f"export {NAMED}={sys.executable}"
     shell = _shell(tmp_path / "shell", profile)
     daemon = daemon_bin.found()
     assert daemon is not None
-    installed.runs(daemon, "run", SHELL=shell, **{FOUND: "/nowhere/python3"})
+    installed.runs(daemon, "run", SHELL=shell)
     assert _seen(installed.project) == _all(**{NAMED: sys.executable})
 
 
@@ -243,9 +231,5 @@ def test_an_agent_is_told_of_no_python_whoever_starts_the_daemon(
 ) -> None:
     """But of the one its user named."""
     told = {NAMED: str(installed.python)} if named else {}
-    if route == "hmz-connector" and not named:
-        # As whoever has found one for it hands it on.
-        told = {FOUND: str(installed.python)}
     installed.runs(*_STARTS[route](installed), **told)
-    seen = {NAMED: str(installed.python)} if named else {}
-    assert _seen(installed.project) == _all(**seen)
+    assert _seen(installed.project) == _all(**told)

@@ -606,22 +606,18 @@ def _program(home: Any) -> Any:
     return at
 
 
-@pytest.mark.parametrize("without", ["", "hmz-flowrt", "hmz-drivers"])
 @pytest.mark.parametrize("named", ["", "/opt/python3"])
-def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
-    tmp_path: Any, named: str, without: str
+def test_the_daemon_hmz_starts_is_told_of_the_users_python_alone(
+    tmp_path: Any, named: str
 ) -> None:
-    """There is no `python3` beside `hmz-daemon` in its programs directory."""
+    """Not of the one `hmz` runs on: the daemon makes what it runs flows and drivers on."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
     daemon = _program(tmp_path)
-    daemon.write_text(
-        '#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND" >"$HOME/told"\nexit 1\n'
-    )
+    daemon.write_text('#!/bin/sh\nenv | grep ^HMZ_PYTHON >"$HOME/told"\nexit 1\n')
     daemon.chmod(0o755)
     (tmp_path / "run").mkdir(mode=0o700)
-    paths = [one for one in sys.path if not without or without not in Path(one).parts]
     ran = subprocess.run(
         [
             python,
@@ -633,7 +629,7 @@ def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
         env={
             "HOME": str(tmp_path),
             "PATH": "/usr/bin:/bin",
-            "PYTHONPATH": os.pathsep.join(paths),
+            "PYTHONPATH": os.pathsep.join(sys.path),
             "HMZ_PYTHON": named,
             "XDG_RUNTIME_DIR": str(tmp_path / "run"),
         },
@@ -643,11 +639,11 @@ def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
     )
     assert ran.returncode == 3, ran.stderr
     told = (tmp_path / "told").read_text()
-    assert told == f"{named}|{'' if named or without else python}"
+    assert told == f"HMZ_PYTHON={named}\n"
 
 
-def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:
-    """protocol/cli/effects.yaml: `HMZ_PYTHON_FOUND` is for the daemon and the connector alone."""
+def test_a_command_tells_nothing_it_starts_of_its_python(tmp_path: Any) -> None:
+    """protocol/cli/effects.yaml: it sets no `HMZ_PYTHON` for anything."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)

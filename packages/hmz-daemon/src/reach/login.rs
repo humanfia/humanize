@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail, ensure};
 
 use crate::lifecycle::{apart, groups, logs, signals};
-use crate::plugins::{FILLED_IN, NAMED};
+use crate::plugins::NAMED;
 use crate::{places, users};
 
 /// How long the shell is given, and a directory service: a profile that hangs, or asks something,
@@ -138,8 +138,6 @@ fn settled(mut taken: Environment, own: &Environment) -> Environment {
     if let Some(python) = own.get(OsStr::new(NAMED)) {
         taken.insert(NAMED.into(), python.clone());
     }
-    // Whoever started this process said that, and it was taken from them already.
-    taken.remove(OsStr::new(FILLED_IN));
     for name in SHELLS {
         taken.remove(OsStr::new(name));
     }

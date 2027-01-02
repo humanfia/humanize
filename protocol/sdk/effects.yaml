@@ -120,7 +120,6 @@ network:
 env:
   read:
     - HUMANIZE_AICHAN_LINK
-    - HMZ_PYTHON  # handed on as it is
     - XDG_CONFIG_HOME
     - XDG_CACHE_HOME
     - XDG_DATA_HOME
@@ -154,7 +153,6 @@ env:
     - SENTRY_SPOTLIGHT  # not gone by: a report goes to one address alone
   write:
     - TMPDIR  # on the daemon it starts
-    - HMZ_PYTHON_FOUND  # on that daemon, where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
     - PATH  # on another machine: ~/.local/bin first
     - HOME  # on wget alone: a directory of that install's own
 

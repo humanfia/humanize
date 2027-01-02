@@ -18,6 +18,7 @@ use super::program::{run_whole, told};
 use super::source::{Source, key, name_of};
 use super::verses::{INSTALLED, away, directories};
 use crate::epic::whole;
+use crate::flow::provisioning;
 use crate::lifecycle::apart;
 use crate::plugins::{self, Kind, PluginManifest};
 use crate::walking::walk;
@@ -205,7 +206,7 @@ impl Catalog {
         )?;
         keeps_private(&held)?;
         if let Manifest::Package(flow) = read(&held)? {
-            setup(&held, &flow)?;
+            setup(&held, &flow, &self.places.cache)?;
         }
         // Fetched now, so that a run reads every skill it works by out of the flow itself.
         let called = format!("@{verse}/{id} {}", chosen.version);
@@ -246,15 +247,22 @@ pub fn written(held: &Path, record: &impl Serialize) -> Result<(), String> {
 }
 
 /// Runs, in the copy of a format 1 package about to be installed, the one command it is set up by.
-/// The copy is moved to its place after, so that one that is run by where it was is refused.
-pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
+/// The copy is moved to its place after, so that one that is run by where it was is refused. The
+/// worker Humanize brings is the one a flow would have, on a Python kept under `cache`.
+pub fn setup(held: &Path, manifest: &PluginManifest, cache: &Path) -> Result<(), String> {
     let said = manifest.exec.as_ref().and_then(|exec| exec.setup.as_ref());
     let Some((said, program)) = said.and_then(|all| Some((all, all.first()?))) else {
         return Ok(());
     };
     let id = &manifest.id;
     let failed = |why: String| format!("{id} could not be set up by {program}: {why}");
-    let (started, args) = plugins::started(held, said).map_err(failed)?;
+    let (started, args) = if plugins::is_our_worker(held, said) {
+        let python = provisioning::here(cache, &[]).map_err(failed)?;
+        let works = plugins::WORKS.map(str::to_owned).into_iter();
+        (python.program, works.chain(said[1..].to_vec()).collect())
+    } else {
+        plugins::started(held, said).map_err(failed)?
+    };
     let mut command = Command::new(started);
     apart(&mut command);
     told(&mut command, &TOLD).args(args).current_dir(held);

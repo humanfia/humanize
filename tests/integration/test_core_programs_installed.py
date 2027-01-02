@@ -126,7 +126,7 @@ def environment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     runs(
         *("pip", "install", "--python", str(env), "--no-index"),
         *("--find-links", str(dist), "--no-deps"),
-        *("hmz", "hmz-sdk", "hmz-drivers", "hmz-flowrt"),
+        *("hmz", "hmz-sdk", "hmz-flowrt"),
     )
     # What they need of others is this interpreter's: only Humanize's own is under test.
     (packages,) = env.glob("lib/python*/site-packages")
@@ -200,6 +200,11 @@ def test_the_wheels_bring_no_program(environment: Path) -> None:
         one for one in environment.rglob("*") if one.name in programs and one.is_file()
     ]
     assert found == []
+    # Nor the drivers, which the daemon fetches.
+    (packages,) = environment.glob("lib/python*/site-packages")
+    assert (packages / "hmz/flows").is_dir()
+    for one in ("drivers", "envdrivers", "harnessdrivers"):
+        assert not (packages / "hmz" / one).exists()
     # And without one `hmz` says what it takes.
     asked = subprocess.run(
         [str(environment / "bin/hmz"), "--help"],
@@ -214,7 +219,7 @@ def test_the_wheels_bring_no_program(environment: Path) -> None:
 
 def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> None:
     held = json.loads(installed.ran("version", "--json").stdout)["packages"]
-    assert {"hmz-drivers", "hmz-flowrt"} <= set(held)
+    assert {"hmz-sdk", "hmz-flowrt"} <= set(held)
     assert "hmz-daemon" not in held
     assert not installed.status()["running"]
 

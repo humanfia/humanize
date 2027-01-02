@@ -25,7 +25,6 @@ use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
 use crate::lifecycle::{apart, groups, logs};
 use crate::places::{atomic_write, temporary};
-use crate::plugins;
 use crate::rpc::RpcError;
 use crate::runner::HOLDING;
 use crate::session::lock;
@@ -266,14 +265,8 @@ impl Hosts {
             .open(self.places.machine.join("daemon.log"))?;
         let (reading, telling) = pipe()?;
         let fd = telling.as_raw_fd();
-        // Found once, here: a runner started for a chat need not look for it again. Where there is
-        // none, whatever needs one says so.
-        let python = tokio::task::spawn_blocking(plugins::fills_in).await?;
         let mut command = myself()?;
         command.env("TMPDIR", temporary());
-        if let Some(python) = python {
-            command.env(plugins::FILLED_IN, python);
-        }
         command
             .envs(env.iter().map(|(name, value)| (name, value)))
             .args(["runner", "--workspace", workspace, "--slot", slot])

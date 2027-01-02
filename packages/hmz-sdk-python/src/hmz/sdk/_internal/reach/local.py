@@ -564,8 +564,7 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     `hmz-daemon` in a session of its own, which is what keeps a hangup from reaching it, with
     nothing to read and the daemon's log to write to. It says down a pipe that it is listening,
     or why it could not be, and this waits for that. It runs in this process's environment: the
-    daemon's first client's. There is no Python beside it, so it is told of the one this runs on,
-    where that one has the flows and drivers it is to run.
+    daemon's first client's.
 
     Args:
       said: What it is, as `hmz-daemon` reads it before `--ready-fd` and the descriptor it says
@@ -581,8 +580,6 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     # The daemon's directory is in the temporary directory, which the process started has to
     # find where this one did.
     env = {**os.environ, "TMPDIR": tempfile.gettempdir()}
-    if not env.get("HMZ_PYTHON") and (python := daemon_bin.python()) is not None:
-        env["HMZ_PYTHON_FOUND"] = python
     reading, telling = os.pipe()
     try:
         # Before the process: one buffered here and not yet flushed would be written after

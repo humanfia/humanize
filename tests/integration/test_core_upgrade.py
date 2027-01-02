@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from hmz.__main__ import lost, mends
+from tests.support.core.published import PUBLISHED
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -141,6 +142,8 @@ def _ours(into: Path, version: str) -> None:
     """Writes a wheel of each distribution of this checkout that PyPI gets, as that version."""
     for at in sorted(ROOT.glob("packages/hmz*/pyproject.toml")):
         project = tomllib.loads(at.read_text())["project"]
+        if project["name"] not in PUBLISHED:
+            continue
         wants = [(one, "") for one in project["dependencies"]] + [
             (one, f"; extra == '{extra}'")
             for extra, brings in project.get("optional-dependencies", {}).items()
@@ -153,7 +156,7 @@ def _ours(into: Path, version: str) -> None:
                 needs.append(f"{one}{pin}{marker}")
             elif marker:  # Of others, which only the name of the extra is wanted of.
                 needs.append(f"hmz-flowrt=={version}{marker}")
-        held = at.parent / ("_kit" if project["name"] == "hmz-drivers" else "src")
+        held = at.parent / "src"
         parts = [
             one.name
             for one in sorted((held / "hmz").glob("*"))
@@ -317,7 +320,7 @@ def machine(by: str, index: Path, tmp_path: Path) -> Machine:
     return Machine(by, _made(tmp_path / "env", by), _env(tmp_path, index))
 
 
-@pytest.mark.parametrize("wanted", ["hmz", "hmz[dsh]", "hmz[tui,web]", "hmz[all]"])
+@pytest.mark.parametrize("wanted", ["hmz", "hmz[web]", "hmz[tui,web]", "hmz[all]"])
 def test_nothing_is_lost_from_the_beta_on(wanted: str, machine: Machine) -> None:
     machine.installs(f"{wanted}==0.5.0b1")
     left = _LEFT | (
@@ -331,8 +334,8 @@ def test_nothing_is_lost_from_the_beta_on(wanted: str, machine: Machine) -> None
         there = _there(machine.environment)
         # What had them then is needed by nothing now, and is left where it is.
         assert {there.pop(one) for one in left} == {"0.5.0b1"}
-        assert {"hmz", "hmz-drivers", "hmz-flowrt", "hmz-sdk"} <= set(there)
-        assert not {"hmz-cli", "hmz-tui"} & set(there)
+        assert {"hmz", "hmz-flowrt", "hmz-sdk"} <= set(there)
+        assert not {"hmz-cli", "hmz-tui", "hmz-drivers"} & set(there)
         assert set(there.values()) == {version}
 
 
@@ -376,7 +379,7 @@ def test_a_tool_of_uv_has_nothing_left_behind(
     environment = tmp_path / "tools/hmz"
     assert _lost(environment) == set()
     there = _there(environment)
-    assert set(there) == {"hmz", "hmz-drivers", "hmz-flowrt", "hmz-sdk"}
+    assert set(there) == {"hmz", "hmz-flowrt", "hmz-sdk"}
     assert set(there.values()) == {NEWER}
     for line in ([], ["tui"]):
         ran = _ran([str(tmp_path / "tools/bin/hmz"), *line], env)
@@ -394,7 +397,7 @@ def test_uv_loses_nothing_of_the_one_distribution_there_was(
     assert machine.runs("hmz").stdout == f"hmz {NEW}\n"
 
 
-def test_what_is_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
+def test_what_is_left_behind_takes_the_flows_along_where_it_is_uninstalled(
     machine: Machine,
 ) -> None:
     """It still counts their files its own, so they are to be put back once it is gone."""
@@ -403,7 +406,7 @@ def test_what_is_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
     machine.uninstalls("hmz-daemon", "hmz-core")
     asks = "from hmz.__main__ import lost; print(lost())"
     said = machine.runs("python", "-c", asks).stdout
-    assert "hmz-drivers==" in said
+    assert "hmz-flowrt==" in said
     again = "--force-reinstall" if machine.by == "pip" else "--reinstall"
     for one in said.strip("[]\n").split(", "):
         machine.installs(again, "--no-deps", one.strip("'"))

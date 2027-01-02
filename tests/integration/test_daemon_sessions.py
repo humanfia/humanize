@@ -90,8 +90,7 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
         env={
             **os.environ,
             "SHELL": login_shell(under / "login"),
-            # As a client that starts one gives it.
-            "HMZ_PYTHON_FOUND": sys.executable,
+            "HMZ_PYTHON": sys.executable,
         },
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

@@ -883,7 +883,6 @@ name = "hmz"
 version = "0.0.0"
 source = { editable = "packages/hmz" }
 dependencies = [
-    { name = "hmz-drivers" },
     { name = "hmz-flowrt" },
     { name = "hmz-sdk" },
     { name = "packaging" },
@@ -898,18 +897,8 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
-    { name = "hmz-drivers", extra = ["dsh", "kimi", "litellm"] },
     { name = "hmz-web" },
     { name = "textual", extra = ["syntax"] },
-]
-dsh = [
-    { name = "hmz-drivers", extra = ["dsh"] },
-]
-kimi = [
-    { name = "hmz-drivers", extra = ["kimi"] },
-]
-litellm = [
-    { name = "hmz-drivers", extra = ["litellm"] },
 ]
 tui = [
     { name = "textual", extra = ["syntax"] },
@@ -920,11 +909,7 @@ web = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hmz", extras = ["tui", "web", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
-    { name = "hmz-drivers", editable = "packages/hmz-drivers" },
-    { name = "hmz-drivers", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-drivers" },
-    { name = "hmz-drivers", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-drivers" },
-    { name = "hmz-drivers", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-drivers" },
+    { name = "hmz", extras = ["tui", "web"], marker = "extra == 'all'", editable = "packages/hmz" },
     { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
     { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
@@ -938,7 +923,7 @@ requires-dist = [
     { name = "textual", specifier = ">=8.2.8" },
     { name = "textual", extras = ["syntax"], marker = "extra == 'tui'", specifier = ">=8.2.8" },
 ]
-provides-extras = ["tui", "web", "dsh", "kimi", "litellm", "all"]
+provides-extras = ["tui", "web", "all"]
 
 [[package]]
 name = "hmz-drivers"

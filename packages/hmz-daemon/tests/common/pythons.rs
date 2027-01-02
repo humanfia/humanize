@@ -51,6 +51,21 @@ pub fn python(bin: &Path) {
     interpreter(bin, "/x", &[]);
 }
 
+/// Puts a `uv` in a directory that makes one environment, whose Python is a worker where it is told
+/// to be, as [`ran`] of `made` says, and is the one of this test for all else.
+pub fn makes(on_path: &Path, made: &Path) {
+    std::fs::create_dir_all(made).unwrap();
+    let inner = made.join("inner");
+    let (works, real) = (works(made), as_this_one("python3 \"$@\""));
+    let worker = "[ \"$1 $2\" = \"-Pm hmz.flows.worker\" ]";
+    script(&inner, &format!("if {worker}; then\n{works}\nfi\n{real}"));
+    let copies = format!("cp -p '{}' \"$4/bin/python\"", inner.display());
+    script(
+        &on_path.join("uv"),
+        &format!("[ \"$1\" = venv ] || exit 0\nmkdir -p \"$4/bin\"\n{copies}"),
+    );
+}
+
 /// The same with its packages in a directory, which it says it looks in for them. Answers the
 /// module its workers run.
 pub fn python_with(bin: &Path, site: &Path) -> PathBuf {

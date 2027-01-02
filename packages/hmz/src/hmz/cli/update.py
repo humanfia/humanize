@@ -311,8 +311,8 @@ def _brings(installed: Distribution, extra: str) -> list[Requirement]:
 def _there(need: Requirement) -> bool:
     """Whether what is needed is installed beside this, with what each extra it names brings.
 
-    An extra of hmz may be another package's: `dsh` is `hmz-drivers[dsh]`, and `hmz-drivers` is
-    always there.
+    An extra of hmz may be another package's: `tui` is `textual[syntax]`, and `textual` is always
+    there.
     """
     try:
         installed = distribution(need.name)

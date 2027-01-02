@@ -26,7 +26,7 @@ Requires macOS 11 or later on Apple silicon or Intel.
    xattr -dr com.apple.quarantine "/Applications/Humanize Desktop.app"
    ```
 
-3. [Install the CLI](#install-the-cli), which [flows and drivers need](#flows-need-python).
+3. Install [uv](https://docs.astral.sh/uv/), which [flows and drivers need](#flows-need-python).
 
 When it first connects, the app fetches [the daemon's programs](#programs) of its own version, [the connector](#install-the-connector) among them, where they are not there yet.
 
@@ -51,7 +51,7 @@ On first launch, the app puts [the daemon's programs](#programs) of its own vers
 
 ### What flows and drivers need {#flows-need-python}
 
-Flows, and the drivers of coding agents, are written in Python, and the app installs no Python. **Before you start a chat or an epic, [install the CLI](#install-the-cli) in WSL**: the daemon runs them on the Python of the `hmz` on your `PATH`, or on the one [`HMZ_PYTHON`](../reference/environment.md) names. The same holds for a Mac, and for a machine that you reach over SSH.
+Flows, and the drivers of coding agents, are written in Python, and the app installs no Python. **Before you start a chat or an epic, install [uv](https://docs.astral.sh/uv/) in WSL**, by which the daemon gets a Python, or have a `python3` of 3.13 or later on your `PATH` there: the daemon makes [environments of its own](../reference/daemon.md#flows-and-drivers) with either, or on the Python that [`HMZ_PYTHON`](../reference/environment.md) names. The same holds for a Mac, and for a machine that you reach over SSH.
 
 ## Install the CLI
 
@@ -197,11 +197,11 @@ A `uv tool` installation made on an older Python stays on the newest release tha
 
 After upgrading from 0.4.5 or earlier with `pip`, or with a `pipx` that uses `pip`, install Humanize once more. `hmz` prints the command that does it. `pip` removes the old package after it installs the new ones, and with it the files that moved from one package to another. `uv` does not need this.
 
-After upgrading from 0.5 with `pip`, its packages `hmz-cli`, `hmz-tui`, `hmz-daemon`, `hmz-core` and `hmz-coganchor` stay behind. Nothing uses them any more. Removing them also removes files that `hmz`, `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz` prints:
+After upgrading from 0.5 with `pip`, its packages `hmz-cli`, `hmz-tui`, `hmz-daemon`, `hmz-core` and `hmz-coganchor` stay behind. Nothing uses them any more. Removing them also removes files that `hmz` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz` prints:
 
 ```sh
 python -m pip uninstall hmz-cli hmz-tui hmz-daemon hmz-core hmz-coganchor
-python -m pip install --force-reinstall --no-deps hmz==<version> hmz-drivers==<version> hmz-flowrt==<version>
+python -m pip install --force-reinstall --no-deps hmz==<version> hmz-flowrt==<version>
 ```
 
 If you removed them and forgot the second line, `hmz` prints the command that puts the files back. With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the old packages itself.
@@ -251,6 +251,6 @@ To erase your epics, chats, accounts, installed flows and [the daemon's programs
 - `hmz update` only installs full releases, never pre-releases. The app updates to a beta only if it is already a pre-release, and to an alpha only if it is already an alpha.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
 - Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](daemons.md).
-- Apps of 0.5 and earlier installed `hmz` in WSL with uv, and downloaded uv to `~/.local/bin/uv` where there was none. Both stay: flows and drivers run on the Python of that `hmz`. Update it with `hmz update`.
+- Apps of 0.5 and earlier installed `hmz` in WSL with uv, and downloaded uv to `~/.local/bin/uv` where there was none. Both stay, but flows and drivers no longer run on the Python of that `hmz`: the daemon makes environments of its own for them, the drivers' under `~/.local/share/hmz/python/`. It makes them with uv, or on the first `python3` on your `PATH`, which has to be 3.13 or later. A Python you name with `HMZ_PYTHON` comes first: the drivers' environment is made on it, and flows run on it where it has `hmz-flowrt`. See [Flows and drivers](../reference/daemon.md#flows-and-drivers). Update that `hmz` with `hmz update`.
 - Installing, updating, or uninstalling Humanize never touches your coding agent CLIs or their logins.
 - The app's native menus and update windows always appear in English, regardless of the page language.

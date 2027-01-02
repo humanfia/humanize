@@ -4,7 +4,9 @@
 interpreter finds only `core` and `client`: a finder put first on `sys.meta_path` before `hmz`
 is imported refuses every module of the other distributions, as an installation without them
 finds none, and writes down each it was asked for. Another fresh interpreter has every
-distribution, and is where the SDK's fakes are the daemon's own objects.
+distribution, and is where the SDK's fakes are the daemon's own objects. And what Humanize is split
+into is held here to what it is meant to be: its packages, where each goes, and the commands they
+have.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import os
 import signal
 import subprocess
 import sys
+import tomllib
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +28,7 @@ from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.integration.test_core_layering import SPLIT
 from tests.support.core.copies import copies
+from tests.support.core.published import PROJECTS, PUBLISHED, ROOT
 from tests.support.doubles_core import install, write_flow
 from tests.support.doubles_daemon import hosting, project
 from tests.support.doubles_ssh import Host, faked, written
@@ -210,6 +214,85 @@ from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
 async def plain(task, *, agents, envs, params, ctx):
     return "plain:" + task
 """
+
+
+#: Every package of the repository, by its directory, and by what its users get it: an index of
+#: packages, the GitHub release, or nothing, where it is for a checkout alone.
+PACKAGES = {
+    "hmz": "PyPI",
+    "hmz-web": "PyPI",
+    "hmz-sdk-python": "PyPI",
+    "hmz-flowrt": "PyPI",
+    "hmz-sdk-javascript": "npm",
+    "hmz-daemon": "GitHub",
+    "hmz-connector": "GitHub",
+    "coganchor": "GitHub",
+    "hmz-desktop": "GitHub",
+    # Which the daemon fetches from the repository.
+    "hmz-drivers": "",
+}
+
+#: The commands of each distribution of Python.
+COMMANDS = {
+    "hmz": {"hmz"},
+    "hmz-web": {"hmz-web"},
+    "hmz-flowrt": {"hmz-flowrt-worker"},
+    "hmz-sdk": set[str](),
+    "hmz-drivers": set[str](),
+}
+
+
+def _manifests(name: str) -> dict[str, Path]:
+    """The manifests of this name of the packages, by the directory of each."""
+    at = ROOT / "packages"
+    found = [*at.glob(f"*/{name}"), *at.glob(f"*/src-tauri/{name}")]
+    return {one.relative_to(at).parts[0]: one for one in found}
+
+
+def test_the_packages_are_these_and_each_goes_out_by_one_channel() -> None:
+    at = ROOT / "packages"
+    kinds = ("pyproject.toml", "Cargo.toml", "package.json")
+    assert {one for kind in kinds for one in _manifests(kind)} == {*PACKAGES}
+
+    by_pypi = {
+        directory
+        for directory, one in _manifests("pyproject.toml").items()
+        if tomllib.loads(one.read_text())["project"]["name"] in PUBLISHED
+    }
+    assert by_pypi == {one for one, goes in PACKAGES.items() if goes == "PyPI"}
+    assert {*PUBLISHED} == {"hmz", "hmz-web", "hmz-sdk", "hmz-flowrt"}
+    by_npm = {
+        directory
+        for directory, one in _manifests("package.json").items()
+        if not json.loads(one.read_text()).get("private")
+    }
+    assert by_npm == {one for one, goes in PACKAGES.items() if goes == "npm"}
+    crates = _manifests("Cargo.toml")
+    assert {*crates} == {one for one, goes in PACKAGES.items() if goes == "GitHub"}
+    for one in crates.values():
+        assert tomllib.loads(one.read_text())["package"]["publish"] is False, one
+    # And a program is of a crate alone: none has a directory of its own beside them.
+    for directory in crates:
+        assert not (at / directory / "pyproject.toml").exists()
+
+
+def test_the_commands_are_these() -> None:
+    """No package adds one to another: `hmz` has no entry points to be registered with."""
+    assert {one["name"]: {*one.get("scripts", {})} for one in PROJECTS} == COMMANDS
+    for one in PROJECTS:
+        assert not {"entry-points", "gui-scripts"} & {*one}, one["name"]
+    programs = {
+        said["package"]["name"]: [one["name"] for one in said.get("bin", [])]
+        for at in _manifests("Cargo.toml").values()
+        if "src-tauri" not in at.parts
+        and (said := tomllib.loads(at.read_text()))["package"]
+    }
+    assert programs == {
+        name: [name] for name in ("hmz-daemon", "hmz-connector", "coganchor")
+    }
+    for at in _manifests("Cargo.toml").values():
+        # Which would be programs as well, named by nobody.
+        assert not (at.parent / "src/bin").exists(), at
 
 
 def _said(script: str, *argv: str, env: dict[str, str] | None = None) -> dict[str, Any]:

@@ -2,7 +2,8 @@
 
 The workflow names the Python packages in each step that handles them, and refuses a run whose
 files are not the ones a release has. Those names are held here to `packages/`, so that a package
-added is one released, and the step that checks the files is run on files made up.
+added is one released unless it says it is for a checkout alone, as that of the drivers does; and
+the step that checks the files is run on files made up.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 import yaml
 
+from tests.support.core.published import PROJECTS, PUBLISHED
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
@@ -41,19 +44,14 @@ stating = pytest.mark.skipif(
     reason="the steps run on Linux, with GNU's tools and jq",
 )
 
-_PROJECTS = [
-    tomllib.loads(one.read_text())["project"]
-    for one in (ROOT / "packages").glob("*/pyproject.toml")
-]
-
-#: Every distribution of the repository, as PyPI names it, and those of them it depends on.
+#: Every distribution a release has on PyPI, and those of them it depends on.
 NEEDS: dict[str, set[str]] = {
-    project["name"]: {
+    name: {
         need
         for line in project.get("dependencies", [])
         if (need := re.split(r"[^\w-]", line)[0]).startswith("hmz")
     }
-    for project in _PROJECTS
+    for name, project in PUBLISHED.items()
 }
 
 PACKAGES = set(NEEDS)
@@ -115,8 +113,8 @@ def _named(script: str) -> set[str]:
     return set(named.split())
 
 
-#: The jobs that upload to PyPI, in their order: what `hmz` depends on, and `hmz`.
-UPLOADING = ("publish", "publish-hmz")
+#: The jobs that upload to PyPI, in their order: one before the GitHub release, and one after it.
+UPLOADING = ("publish-flowrt", "publish-clients")
 
 
 def _uploads() -> list[dict[str, str]]:
@@ -135,34 +133,47 @@ def _needs(job: str) -> set[str]:
     return direct.union(*(_needs(one) for one in direct))
 
 
+def test_no_package_but_these_is_on_pypi() -> None:
+    """The drivers are fetched at the release's tag, and the programs from the release."""
+    assert {"hmz", "hmz-web", "hmz-sdk", "hmz-flowrt"} == PACKAGES
+    for package, needs in NEEDS.items():
+        assert needs <= PACKAGES, package
+    for project in PUBLISHED.values():
+        for extra, brings in project.get("optional-dependencies", {}).items():
+            ours = {re.split(r"[^\w-]", one)[0] for one in brings if one[:3] == "hmz"}
+            assert ours <= PACKAGES, extra
+
+
 def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
-    strategy = _jobs()["publish"]["strategy"]
+    strategy = _jobs()["publish-clients"]["strategy"]
     assert (strategy["max-parallel"], strategy["fail-fast"]) == (1, True)
     there: list[str] = []
     for upload in _uploads():
-        # What an upload waits for is all that went before it.
-        assert sorted(upload["after"].split()) == sorted(there)
-        packages = upload["packages"].split()
-        for package in packages:
-            assert NEEDS[package] <= set(there), package
-        there += packages
+        after = set(upload["after"].split()) - {"release"}
+        # What an upload waits for went before it, and is all that it needs.
+        assert NEEDS[upload["package"]] <= after <= set(there), upload["package"]
+        there.append(upload["package"])
     assert sorted(there) == sorted(PACKAGES)
-    assert _uploads()[-1]["packages"] == "hmz"
+    last = _uploads()[-1]
+    assert last["package"] == "hmz"
+    assert set(last["after"].split()) == {"release", *PACKAGES} - {"hmz"}
 
 
-def test_hmz_is_uploaded_once_the_release_it_fetches_from_is_published() -> None:
-    """An `hmz` installed before that would ask for files nobody can fetch yet."""
-    assert [one["packages"] for one in _uploads()].index("hmz") == len(_uploads()) - 1
-    (last,) = _jobs()["publish-hmz"]["strategy"]["matrix"]["include"]
-    assert last["packages"] == "hmz"
-    assert "release" in _needs("publish-hmz")
-    assert "publish" in _needs("release")
+def test_hmz_sdk_is_uploaded_once_the_release_it_fetches_from_is_published() -> None:
+    """One installed before that would ask for files nobody can fetch yet."""
+    for job, needs in (("publish-flowrt", False), ("publish-clients", True)):
+        assert ("release" in _needs(job)) is needs
+        for upload in _jobs()[job]["strategy"]["matrix"]["include"]:
+            assert ("release" in upload["after"].split()) is needs
+            # And what the daemon of the release installs is there before it.
+            assert (upload["package"] == "hmz-flowrt") is not needs
+    assert "publish-flowrt" in _needs("release")
     # And nothing is uploaded anywhere before every file of the release is there.
     for job in (*UPLOADING, "release"):
         assert "assemble" in _needs(job)
 
 
-def test_hmz_is_uploaded_with_the_checks_of_every_other_package() -> None:
+def test_every_package_is_uploaded_with_the_same_checks() -> None:
     first, last = (_jobs()[job] for job in UPLOADING)
     assert first["steps"] == last["steps"]
     for kept in ("environment", "permissions", "runs-on"):
@@ -181,7 +192,7 @@ def test_no_program_in_rust_is_a_package_of_python() -> None:
     assert not crates & PACKAGES
     needed = [
         line
-        for project in _PROJECTS
+        for project in PROJECTS
         for extra in (
             project.get("dependencies", []),
             *project.get("optional-dependencies", {}).values(),
@@ -716,8 +727,8 @@ class TestThePrograms:
             *(
                 {SDK: {PROGRAMS: _states(PACKED)}, package: {program: "a program"}}
                 for package in (
-                    f"hmz_drivers-{PEP440}-py3-none-any.whl",
-                    f"hmz_drivers-{PEP440}.tar.gz",
+                    f"hmz_flowrt-{PEP440}-py3-none-any.whl",
+                    f"hmz_flowrt-{PEP440}.tar.gz",
                 )
                 for program in (
                     "hmz/bin/linux-x86_64/coganchor",
@@ -791,8 +802,11 @@ class TestTheFilesOfARelease:
         assert checked.returncode == 1
         assert "::error::The Python distributions are not exactly" in checked.stdout
 
-    def test_a_wheel_of_the_daemon_is_refused(self, tmp_path: Path) -> None:
-        wheel = f"hmz_daemon-{PEP440}-py3-none-any.whl"
+    @pytest.mark.parametrize("package", ["hmz_daemon", "hmz_drivers"])
+    def test_a_wheel_of_anything_else_is_refused(
+        self, tmp_path: Path, package: str
+    ) -> None:
+        wheel = f"{package}-{PEP440}-py3-none-any.whl"
         assert _checked(tmp_path, DISTRIBUTIONS | {wheel}, ASSETS).returncode == 1
 
     @pytest.mark.parametrize("missing", sorted(ASSETS))
@@ -828,8 +842,12 @@ class TestAnUpload:
         upload: dict[str, str],
         held: set[str],
         foreign: str = "",
+        published: str = "assembled/release.sha256",
     ) -> subprocess.CompletedProcess[str]:
-        """A step of an upload, run where PyPI holds these files, and one of another run."""
+        """A step of an upload, run where PyPI holds these files, and one of another run.
+
+        GitHub's release holds what `published` lists, or there is none where that is no file.
+        """
         for name in ("dist", "assembled", "pypi", ".github/scripts"):
             (tmp_path / name).mkdir(parents=True, exist_ok=True)
         for name in DISTRIBUTIONS:
@@ -840,6 +858,9 @@ class TestAnUpload:
         }
         (tmp_path / "assembled/dist.sha256").write_text(
             "".join(listed[name] for name in sorted(DISTRIBUTIONS))
+        )
+        (tmp_path / "assembled/release.sha256").write_text(
+            "".join(f"{'1' * 64}  {name}\n" for name in sorted(ASSETS))
         )
         for package in PACKAGES:
             stem = package.replace("-", "_") + "-"
@@ -864,15 +885,25 @@ class TestAnUpload:
         sleep.parent.mkdir(exist_ok=True)
         sleep.write_text("#!/bin/sh\n")
         sleep.chmod(0o755)
+        github = tmp_path / "bin/gh"
+        github.write_text(
+            "#!/bin/sh\n"
+            f'[ "$2" = repos/humanfia/humanize/releases/tags/v{VERSION} ] || exit 2\n'
+            'cat "$PUBLISHED" && exit 0\n'
+            "echo 'gh: Not Found (HTTP 404)' >&2; exit 1\n"
+        )
+        github.chmod(0o755)
         return subprocess.run(
-            ["bash", "-e", "-c", _runs("publish", step)],
+            ["bash", "-e", "-c", _runs("publish-flowrt", step)],
             cwd=tmp_path,
             env={
                 **os.environ,
                 "PATH": f"{sleep.parent}:{os.environ['PATH']}",
                 "VERSION": VERSION,
-                "PACKAGES": upload["packages"],
+                "PACKAGE": upload["package"],
                 "AFTER": upload["after"],
+                "GITHUB_REPOSITORY": "humanfia/humanize",
+                "PUBLISHED": published,
             },
             capture_output=True,
             text=True,
@@ -885,14 +916,14 @@ class TestAnUpload:
         stems = tuple(f"{one.replace('-', '_')}-" for one in packages.split())
         return {name for name in DISTRIBUTIONS if name.startswith(stems)}
 
-    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["package"])
     def test_it_holds_the_files_of_its_packages_and_no_others(
         self, tmp_path: Path, upload: dict[str, str]
     ) -> None:
         done = self._run(tmp_path, "The files of this upload", upload, set())
         assert done.returncode == 0, done.stdout + done.stderr
         sent = {one.name for one in (tmp_path / "upload").iterdir()}
-        assert sent == self._files(upload["packages"])
+        assert sent == self._files(upload["package"])
 
     def test_none_starts_where_pypi_holds_a_file_of_another_run(
         self, tmp_path: Path
@@ -905,11 +936,11 @@ class TestAnUpload:
             assert done.returncode == 1, package
             assert "that this run did not build" in done.stdout
 
-    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["package"])
     def test_it_starts_only_where_pypi_holds_all_that_goes_before(
         self, tmp_path: Path, upload: dict[str, str]
     ) -> None:
-        step, before = "What these packages need is there", self._files(upload["after"])
+        step, before = "What this package needs is there", self._files(upload["after"])
         done = self._run(tmp_path, step, upload, before)
         assert done.returncode == 0, done.stdout + done.stderr
         for missing in sorted(before):
@@ -917,11 +948,25 @@ class TestAnUpload:
             assert done.returncode == 1, missing
             assert "::error::" in done.stdout
 
-    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["package"])
+    def test_what_fetches_from_the_release_starts_only_once_it_is_published(
+        self, tmp_path: Path, upload: dict[str, str]
+    ) -> None:
+        step, before = "What this package needs is there", self._files(upload["after"])
+        waits = upload["package"] != "hmz-flowrt"
+        cut = tmp_path / "cut.sha256"
+        cut.write_text(f"{'1' * 64}  {min(ASSETS)}\n")
+        # None that is published, as for a draft; and one with other files than this run's.
+        for there in ("none", str(cut)):
+            done = self._run(tmp_path, step, upload, before, published=there)
+            assert (done.returncode == 1) is waits, done.stdout + done.stderr
+            assert ("is not published with this run's files" in done.stdout) is waits
+
+    @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["package"])
     def test_it_ends_only_when_pypi_holds_all_its_files(
         self, tmp_path: Path, upload: dict[str, str]
     ) -> None:
-        step, own = "PyPI holds this run's files", self._files(upload["packages"])
+        step, own = "PyPI holds this run's files", self._files(upload["package"])
         done = self._run(tmp_path, step, upload, own)
         assert done.returncode == 0, done.stdout + done.stderr
         done = self._run(tmp_path, step, upload, own - {min(own)})
@@ -930,7 +975,7 @@ class TestAnUpload:
     def test_it_asks_again_where_pypi_does_not_say(self, tmp_path: Path) -> None:
         """Its last lookup too, whose failure alone the shell would end the step for."""
         step, upload = "PyPI holds this run's files", _uploads()[0]
-        own = self._files(upload["packages"])
+        own = self._files(upload["package"])
         assert self._run(tmp_path, step, upload, own).returncode == 0
         asked = tmp_path / ".github/scripts/release-line.sh"
         asked.write_text(
@@ -939,13 +984,13 @@ class TestAnUpload:
             'cat "pypi/$3"\n'
         )
         done = subprocess.run(
-            ["bash", "-e", "-c", _runs("publish", step)],
+            ["bash", "-e", "-c", _runs("publish-flowrt", step)],
             cwd=tmp_path,
             env={
                 **os.environ,
                 "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
                 "VERSION": VERSION,
-                "PACKAGES": upload["packages"],
+                "PACKAGE": upload["package"],
             },
             capture_output=True,
             text=True,
