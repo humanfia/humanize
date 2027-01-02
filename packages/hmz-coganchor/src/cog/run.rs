@@ -357,7 +357,12 @@ mod supervised {
             None
         };
         // Shared with every other turn working in the same mirror.
-        let shadow = Arc::new(ShadowTree::new(client.clone(), router.clone(), root));
+        let shadow = Arc::new(ShadowTree::new(
+            client.clone(),
+            router.clone(),
+            root,
+            config.force,
+        ));
         // The one directory the mirror cannot be asked about first is the one the agent is
         // started in: the `chdir` happens in the forked child, before anything may talk to the
         // target. So it is made here and left empty, for the agent's first look to fill in,

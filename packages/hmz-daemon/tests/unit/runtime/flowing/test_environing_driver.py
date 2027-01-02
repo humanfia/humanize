@@ -6,15 +6,20 @@ import types
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
+import pytest
+
 import hmz.places
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.envdrivers import OpenRequest, Resources, Sandbox
+from hmz.flows import EnvConnectionError
 from hmz.runtime.envdriving import hosting
+from hmz.runtime.flowing import same
+from hmz.runtime.flowing.environing import MachineEnvDriver
 from hmz.runtime.flowing.environing_driver import DriverMachine
 from hmz.runtime.flowing.here import Here
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Sequence
 
 
 class _Host:
@@ -112,17 +117,155 @@ async def test_an_unmanaged_machine_said_mirrored_is_mirrored_here_and_that_goes
     assert host.closed == []
 
 
-async def test_an_unmanaged_machine_not_said_mirrored_is_mirrored_at_its_own_paths(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    box = Sandbox(handle="h", target="docker://box", workdir="/srv/x", managed=False)
+def _shadow(machine: DriverMachine, workdir: str = "/srv/x") -> str | None:
+    placed = machine.placement(PurePosixPath(workdir)).machine
+    assert isinstance(placed, AnchoredConfig)
+    return placed.anchor.shadow
+
+
+def _shadow_of(env: MachineEnvDriver) -> str | None:
+    placed = env.placement().machine
+    assert isinstance(placed, AnchoredConfig)
+    return placed.anchor.shadow
+
+
+async def _unmanaged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: tuple[int, str] | None = None
+) -> tuple[DriverMachine, list[list[str]]]:
+    """A machine no driver says anything of, opened, whose `/srv/x` is a directory here.
+
+    Asked for what is at a path there, it says `said`: its status and what it printed.
+    """
+    monkeypatch.setattr(hmz.places, "state", lambda: tmp_path / "state")
+
+    def seen(path: str) -> same.Seen:
+        return same.Seen(path, 7)
+
+    monkeypatch.setattr(same, "looks", seen)
+    box = Sandbox(handle="h", target="ssh://box", workdir="/srv/x", managed=False)
     machine, _ = _machine(monkeypatch, box)
     await machine.absolute(PurePosixPath("/srv/x"))
+    asked: list[list[str]] = []
 
-    placed = machine.placement(PurePosixPath("/srv/x")).machine
+    async def run(argv: Sequence[str], cwd: PurePosixPath) -> tuple[int, str, str]:
+        del cwd
+        asked.append(list(argv))
+        if said is None:
+            raise EnvConnectionError("the connection to box was lost")
+        return said[0], said[1], ""
 
-    assert isinstance(placed, AnchoredConfig)
-    assert placed.anchor.shadow is None
+    monkeypatch.setattr(machine, "run", run)
+    return machine, asked
+
+
+async def test_an_unmanaged_machine_not_looked_at_is_mirrored_apart(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A shared home, or this very machine, may be what it has there."""
+    machine, _ = await _unmanaged(monkeypatch, tmp_path)
+
+    shadow = _shadow(machine)
+
+    assert shadow is not None
+    assert Path(shadow).is_relative_to(tmp_path / "state" / "envs" / "mirrors")
+
+
+@pytest.mark.parametrize(
+    ("said", "is_apart"),
+    [
+        ((0, "8 ef53\n"), False),
+        ((0, "  8  6969\n"), False),
+        ((0, "8 local\n"), False),
+        ((0, "7 ef53\n"), True),
+        ((0, "7 6969\n"), True),
+        # sshfs, cifs and 9p, and what is not known.
+        ((0, "8 65735546\n"), True),
+        ((0, "8 ff534d42\n"), True),
+        ((0, "8 1021997\n"), True),
+        ((0, "8 \n"), True),
+        ((0, "what ef53\n"), True),
+        ((1, ""), True),
+    ],
+)
+async def test_a_workdir_is_mirrored_at_its_own_path_only_where_it_is_another(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    said: tuple[int, str],
+    is_apart: bool,
+) -> None:
+    machine, asked = await _unmanaged(monkeypatch, tmp_path, said)
+
+    await machine.settles(PurePosixPath("/srv/x"))
+
+    assert (_shadow(machine) is not None) is is_apart
+    assert [argv[-1] for argv in asked] == ["/srv/x"]
+    # Looked at once: what the machine said holds while it is open.
+    await machine.settles(PurePosixPath("/srv/x"))
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("here", "is_apart"), [(same.Another(), False), (same.Unknown(), True)]
+)
+async def test_what_is_told_here_alone_asks_the_machine_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    here: same.Another | same.Unknown,
+    is_apart: bool,
+) -> None:
+    machine, asked = await _unmanaged(monkeypatch, tmp_path, (0, "8 ef53\n"))
+
+    def told(path: str) -> same.Another | same.Unknown:
+        del path
+        return here
+
+    monkeypatch.setattr(same, "looks", told)
+
+    await machine.settles(PurePosixPath("/srv/x"))
+
+    assert (_shadow(machine) is not None) is is_apart
+    assert asked == []
+
+
+async def test_a_workdir_holding_what_humanize_keeps_is_not_mirrored_within_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A mirror there would hold itself: it is at the workdir's path, where it is refused."""
+    machine, _ = await _unmanaged(monkeypatch, tmp_path, (0, "7 ef53\n"))
+    whole = str(tmp_path)
+
+    assert _shadow(machine, whole) is None, "nor where it is not looked at yet"
+    await machine.settles(PurePosixPath(whole))
+
+    assert _shadow(machine, whole) is None
+
+
+async def test_a_machine_that_could_not_be_asked_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    machine, asked = await _unmanaged(monkeypatch, tmp_path)
+    env = MachineEnvDriver(machine, PurePosixPath("/srv/x"))
+
+    async def mkdir(
+        path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> None:
+        del path, beneath
+
+    monkeypatch.setattr(machine, "mkdir", mkdir)
+
+    sub = await env.derive_subdir("sub")
+
+    assert _shadow_of(sub) is not None
+    assert len(asked) == 1
+
+    async def another(argv: Sequence[str], cwd: PurePosixPath) -> tuple[int, str, str]:
+        del argv, cwd
+        return 0, "8 ef53\n", ""
+
+    monkeypatch.setattr(machine, "run", another)
+    sub = await env.derive_subdir("sub")
+
+    assert _shadow_of(sub) is None
 
 
 async def test_a_sandboxes_path_is_carried_into_its_anchors_target_paths(

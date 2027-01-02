@@ -756,6 +756,14 @@ class Machine(ABC):
           EnvConnectionError: If it could not be reached.
         """
 
+    async def settles(self, workdir: PurePosixPath) -> None:
+        """Learns of a workdir there what :meth:`placement` says of where it is mirrored here.
+
+        Raises:
+          EnvError: If the machine could not be asked.
+        """
+        del workdir
+
     @abstractmethod
     async def absolute(self, path: PurePosixPath) -> PurePosixPath:
         """A path with a leading `~` resolved to the home directory there."""
@@ -1250,6 +1258,7 @@ class MachineEnvDriver:
         self._seen = await machine.is_dir(workdir)
         if not self._seen:
             raise EnvUnavailable(f"the workdir {self._workdir} is not there")
+        await machine.settles(self._workdir)
 
     # --- commands
 
@@ -1553,13 +1562,17 @@ class MachineEnvDriver:
 
     # --- deriving
 
-    def _derived(
+    async def _derived(
         self, workdir: PurePosixPath, workspace: PurePosixPath | None = None
     ) -> MachineEnvDriver:
         """A driver at another workdir on this machine, known to be there.
 
-        Its workspace is `workspace`, or the workdir itself where None.
+        Its workspace is `workspace`, or the workdir itself where None. Where the machine
+        cannot be asked where an agent here is to work in it, it is mirrored as one that
+        cannot be told from this machine's own, and asked again as it is next derived.
         """
+        with contextlib.suppress(EnvError):
+            await self._machine.settles(workdir)
         return MachineEnvDriver(
             self._machine, workdir, root=False, seen=True, workspace=workspace
         )
@@ -1587,7 +1600,7 @@ class MachineEnvDriver:
             _normal(await machine.absolute(workdir)),
             beneath=_normal(await machine.absolute(self._workspace)),
         )
-        return self._derived(workdir, self._workspace)
+        return await self._derived(workdir, self._workspace)
 
     async def derive_worktree(
         self,
@@ -1615,7 +1628,7 @@ class MachineEnvDriver:
         else:
             target = _normal(await machine.absolute(self._at(dir)))
         await machine.worktree(source, target, ref)
-        return self._derived(target)
+        return await self._derived(target)
 
     # --- snapshots
 
@@ -1704,7 +1717,7 @@ class MachineEnvDriver:
         async with _lock(key):
             self._open()
             if _busy(key, holder, target) is not None:
-                return self._derived(target)
+                return await self._derived(target)
             claim = await machine.claim(target)
             held = _Held(holder, machine, claim)
             with _GUARD:
@@ -1720,7 +1733,7 @@ class MachineEnvDriver:
                 if claim is not None:
                     claim.release(forget=False)
                 raise
-        return self._derived(target)
+        return await self._derived(target)
 
     async def destroy_temp_clone(self, id: str) -> None:  # noqa: A002 -- the flow API's
         """Removes a copy and frees its id, whoever in this process holds it.
@@ -1775,7 +1788,7 @@ class MachineEnvDriver:
                 raise
             except EnvError as error:
                 raise ScratchError(f"could not make {target}: {error}") from None
-        return self._derived(target)
+        return await self._derived(target)
 
     async def destroy_scratch(self, id: str) -> None:  # noqa: A002 -- the flow API's
         """Removes a scratch directory. A no-op for an unknown id.

@@ -182,6 +182,21 @@ impl Objects {
         Ok(said)
     }
 
+    /// The inode of a file on the machine it is on, as its validator says it.
+    pub async fn number(&self, path: &str) -> Result<u64, RemoteError> {
+        let (bucket, key) = self.locate(path)?;
+        let url = bucket.head_object(None, &key).sign(VALID);
+        let answer = self
+            .send(http::Method::HEAD, &url, &[], Bytes::new(), path)
+            .await?;
+        let tag = answer.headers().get(http::header::ETAG);
+        tag.and_then(|tag| {
+            let (number, _) = tag.to_str().ok()?.trim_matches('"').split_once('-')?;
+            u64::from_str_radix(number, 16).ok()
+        })
+        .ok_or_else(|| RemoteError::new(libc::EPROTO, "the object does not say its inode"))
+    }
+
     /// Writes a whole file, in one request up to [`PART`] bytes and as a multipart upload
     /// beyond; the anchor makes it appear whole or not at all.
     pub async fn put(&self, path: &str, data: Bytes, mode: Option<u32>) -> Result<(), RemoteError> {

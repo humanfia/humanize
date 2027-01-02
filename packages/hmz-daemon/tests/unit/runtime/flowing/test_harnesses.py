@@ -546,6 +546,50 @@ async def test_a_harness_that_cannot_fork_refuses_to(
         driver.cut_from(session, _placed(tmp_path), doing="fork")
 
 
+@pytest.mark.parametrize(
+    ("machine", "goes_on"),
+    [("native", True), ("afar", True), ("here", False)],
+)
+async def test_a_session_of_a_cli_run_there_goes_on_wherever_its_work_is_mirrored_here(
+    coganchor: type[CLI],
+    monkeypatch: pytest.MonkeyPatch,
+    machine: str,
+    goes_on: bool,
+) -> None:
+    """Two environments of one directory there have each a mirror of their own here.
+
+    Where the mirror is says nothing of the machine to a CLI run there; a CLI run here works in
+    its mirror, and a conversation it had in one is not in the other.
+    """
+    del coganchor
+    monkeypatch.setattr(backends, "named", returning(Profile(forks=True)))
+    kept = {"native": NATIVE, "afar": AFAR, "here": SHADOW}[machine]
+
+    def mirrored(shadow: str) -> AnchoredConfig:
+        return AnchoredConfig(anchor=dataclasses.replace(kept.anchor, shadow=shadow))
+
+    driver = _driven()
+    session = await driver.open(
+        _on(mirrored("/mirrors/one")),
+        permission=Permission(),
+        skills=(),
+        hooks=HookTable(),
+    )
+    await session.turn(TurnRequest("hi"), Sink())
+    other = _on(mirrored("/mirrors/other"))
+
+    if goes_on:
+        assert driver.cut_from(session, other, doing="fork") is session
+    else:
+        with pytest.raises(UnsupportedOperation, match="onto another machine"):
+            driver.cut_from(session, other, doing="fork")
+    elsewhere = dataclasses.replace(
+        kept.anchor, target="ssh://other", shadow="/mirrors/one"
+    )
+    with pytest.raises(UnsupportedOperation, match="onto another machine"):
+        driver.cut_from(session, _on(AnchoredConfig(anchor=elsewhere)), doing="fork")
+
+
 # -- a conversation kept, and carried on -------------------------------------------------
 
 

@@ -8,6 +8,8 @@ it drives the real CLI. It answers a prompt as a model would be asked to:
 - `fail: <words>` fails the turn saying the words;
 - `/goal <words>` answers `goal met: <words>`;
 - `silent` answers nothing;
+- `looks` lists and reads everything below its working directory by itself, as a CLI's own file
+  tools do, and answers it as JSON;
 - a prompt beginning `cached: ` is answered as any other, but read 3 tokens from a cache as
   well, which it reports beside the rest;
 - `tool: <name> <json>` starts the MCP server its `--mcp-config` names, lists its tools and
@@ -155,6 +157,15 @@ def run(said):
     return json.dumps([[one.returncode, one.stdout, one.stderr] for one in ran])
 
 
+def looks():
+    read = {}
+    for at, _, names in os.walk("."):
+        for name in names:
+            path = pathlib.Path(at, name)
+            read[str(path)] = path.read_bytes().decode("latin-1")
+    return json.dumps(read, sort_keys=True)
+
+
 def answer(said):
     # A side question asks it as one would: inside the prompt that tells it what it is.
     asked = re.search(r"<user_question>\n(run: .*)\n</user_question>", said)
@@ -170,6 +181,8 @@ def answer(said):
         return "goal met: " + said[len("/goal "):]
     if said == "silent":
         return ""
+    if said == "looks":
+        return looks()
     if schema:
         return json.dumps({"done": True, "notes": "reviewed"})
     if "Write" not in flags.get("--disallowedTools", "").split(","):

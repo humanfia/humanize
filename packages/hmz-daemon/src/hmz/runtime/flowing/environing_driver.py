@@ -26,17 +26,22 @@ workdir it was saved with -- handed to the driver as they are, for the driver's 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import enum
 import hashlib
 import logging
+import posixpath
 import re
 import shutil
+import threading
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from hmz.envdrivers import OpenRequest, Sandbox
 from hmz.flows import EnvDriverKind, EnvError
 
+from . import same
 from .environing import Resources
 from .environing_ssh import SSHMachine
 from .here import Here
@@ -130,6 +135,69 @@ def _swept_mirrors() -> None:
             continue  # taken away meanwhile, or not ours to take: left as it is
 
 
+#: How long a directory of this machine is looked at, which a server may have.
+_LOOKED_WITHIN = 10.0
+
+
+class _Mirrored(enum.Enum):
+    """Where a workspace of a machine no driver says anything of is mirrored here."""
+
+    #: At its own path: it is certain to be another directory than the one there, if any is.
+    THERE = enum.auto()
+    #: Apart from it, since it may be that one.
+    APART = enum.auto()
+    #: At its own path, where it is refused as any directory that holds files is: it may be
+    #: the one there, and a mirror kept apart would be in it, and hold itself without end.
+    NOWHERE = enum.auto()
+
+
+def _is_under(path: str, root: str) -> bool:
+    """Whether `path` is `root` or below it, as they are written."""
+    path, root = posixpath.normpath(path), posixpath.normpath(root)
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+async def _looked_here(
+    workspace: str, mirrors: str
+) -> tuple[same.Another | same.Unknown | same.Seen, bool]:
+    """What is at a workspace's path here, and whether the mirrors are kept within it.
+
+    Looked at on a thread nobody waits on at exit, as a server that does not answer would keep
+    it: what it does not answer for in time cannot be told.
+    """
+    loop = asyncio.get_running_loop()
+    looked: asyncio.Future[tuple[same.Another | same.Unknown | same.Seen, bool]]
+    looked = loop.create_future()
+
+    def looks() -> None:
+        said: object = None
+        raised: BaseException | None = None
+        try:
+            said = (same.looks(workspace), same.holds(workspace, mirrors))
+        except BaseException as why:  # noqa: BLE001 -- handed to the loop, raised there
+            raised = why
+        # A loop that gave up on it, and has ended since, is told nothing.
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(_landed, looked, said, raised)
+
+    threading.Thread(target=looks, name="hmz-look", daemon=True).start()
+    try:
+        return await asyncio.wait_for(asyncio.shield(looked), _LOOKED_WITHIN)
+    except (TimeoutError, OSError):
+        return same.Unknown(), _is_under(mirrors, workspace)
+
+
+def _landed(
+    looked: asyncio.Future[Any], said: object, why: BaseException | None
+) -> None:
+    if looked.done():
+        return
+    if why is not None:
+        looked.set_exception(why)
+    else:
+        looked.set_result(said)
+
+
 def _named(driver: str, runtime: str, role: str) -> str:
     """A machine's own name, unique to its role of this run, as `open` is idempotent by."""
     import secrets
@@ -198,6 +266,8 @@ class DriverMachine(SSHMachine):
         self._here = Here()
         self._bringing: asyncio.Future[Sandbox] | None = None
         self._mirrors = _mirrors(self.request.name)
+        #: The workspaces looked at, and where each is mirrored here.
+        self._mirrored: dict[str, _Mirrored] = {}
 
     # --- bringing it up
 
@@ -373,17 +443,16 @@ class DriverMachine(SSHMachine):
         there = self._there(workdir)
         said = super().placement(there).machine
         on = said.anchor.workspace if isinstance(said, AnchoredConfig) else None
-        if (
-            (box.managed or box.mirrored)
-            and isinstance(said, AnchoredConfig)
-            and on is not None
-        ):
+        if isinstance(said, AnchoredConfig) and on is not None and self._apart(on):
             # A machine brought up for this run alone is reached by a target of its own, so a
             # mirror kept between turns under the cache by that target would outlive it: it
             # is kept with the machine instead, and goes when it closes. So is one the
             # driver says must be mirrored apart -- a running container holding this
             # machine's own directory at the same path, whose mirror at that path would be
-            # the directory itself.
+            # the directory itself -- and one that may be that directory for all that is
+            # known: a home both machines have from a server, or this machine reached as
+            # another. Any other is mirrored at its own path, where a CLI finds what it kept
+            # of a conversation it had there.
             mirror = hashlib.blake2b(on.encode(), digest_size=6).hexdigest()
             said = dataclasses.replace(
                 said,
@@ -406,6 +475,72 @@ class DriverMachine(SSHMachine):
             said,
             unfenced=self.host.unfenced(self.config),
         )
+
+    def _apart(self, workspace: str) -> bool:
+        """Whether a workspace there is mirrored apart from its own path here."""
+        box = self.sandbox
+        if box is not None and (box.managed or box.mirrored):
+            return True
+        mirrored = self._mirrored.get(workspace)
+        if mirrored is not None:
+            return mirrored is _Mirrored.APART
+        # One not looked at may be this machine's own, and hold the mirrors.
+        return not _is_under(str(self._mirrors), workspace)
+
+    async def settles(self, workdir: PurePosixPath) -> None:
+        """Looks whether a workdir there may be the directory at its path here.
+
+        By reading alone, here and there: a directory's number and its file system. Where they
+        are one, or where that cannot be told, an agent here works in a mirror kept apart.
+        What one machine says of a workspace holds for as long as the machine is open.
+
+        Raises:
+          EnvError: If the machine could not be asked.
+        """
+        from hmz.coganchor.machines import AnchoredConfig
+
+        box = self.sandbox
+        if box is None or box.target == "local" or box.managed or box.mirrored:
+            return
+        said = self.placement(workdir).machine
+        if not isinstance(said, AnchoredConfig) or said.anchor.workspace is None:
+            return
+        workspace = said.anchor.workspace
+        if workspace in self._mirrored:
+            return
+        mirrored = await self._looked(workspace)
+        why = {
+            _Mirrored.THERE: None,
+            _Mirrored.APART: "what agents here work in is kept apart from it",
+            _Mirrored.NOWHERE: (
+                "no agent here can work in it, since Humanize's own state is in it"
+            ),
+        }[mirrored]
+        if why is not None:
+            _log.warning(
+                "%s: %s may be this machine's own directory: %s",
+                self.identity,
+                workspace,
+                why,
+            )
+        self._mirrored[workspace] = mirrored
+
+    async def _looked(self, workspace: str) -> _Mirrored:
+        """Looks where a workspace there is to be mirrored here."""
+        here, is_within = await _looked_here(workspace, str(self._mirrors))
+        match here:
+            case same.Another():
+                is_another = True
+            case same.Unknown():
+                is_another = False
+            case same.Seen(at=at, number=number):
+                status, out, _ = await self.run(
+                    ["/bin/sh", "-c", same.LOOK, "sh", at], PurePosixPath("/")
+                )
+                is_another = status == 0 and same.is_another(number, out)
+        if is_another:
+            return _Mirrored.THERE
+        return _Mirrored.NOWHERE if is_within else _Mirrored.APART
 
     def _there(self, path: PurePosixPath) -> PurePosixPath:
         """A path under a `~/...` workdir, under the absolute one the sandbox says it is.

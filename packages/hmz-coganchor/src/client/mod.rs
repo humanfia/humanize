@@ -355,6 +355,12 @@ impl RemoteClient {
         self.wait(objects.get(path))
     }
 
+    /// The inode of a file on the target.
+    pub fn number(&self, path: &str) -> Result<u64, RemoteError> {
+        let objects = self.linked()?.objects;
+        self.wait(objects.number(path))
+    }
+
     /// Writes a whole file, returning its `{kind, mode, size, mtime_ns}` as it now is.
     pub fn write_file(
         &self,

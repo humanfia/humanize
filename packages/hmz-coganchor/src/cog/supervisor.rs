@@ -685,6 +685,9 @@ impl Running {
             "connected to the target {}",
             info.get("hostname").and_then(|h| h.as_str()).unwrap_or("?")
         );
+        if let Some(shadow) = &self.shadow {
+            shadow.check()?;
+        }
         ptrace::set_cog_options(Pid::from_raw(self.root))
     }
 
