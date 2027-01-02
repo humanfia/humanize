@@ -152,10 +152,6 @@ class AgentView:
         """The skills its sessions are given."""
         return tuple(self.said["skills"])
 
-    # The names the two had before.
-    _permission = permission
-    _skills = skills
-
     @property
     def tools(self) -> tuple[ReflectiveTool, ...]:
         """The functions of the flow its sessions hand it."""
