@@ -356,12 +356,22 @@ struct Session {
 
 impl Session {
     /// Waits until all of the command's output is sent and it has ended, and says how it did.
+    /// Its standard input is closed once its outputs have reached their end, or, where any of
+    /// them is read no more (`UNREAD`), once it has exited: it may read on, writing nothing.
     fn see_out(mut self, id: u64, outbox: &dyn Outbox) {
         for pump in self.pumps {
             let _ = pump.join();
         }
-        let _ = self.stdin.send(None);
+        let unread = self
+            .shared
+            .unread
+            .iter()
+            .any(|one| one.load(Ordering::SeqCst));
+        if !unread {
+            let _ = self.stdin.send(None);
+        }
         let reply = finish(&mut self.child, &self.shared);
+        let _ = self.stdin.send(None);
         let mut said = self.shared.said.lock().unwrap_or_else(|e| e.into_inner());
         *said = None;
         let _ = outbox.send(reply.map_or_else(
@@ -976,12 +986,12 @@ impl Sink for ExecSink {
 
     /// Reads the output `stream` no further, held or not, and closes it here: the command hears
     /// at its next write there that nobody reads it. Under a pty, whose one output is both, it
-    /// is read on.
+    /// is read on, and so is what a command that has exited left.
     fn unread(&mut self, stream: Stream) {
         let Some(at) = place(stream) else {
             return;
         };
-        if self.terminal.is_some() {
+        if self.terminal.is_some() || self.shared.ended(self.pid) {
             return;
         }
         {

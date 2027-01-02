@@ -435,11 +435,19 @@ impl RemoteClient {
         events: Receiver<Event>,
         taken: watch::Receiver<u64>,
     ) -> Exchange {
+        let protocol = self
+            .info()
+            .get("protocol")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Exchange {
             id: self.ids.fetch_add(1, Ordering::SeqCst),
             events,
             taken,
             outlet,
+            unreads: protocol
+                .as_deref()
+                .is_some_and(crate::node::control::hears_unread),
         }
     }
 
@@ -512,6 +520,8 @@ pub struct Exchange {
     /// events wait; the most there can be where nothing says it. Closed once the command is over.
     pub taken: watch::Receiver<u64>,
     outlet: Outlet,
+    /// Whether the node takes `ExecIn.unread`.
+    unreads: bool,
 }
 
 impl Exchange {
@@ -585,8 +595,11 @@ impl Exchange {
     }
 
     /// Says that nobody reads the command's output `stream` (`Stdout` or `Stderr`) any more. A
-    /// node of before 4.1 does as it did: reads it on.
+    /// node of before 4.1, which has no such message, is not told: it reads the output on.
     pub fn unread(&self, stream: Stream) -> Result<(), RemoteError> {
+        if !self.unreads {
+            return Ok(());
+        }
         let stream = match stream {
             Stream::Stdout => 1,
             Stream::Stderr => 2,
