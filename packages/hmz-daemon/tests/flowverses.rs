@@ -248,7 +248,7 @@ fn req_daemon_042_a_switch_is_never_seen_half_done() {
 
     // A version whose skill cannot be had.
     let repository = home.at("repository");
-    let names = "class A:\n    _skills = ('file:///nowhere/skills#s',)\n";
+    let names = "from hmz.flows import Agent\nclass A(Agent):\n    skills = ('file:///nowhere/skills#s',)\n";
     put(&repository.join("x/roles.py"), names);
     commit(&repository);
     git(&repository, &["tag", "v3.0.0"]);

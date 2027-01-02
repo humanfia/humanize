@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
     from sides import Side
 
+#: A role type, up to what it sets.
+ROLE = "from hmz.flows import Agent\n\n\nclass A(Agent):\n"
+
 
 def git(at: Path, *words: str) -> None:
     alone = {"PATH": "/usr/bin:/bin", "HOME": str(at), "GIT_CONFIG_SYSTEM": "/dev/null"}
@@ -256,11 +259,11 @@ def skills(on: Side) -> None:
     flows = verse(on.root / "theirs")
     flow(flows / "a", "a")
     url = f"file://{theirs}"
-    said = f"class A:\n    _skills = ('own', '{url}#x')\n"
+    said = f"{ROLE}    skills = ('own', '{url}#x')\n"
     put(flows / "a/roles.py", said)
     put(flows / "a/skills/own/SKILL.md", "# own\n")
     flow(flows / "b", "b")
-    put(flows / "b/roles.py", f"class A:\n    _skills = ('{url}#z',)\n")
+    put(flows / "b/roles.py", f"{ROLE}    skills = ('{url}#z',)\n")
     client = on.start()
     client.call("flowverses.add", url=str(on.root / "theirs"))
     client.call("flowverses.install", flow="@theirs/a")

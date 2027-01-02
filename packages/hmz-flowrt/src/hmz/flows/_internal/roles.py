@@ -103,7 +103,7 @@ def agent_roles(
         declared, container = one_of_many(raw, where)
         if Agent not in declared.__mro__:
             raise FlowDefinitionError(f"{where}: {declared!r} is not an Agent")
-        roles.append(AgentRole(name, required, agent_type(declared), container))
+        roles.append(AgentRole(name, required, agent_type(declared, where), container))
     return tuple(roles)
 
 

@@ -21,7 +21,7 @@ from sides import PATIENCE, Elsewhere, real_git
 
 from . import UNREAD, case
 from .drivers import package
-from .flowverses import commit, flow, put, ref, verse
+from .flowverses import ROLE, commit, flow, put, ref, verse
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
@@ -336,7 +336,7 @@ def skills(on: Side) -> None:
     client.call("flowverses.add", url=url)
     client.call("flowverses.install", flow="@theirs/inner")
     put(there / "flows/inner/version", "2")
-    named = f"class A:\n    _skills = ('file://{kept}#y',)\n"
+    named = f"{ROLE}    skills = ('file://{kept}#y',)\n"
     put(there / "flows/inner/roles.py", named)
     commit(there)
     client.call("flowverses.fetch", name="theirs")

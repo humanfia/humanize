@@ -568,7 +568,7 @@ fn an_install_that_fails_changes_nothing() {
     );
 
     // A skill that cannot be had is found out before anything is moved.
-    let text = "class A:\n    _skills = ('file:///nowhere/skills#s',)\n";
+    let text = "from hmz.flows import Agent\nclass A(Agent):\n    skills = ('file:///nowhere/skills#s',)\n";
     fs::write(theirs.join("inner/__init__.py"), text).unwrap();
     let said = held.catalog.install("@theirs/inner", "");
     refused(
