@@ -984,17 +984,23 @@ impl Sink for ExecSink {
         self.shared.let_go.notify_all();
     }
 
-    /// Reads the output `stream` no further, held or not, and closes it here: the command hears
-    /// at its next write there that nobody reads it. Under a pty, whose one output is both, it
-    /// is read on, and so is what a command that has exited left.
+    /// Reads the output `stream` no further, held or not, and closes it here: the command, and
+    /// what it started, hear at their next write there that nobody reads it. As `signal`, it acts
+    /// until the command is reaped, its `exited` then being sent, since what it left in the
+    /// background may write on after it has exited. Under a pty, whose one output is both, it is
+    /// read on.
     fn unread(&mut self, stream: Stream) {
         let Some(at) = place(stream) else {
             return;
         };
-        if self.terminal.is_some() || self.shared.ended(self.pid) {
+        if self.terminal.is_some() {
             return;
         }
         {
+            let reaped = self.shared.reaped.lock().unwrap_or_else(|e| e.into_inner());
+            if *reaped {
+                return;
+            }
             let _held = self.shared.held.lock().unwrap_or_else(|e| e.into_inner());
             self.shared.unread[at].store(true, Ordering::SeqCst);
         }
