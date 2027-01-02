@@ -397,18 +397,25 @@ impl Fence {
             ..Self::default()
         };
         fence.grants(&[], &writes);
-        fence.rules(laid_out, judge);
         let system = SYSTEM.iter().map(|one| (*one).to_owned());
         let reads: Vec<_> = system.chain(developer()).collect();
         let devices = DEVICES.iter().map(|one| (*one).to_owned());
         let writes: Vec<_> = devices.chain(accelerators()).collect();
+        let least: Vec<_> = reads.iter().chain(&writes).map(|one| judge(one)).collect();
+        fence.rules(laid_out, judge, &least);
         fence.grants(&reads, &writes);
         Ok(fence)
     }
 
     /// Holds each path that rules land on to its access, the shallowest first: what is wider than
-    /// it has by then is granted, and what is narrower carved out.
-    fn rules(&mut self, mut laid: Vec<(Judged, Access)>, judge: fn(&str) -> Judged) {
+    /// it has by then is granted, and what is narrower carved out: of `least` too, which is granted
+    /// whatever the rules.
+    fn rules(
+        &mut self,
+        mut laid: Vec<(Judged, Access)>,
+        judge: fn(&str) -> Judged,
+        least: &[Judged],
+    ) {
         laid.sort_by_key(|(path, _)| path.depth());
         let kept = laid.iter().filter(|(_, access)| *access == Access::None);
         let kept: Vec<_> = kept.map(|(path, _)| path.clone()).collect();
@@ -418,6 +425,7 @@ impl Fence {
         for (is, access) in laid {
             let (has, most) = (levels.rank(&is), levels.most(&is));
             let path = is.said().to_owned();
+            let is_opened = || least.iter().any(|one| is != *one && is.is_under(one));
             match access {
                 Access::Write => {
                     self.requested.push(path.clone());
@@ -436,7 +444,7 @@ impl Fence {
                         levels.carve(&is, 1);
                     }
                 }
-                Access::None if most != 0 => {
+                Access::None if most != 0 || is_opened() => {
                     self.deny.push(path);
                     levels.carve(&is, 0);
                 }

@@ -717,6 +717,15 @@ pub(crate) const GIVEN: &[Given] = &[
         ],
     ),
     (
+        "what every program needs opens nothing that is kept beneath it",
+        &[("/", "none"), (".", "write"), ("/usr/lib/kept", "none")],
+        &[
+            ("/usr/lib/kept/x", "none"),
+            ("/usr/lib/x", "read"),
+            ("@/u/x", "none"),
+        ],
+    ),
+    (
         "a name near to another is not that one",
         &[("/", "read"), ("@/u", "write"), ("@/u/PRIVATE", "none")],
         &[

@@ -552,19 +552,23 @@ impl Fence {
             let real = std::fs::canonicalize(&exe).unwrap_or(exe);
             reading.push(real.to_string_lossy().into_owned());
         }
-        reading.extend(read.iter().cloned());
         let mut writing: Vec<String> = DEVICES.iter().map(|one| (*one).to_owned()).collect();
         writing.extend(accelerators());
+        let least = reading.iter().chain(&writing);
+        let least: Vec<Judged> = least.map(|one| Judged::of(&absolute(one))).collect();
+        reading.extend(read.iter().cloned());
         writing.extend(write.iter().cloned());
-        Ok(fence.at(&held).granting(&reading, &writing, &[], &[]))
+        let fence = fence.at(&held, &least);
+        Ok(fence.granting(&reading, &writing, &[], &[]))
     }
 
     /// This fence with each path compiled rules land on held at their access (`Fence._at`).
     ///
     /// Shallowest first, so that each is set against what those above it already gave: a level
     /// wider than that is granted and one narrower carved out. Retain explicit writes
-    /// even under another write: Landlock may have to withdraw that ancestor.
-    fn at(&self, held: &[Laid]) -> Fence {
+    /// even under another write: Landlock may have to withdraw that ancestor. What a rule keeps out
+    /// of reach beneath one of `least`, granted whatever the rules, is carved out of that too.
+    fn at(&self, held: &[Laid], least: &[Judged]) -> Fence {
         let mut order: Vec<&Laid> = held.iter().collect();
         order.sort_by_key(|(is, _)| is.depth());
         // Whether what comes by way of a volume, as this does, is held to less than `want` there.
@@ -598,7 +602,9 @@ impl Fence {
                     fence.keep.push(path);
                     levels.carve(is, 1);
                 }
-            } else if want < most {
+            } else if want < most
+                || want == 0 && least.iter().any(|one| is != one && is.is_under(one))
+            {
                 fence.deny.push(path);
                 levels.carve(is, 0);
             }
@@ -633,7 +639,8 @@ impl Fence {
             Some(slot) => slot.1 = level,
             None => beneath.push((at, level)),
         }
-        self.at(&beneath)
+        // Drawn over what is granted whatever the rules.
+        self.at(&beneath, &[])
     }
 
     /// Whether this fences nothing at all: the whole filesystem to write, nothing carved out
