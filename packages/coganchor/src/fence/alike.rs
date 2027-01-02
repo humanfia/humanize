@@ -445,6 +445,14 @@ mod on_a_mac {
     }
 
     #[test]
+    fn what_is_kept_past_a_link_is_kept_by_the_names_it_has_there() {
+        let _held = seat::hold(Some(Vec::new()), None);
+        let image = told::Image::new(&within());
+        let (_tree, folds, _put) = tree(&within(), Some(true), &[]);
+        keeps_past_a_link(&image.root(), &folds);
+    }
+
+    #[test]
     fn a_second_directory_is_held_to_the_rules_beneath_it() {
         holds_a_second_directory();
     }
@@ -702,6 +710,59 @@ fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
                 };
                 assert_eq!([of(name)[1], of(other)[1]], ["none", "write"], "{case}");
             }
+        }
+    }
+}
+
+/// What a link leads to is kept as where that is has names, whatever those are where the link is.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_is_kept_past_a_link_is_kept_by_the_names_it_has_there() {
+    use super::judged::told::Disk;
+
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(false), &["cased", "folds"]);
+    let [cased, folds] = ["cased", "folds"].map(|one| format!("{root}/{one}"));
+    let mut disk = Disk::new(root.into(), Some(false));
+    disk.mounted = Some((folds.clone().into(), Some(true), Finds::Folded));
+    let _told = told::put(disk);
+    keeps_past_a_link(&cased, &folds);
+}
+
+/// Of a directory on a volume that tells cases apart, and of one on a volume that folds names.
+fn keeps_past_a_link(cased: &str, folds: &str) {
+    let there = "ss1/ss2/ss3/ss4/ss5/ss6";
+    std::fs::create_dir_all(format!("{folds}/{there}")).unwrap();
+    std::os::unix::fs::symlink(folds, format!("{cased}/link")).unwrap();
+    std::os::unix::fs::symlink(folds, format!("{folds}/link")).unwrap();
+    let draws = |rule: String| {
+        let rules = [("/", "read"), (folds, "write"), (rule.as_str(), "none")];
+        drawn(&said(cased, &rules, "elsewhere"), Finds::Folded)
+    };
+    for link in [format!("{cased}/link"), format!("{folds}/link")] {
+        // By more names than can be said, as it is where it is said by no link.
+        for at in [&link, folds] {
+            let why = draws(format!("{at}/ssassbssc\u{df}dssessf")).err();
+            assert!(
+                why.is_some_and(|why| why.contains("too many names")),
+                "{at}"
+            );
+        }
+        // By each of those there are.
+        let drawn = draws(format!("{link}/ssassbssc\u{df}d")).unwrap();
+        for name in [
+            "ssassbssc\u{df}d",
+            "\u{df}assb\u{1e9e}cSSd",
+            "SSa\u{df}bSSc\u{1e9e}d",
+        ] {
+            let at = format!("{folds}/{name}/x");
+            assert_eq!(levels(&drawn, &at, &at), ["none"; 2], "{link}: {name}");
+        }
+        // What is there has the one name that it has.
+        let drawn = draws(format!("{link}/{there}/kept")).unwrap();
+        for (name, level) in [("kept/x", "none"), ("other", "write")] {
+            let at = format!("{folds}/{there}/{name}");
+            assert_eq!(levels(&drawn, &at, &at), [level; 2], "{link}: {name}");
         }
     }
 }

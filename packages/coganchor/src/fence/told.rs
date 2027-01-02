@@ -80,6 +80,9 @@ pub(crate) struct Disk {
     pub(crate) folds: Option<bool>,
     /// By what they are found.
     pub(crate) finds: Finds,
+    /// A directory of it that is another volume: whether that folds, where it says, and by what it
+    /// finds its names.
+    pub(crate) mounted: Option<(PathBuf, Option<bool>, Finds)>,
     /// A directory, and what is said of it in place of its path.
     pub(crate) astray: Option<(PathBuf, PathBuf)>,
     /// What was judged before, of a tree that does not change.
@@ -97,6 +100,7 @@ impl Disk {
                 Some(false) => Finds::Cased,
                 _ => Finds::Folded,
             },
+            mounted: None,
             astray: None,
             known: RefCell::default(),
             names: RefCell::default(),
@@ -108,9 +112,18 @@ impl Disk {
         Self { finds, ..self }
     }
 
+    /// Whether the volume of the directory `at` folds names, and by what it finds them.
+    fn of(&self, at: &Path) -> (Option<bool>, Finds) {
+        let mounted = self.mounted.as_ref().filter(|one| at.starts_with(&one.0));
+        mounted.map_or((self.folds, self.finds), |(_, folds, finds)| {
+            (*folds, *finds)
+        })
+    }
+
     /// The name that the directory `at` has for what it finds by `name`.
     fn has(&self, at: &Path, name: &OsStr) -> Option<OsString> {
-        let by = |one: &OsStr| self.finds.by(&one.to_string_lossy());
+        let (_, finds) = self.of(at);
+        let by = |one: &OsStr| finds.by(&one.to_string_lossy());
         let mut names = self.names.borrow_mut();
         let all = names.entry(at.to_owned()).or_insert_with(|| {
             let all = at.read_dir().into_iter().flatten().flatten();
@@ -161,10 +174,11 @@ impl Disk {
     }
 
     pub(super) fn volume(&self, at: &Path) -> Compares {
-        let (folds, kind) = match at.starts_with(&self.root) {
-            true => (self.folds, self.finds.kind()),
-            false => (Some(true), Kind::Apfs),
+        let (folds, finds) = match at.starts_with(&self.root) {
+            true => self.of(at),
+            false => (Some(true), Finds::Folded),
         };
+        let kind = finds.kind();
         Compares { folds, kind }
     }
 }

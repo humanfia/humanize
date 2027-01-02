@@ -20,7 +20,7 @@ use nix::sys::stat::{FileStat, Mode, fstat, fstatat, mkdirat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::judged::{Judged, Levels};
+use super::judged::{Judged, Levels, asks};
 use super::seatbelt::realpath;
 
 /// How much of a path a fence grants, narrowest first (`NONE`, `READ`, `WRITE`): the words a
@@ -716,7 +716,8 @@ impl Fence {
                 if !one.is_told() {
                     return Err(io::Error::other(untold(one.said())));
                 }
-                if !one.is_sayable() {
+                // It is judged where it leads, past whatever link it is said by.
+                if asks() && !Judged::of(&realpath(one.at())).is_sayable() {
                     return Err(io::Error::other(unsayable(one.said())));
                 }
                 all.push(one.at().to_owned());
