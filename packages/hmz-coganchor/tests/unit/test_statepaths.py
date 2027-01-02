@@ -377,3 +377,27 @@ def test_a_clis_program_is_kept_beneath_a_name_that_may_be_another(
     )
 
     assert kept == ([str(program)] if is_held else [])
+
+
+@pytest.mark.parametrize(
+    ("volume", "written"),
+    [
+        ("", "users/" + _nfd("M\u00c9") + "/work"),
+        ("", "Users/" + _nfc("M\u00e9") + "/Work"),
+        (VOLUME, "Users/" + _nfd("M\u00e9") + "/Work"),
+    ],
+)
+def test_no_read_is_granted_for_a_cli_beneath_a_write_said_by_another_name(
+    root: Path, monkeypatch: pytest.MonkeyPatch, volume: str, written: str
+) -> None:
+    # A CLI in a directory the fence writes, which the rules name in another case, in the
+    # other form of an accent, or by the volume of a Mac's users: the agent may have put
+    # anything there, so nothing of it is read for the CLI, nor where its links lead.
+    work = root / "Users" / _nfd("M\u00e9") / "Work"
+    program = _program(work / "node_modules" / ".bin" / "cli")
+    put(monkeypatch, Disk(str(root), folds=True, finds=Finds.FOLDED))
+    monkeypatch.setenv("PATH", str(program.parent))
+
+    read = statepaths.programs("cli", Fence(write=(f"{volume}{root}/{written}",)))
+
+    assert not [one for one in read if one.startswith(str(work))], read
