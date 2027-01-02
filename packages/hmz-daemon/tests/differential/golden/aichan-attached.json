@@ -155,7 +155,7 @@
   },
   "data/hmz/ai/<hex 3>/conversations.yaml": {
    "mode": "0o600",
-   "text": "- id: 1\n  title: Of a name\n  scope: daemon\n  workspace: <root>/data/hmz/ai/<hex 3>\n  epic: \n  nous: scripted/small:high\n  preset: read-only\n  slot: ai:<hex 2>\n  latest: did: thanks\n  record: <stamp 1>\n  created: <time>\n  updated: <time>\n"
+   "text": "- id: 1\n  title: \"Of a name\"\n  scope: \"daemon\"\n  workspace: \"<root>/data/hmz/ai/<hex 3>\"\n  epic: \"\"\n  nous: \"scripted/small:high\"\n  preset: \"read-only\"\n  slot: \"ai:<hex 2>\"\n  latest: \"did: thanks\"\n  record: \"<stamp 1>\"\n  created: \"<time>\"\n  updated: \"<time>\"\n"
   },
   "data/hmz/chats/<root>-data-hmz-ai-<hex 3>/<stamp 1>/.held": {
    "mode": "0o600",

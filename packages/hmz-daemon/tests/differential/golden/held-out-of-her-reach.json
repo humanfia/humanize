@@ -294,7 +294,7 @@
   },
   "data/hmz/ai/<hex 4>/conversations.yaml": {
    "mode": "0o600",
-   "text": "- id: 1\n  title: hello\n  scope: workspace\n  workspace: <root>/project\n  epic: \n  nous: scripted/small:high\n  preset: danger-full-access\n  slot: ai:<hex 2>\n  latest: did: thanks\n  record: <stamp 1>\n  created: <time>\n  updated: <time>\n"
+   "text": "- id: 1\n  title: \"hello\"\n  scope: \"workspace\"\n  workspace: \"<root>/project\"\n  epic: \"\"\n  nous: \"scripted/small:high\"\n  preset: \"danger-full-access\"\n  slot: \"ai:<hex 2>\"\n  latest: \"did: thanks\"\n  record: \"<stamp 1>\"\n  created: \"<time>\"\n  updated: \"<time>\"\n"
   },
   "data/hmz/chats/<root>-project/<stamp 1>/.held": {
    "mode": "0o600",
@@ -499,7 +499,7 @@
      "seq": 9,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: hosts.env.list is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: hosts.env.list is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -604,7 +604,7 @@
      "seq": 15,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: hosts.env.read is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: hosts.env.read is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -709,7 +709,7 @@
      "seq": 21,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: hosts.env.write is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: hosts.env.write is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -814,7 +814,7 @@
      "seq": 27,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: hosts.env.exec is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: hosts.env.exec is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -919,7 +919,7 @@
      "seq": 33,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: hosts.env.grep is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: hosts.env.grep is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1024,7 +1024,7 @@
      "seq": 39,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: no flow is running, so no env is open",
+     "text": "failed: Refused: no flow is running, so no env is open",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1129,7 +1129,7 @@
      "seq": 45,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: no flow is running, so no env is open",
+     "text": "failed: Refused: no flow is running, so no env is open",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1234,7 +1234,7 @@
      "seq": 51,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: no flow is running, so no env is open",
+     "text": "failed: Refused: no flow is running, so no env is open",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1339,7 +1339,7 @@
      "seq": 57,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: no flow is running, so no env is open",
+     "text": "failed: Refused: no flow is running, so no env is open",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1444,7 +1444,7 @@
      "seq": 63,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: no flow is running, so no env is open",
+     "text": "failed: Refused: no flow is running, so no env is open",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1549,7 +1549,7 @@
      "seq": 69,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot reach an Ai-chan conversation.",
+     "text": "failed: Refused: Ai-chan cannot reach an Ai-chan conversation.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1654,7 +1654,7 @@
      "seq": 75,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: hosts.open is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: hosts.open is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1759,7 +1759,7 @@
      "seq": 81,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: epic.attach is out of Ai-chan's scope: the host of <root>/other.",
+     "text": "failed: Refused: epic.attach is out of Ai-chan's scope: the host of <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1864,7 +1864,7 @@
      "seq": 87,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call aichan.create.",
+     "text": "failed: Refused: Ai-chan cannot call aichan.create.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1969,7 +1969,7 @@
      "seq": 93,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call aichan.rename.",
+     "text": "failed: Refused: Ai-chan cannot call aichan.rename.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2074,7 +2074,7 @@
      "seq": 99,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call aichan.forget.",
+     "text": "failed: Refused: Ai-chan cannot call aichan.forget.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2179,7 +2179,7 @@
      "seq": 105,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call secrets.list.",
+     "text": "failed: Refused: Ai-chan cannot call secrets.list.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2284,7 +2284,7 @@
      "seq": 111,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call epic.aside.",
+     "text": "failed: Refused: Ai-chan cannot call epic.aside.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2389,7 +2389,7 @@
      "seq": 117,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: ./nowhere: there is no flow at ./nowhere",
+     "text": "failed: Refused: ./nowhere: there is no flow at ./nowhere",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2494,7 +2494,7 @@
      "seq": 123,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: machines.check needs name.",
+     "text": "failed: Refused: machines.check needs name.",
      "tokens": {},
      "type": "event",
      "whose": ""

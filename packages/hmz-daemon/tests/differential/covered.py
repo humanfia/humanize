@@ -120,7 +120,7 @@ NEVER = {
 
 #: What Ai-chan is told of a call refused her, 403 over the link her tools ask it on.
 HERS = re.compile(
-    r"failed: (?:([\w.]+) is out of Ai-chan's scope: |Ai-chan cannot call ([\w.]+)\.)"
+    r"failed: Refused: (?:([\w.]+) is out of Ai-chan's scope: |Ai-chan cannot call ([\w.]+)\.)"
 )
 
 
