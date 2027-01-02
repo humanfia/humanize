@@ -130,8 +130,20 @@ async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
 
 /// REQ-HRNDRV-050: what a rule keeps out of reach in the state of its CLI, or in what its driver
 /// says that it needs, is opened by neither, where all about it is out of reach too.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn req_hrndrv_050_what_a_cli_needs_opens_nothing_that_is_kept_in_it() {
+    opens_nothing_that_is_kept().await;
+}
+
+/// The same on a Mac, by what the system says of each path.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn req_hrndrv_050_what_a_cli_needs_opens_nothing_that_is_kept_in_it_on_a_mac() {
+    opens_nothing_that_is_kept().await;
+}
+
+async fn opens_nothing_that_is_kept() {
     for above in ["/", "home"] {
         let one = One::of(written(), |world, opened| {
             for name in ["home/.x/kept", "home/.more/kept", "home/other"] {
@@ -1568,8 +1580,20 @@ async fn a_native_program_has_no_home_of_what_is_kept_from_it() {
 }
 
 /// Nor where the permission keeps it beneath what it keeps besides.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn a_native_program_has_no_home_of_what_is_kept_twice_from_it() {
+    has_no_home_of_what_is_kept_twice().await;
+}
+
+/// The same on a Mac, by what the system says of each path.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_native_program_has_no_home_of_what_is_kept_twice_from_it_on_a_mac() {
+    has_no_home_of_what_is_kept_twice().await;
+}
+
+async fn has_no_home_of_what_is_kept_twice() {
     let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
     for (is_kept, said) in [(true, Err("HarnessSandboxed")), (false, Ok(()))] {
         let one = One::of(written(), |world, opened| {
