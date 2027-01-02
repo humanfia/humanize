@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use coganchor::client::Edge;
+use coganchor::net::{Secret, psk};
 use coganchor::node::control::PROTOCOL;
+use coganchor::pb;
 use serde_json::{Value, json};
 
 #[path = "common/alone.rs"]
@@ -304,6 +307,67 @@ fn a_node_serves_the_methods_of_its_capability_alone() {
                 assert_eq!(said["error"]["message"], why, "{capability}");
             }
         }
+    }
+}
+
+/// What `Node.Hello` answers to a request of `scope` on the edge `e` of `channel`'s node, which
+/// holds `secret` for it.
+fn greets(channel: &mut Channel, secret: &Secret, scope: &str) -> pb::HelloReply {
+    let listens = json!({"edge": "e", "side": "server", "unix": true, "tcp": false});
+    let at = channel.ok("link.listen", listens);
+    let at = at["unix"].as_str().unwrap().to_owned();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let hello = runtime.block_on(async {
+        let asked = async {
+            let socket = tokio::net::UnixStream::connect(at).await.unwrap();
+            let edge = Edge::connect(psk::dial(socket, secret).await.unwrap())
+                .await
+                .unwrap();
+            let protocol = PROTOCOL.to_owned();
+            let mut node = edge.scoped(scope).node();
+            let said = node.hello(pb::HelloRequest { protocol }).await;
+            said.unwrap().into_inner()
+        };
+        tokio::time::timeout(SOON, asked).await.unwrap()
+    });
+    channel.ok("link.close", json!({"edge": "e"}));
+    hello
+}
+
+/// `HelloReply.capability` is the one the node was started with, on an edge as on the control
+/// channel, and in a scope that serves nothing as in one that does.
+#[test]
+fn an_edge_says_the_capability_of_its_node_whatever_its_scope_serves() {
+    let machine = Machine::new();
+    let served = machine.root.join("served");
+    std::fs::create_dir_all(&served).unwrap();
+    let served = served.canonicalize().unwrap();
+    let served = served.to_str().unwrap();
+    let exports = json!([{"virtual": served, "real": served}]);
+    let kept = json!({"native": true, "tell": served});
+    // How a scope is opened on a node of each, and how many exports its edges then name.
+    let cases = [
+        ("work", "scope.open", json!({"exports": []}), 0),
+        ("work", "scope.open", json!({}), 0),
+        ("work", "scope.open", json!({"exports": exports}), 1),
+        ("harness", "state.offer", json!({"options": {}}), 0),
+        ("harness", "state.offer", json!({"options": kept}), 1),
+    ];
+    for (capability, method, mut params, exports) in cases {
+        let secret = Secret::generate();
+        let mut line = command(&machine, Path::new(BIN));
+        line.args(["attach", "node", "--cap", capability, "--idle", "600"]);
+        let mut channel = Channel::of(line);
+        let hello = channel.ok("node.hello", json!({"protocol": PROTOCOL}));
+        assert_eq!(hello["capability"], capability);
+        let secrets = json!({"edge_secrets": {"e": secret.text()}});
+        channel.ok("node.configure", secrets);
+        params["scope"] = json!("s1");
+        channel.ok(method, params.clone());
+        let said = greets(&mut channel, &secret, "s1");
+        assert_eq!(said.capability, capability, "{method} {params}");
+        assert_eq!(said.exports.len(), exports, "{method} {params}");
+        channel.close();
     }
 }
 
@@ -801,8 +865,9 @@ fn what_an_older_build_left_is_kept_from_what_is_fenced() {
             .unwrap();
         let able: Value = serde_json::from_slice(&able.stdout).unwrap();
         if able["fs"] == true {
-            let held = json!({"fence": bare, "sandbox": "bwrap"});
-            ways.push(("a turn in bubblewrap", "bwrap", held));
+            let mut held = bare.clone();
+            held["sandbox"] = json!("bwrap");
+            ways.push(("a turn in bubblewrap", "bwrap", json!({"fence": held})));
         } else {
             let required = std::env::var_os("HMZ_BUBBLEWRAP_REQUIRED").is_some();
             assert!(!required, "bubblewrap puts up no fence here: {able}");

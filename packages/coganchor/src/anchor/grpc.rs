@@ -69,6 +69,15 @@ pub fn services(exports: Arc<ExportTable>, able: Able) -> Routes {
         .add_service(TunnelServer::new(anchor))
 }
 
+/// What an anchor serves in a scope without exports: `Node` alone, which names none.
+pub fn bare_services(able: Able) -> Routes {
+    Routes::new(NodeServer::new(Anchor {
+        exports: None,
+        able,
+        capability: Capability::Work,
+    }))
+}
+
 /// What a cog serves on an edge whose server side it is: `Node` alone,
 /// beside S3 on its state directories, which `exports` names where it has any.
 pub fn cog_services(exports: Option<Arc<ExportTable>>, able: Able) -> Routes {

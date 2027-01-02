@@ -195,7 +195,7 @@ fn serve_edge(edge: Delivered, able: Able) -> BoxFuture<()> {
                     grpc::services(Arc::clone(&exports), able).prepare(),
                     Some(s3::service(ExportTable::clone(&exports))),
                 ),
-                None => (grpc::cog_services(None, able).prepare(), None),
+                None => (grpc::bare_services(able).prepare(), None),
             },
         )
         .await;
