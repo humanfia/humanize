@@ -2,10 +2,10 @@
 
     python3 packages/hmz-daemon/tests/differential/covered.py [golden]
 
-The goldens are what the Python daemon did, and what the Rust one is held to: a method that is
-only ever refused in them, an error declared and never answered, and a member of a message that
-is empty wherever it is told are each held by nothing here. Each is said, but those of
-:data:`NEVER`, which cannot be had from either daemon by any case, with why.
+The goldens are what the daemon is held to: a method that is only ever refused in them, an error
+declared and never answered, and a member of a message that is empty wherever it is told are each
+held by nothing here. Each is said, but those of :data:`NEVER`, which cannot be had from the daemon
+by any case, with why.
 
 Exit status: 0 where nothing is left that is not explained, 1 where something is.
 """
@@ -90,7 +90,7 @@ AT_TIMES = {"ended": ("fields.own", "fields.returncode")}
 
 #: What no case can have, by a pattern of the lines below, and why.
 NEVER = {
-    r"epic\.board never succeeds|board\.items .*": "no epic of either has a board: nothing "
+    r"epic\.board never succeeds|board\.items .*": "no epic has a board: nothing "
     "gives one to who it asks, and a board is refused of any other (case `talks-board`)",
     r"rpc\.discover never succeeds": "it answers with the contract of the daemon asked: held "
     "to `protocol/daemon` by the case `session-discovered`",
@@ -104,6 +104,8 @@ NEVER = {
     r"chat\.(get|list|harness\.(list|get)) is never refused 409": "declared of its family: "
     "what only reads conflicts with nothing",
     r"hosts\.env\.list is never refused 404": "declared of its family: it names no environment",
+    r"opened\.harness .*": "only of a session asked to have its harness on, or off, the machine of "
+    "its work, as a flow asks for (src/harness/tests/regained.rs)",
     r"opened\.person .*": "what a person is asked in is told by `asked`: only an agent opens one",
     r"accounts\.models is never refused 400": "an account that is not there answers 404",
     r"epic\.(face|status) is never refused 409": "only where the link to its host closes "

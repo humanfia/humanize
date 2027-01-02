@@ -1,4 +1,4 @@
-//! Holds nous to what the Python daemon's come to, which `tests/tables/nous.py` writes down.
+//! Holds nous to what they come to in `tests/tables/nous.json`.
 
 mod day;
 mod readings;

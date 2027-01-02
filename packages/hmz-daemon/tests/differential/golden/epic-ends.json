@@ -381,6 +381,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 7>\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 7>\"}], \"envs\": [], \"params\": {\"how\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 9>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\", \"error\": \"DurationExceeded\"}\n"
   },
+  "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
+   "mode": "0o600",
+   "text": "hmz-daemon: the epic ended budget: works:works: its budget's duration is spent\n"
+  },
   "data/hmz/epics/<root>-project/<stamp 2>/.held": {
    "mode": "0o600",
    "text": ""
@@ -397,6 +401,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {\"how\": \"raises\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 4>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
   },
+  "data/hmz/epics/<root>-project/<stamp 3>/host.log": {
+   "mode": "0o600",
+   "text": "hmz-daemon: the epic ended crashed: Traceback (most recent call last):\n  <frames>\n  File \"<root>/project/works/__init__.py\", line 40, in works\n    raise ValueError(\"no such thing\")\nValueError: no such thing\n"
+  },
   "data/hmz/epics/<root>-project/<stamp 4>/.held": {
    "mode": "0o600",
    "text": ""
@@ -404,6 +412,10 @@
   "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 3>\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 3>\"}], \"envs\": [], \"params\": {\"how\": \"fails\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 5>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\", \"error\": \"FlowNotFound\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/host.log": {
+   "mode": "0o600",
+   "text": "hmz-daemon: the epic ended failed: FlowNotFound: it could not\n"
   },
   "data/hmz/epics/<root>-project/<stamp 5>/.held": {
    "mode": "0o600",

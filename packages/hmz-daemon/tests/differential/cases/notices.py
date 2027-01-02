@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import case, why_ended
+from . import case
 from .chat import AGENT, ended, standin
 from .epic import attached, flows, goes, rests
 
@@ -24,27 +24,7 @@ def none(on: Side) -> None:
     client.call("notices.unsubscribe")
 
 
-#: What a subscription is named by says nothing more, and Python numbers these apart.
-NAMED = (
-    "asyncapi.yaml: a `sub` is unique in its session",
-    r"s\d+|There is no subscription s\d+\.",
-)
-
-
-@case(
-    drives=True,
-    differs={
-        r"/calls/\d+/(result|params)/sub|/told/\d+/records/\d+/sub": NAMED,
-        r"/calls/\d+/error/message": NAMED,
-        **why_ended(
-            3,
-            "crashed: Traceback (most recent call last):\n  <frames>\n"
-            '  File "<root>/project/works/__init__.py", line 40, in works\n'
-            '    raise ValueError("no such thing")\nValueError: no such thing',
-        ),
-        **why_ended(4, "failed: FlowNotFound: it could not"),
-    },
-)
+@case(drives=True)
 def told(on: Side) -> None:
     """What a subscription says of epics and chats as they come and go, and from before it."""
     on.program("claude", standin())

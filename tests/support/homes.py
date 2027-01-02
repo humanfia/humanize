@@ -493,24 +493,17 @@ def places(under: Path) -> dict[str, str]:
     """A home under one directory, as the variables naming it: each base a directory of its own.
 
     `<under>/config`, `<under>/data`, `<under>/state` and `<under>/cache`, Humanize's own
-    directory `hmz` in each. Its clients start the daemon of this run (`daemons.begins`).
+    directory `hmz` in each.
     """
-    said = {
+    return {
         one: str(under / one.removeprefix("XDG_").removesuffix("_HOME").lower())
         for one in BASES
     }
-    daemons.begins(said["XDG_DATA_HOME"])
-    return said
 
 
 def own(home: Path) -> dict[str, str]:
-    """A home where a person's own is, under their home directory, as the variables naming it.
-
-    Its clients start the daemon of this run (`daemons.begins`).
-    """
-    said = {one: str(home / otherwise) for one, otherwise in BASES.items()}
-    daemons.begins(said["XDG_DATA_HOME"])
-    return said
+    """A home where a person's own is, under their home directory, as the variables naming it."""
+    return {one: str(home / otherwise) for one, otherwise in BASES.items()}
 
 
 def home_of(tmp_path: Path) -> Path:

@@ -1,6 +1,5 @@
-//! Random flow names, refs and `-a`/`-e` specs, each read as the Python daemon read it.
-//!
-//! `tests/tables/flow_names.py` wrote down what that one made of each.
+//! Random flow names, refs and `-a`/`-e` specs, each read as the table of them in
+//! `tests/tables` has it.
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -188,13 +188,7 @@ ignore = [
 ".github/scripts/protocol_versions.py" = ["INP001", "T201"]
 ".github/scripts/mac_tests.py" = ["T201"]
 "packages/hmz-daemon/tests/differential/*.py" = ["INP001", "T201"]
-# What every drawn flow begins with: a flow as somebody writes one, copied and never imported.
-"packages/hmz-daemon/tests/differential/olden/drawn_head.py" = [
-    "ANN", "ASYNC240", "BLE001", "F401", "N818", "PTH123",
-]
 "packages/coganchor/ci/*.py" = ["INP001", "T201"]
-# What the old daemon's own functions say, the private ones too, of random input that is no secret.
-"packages/hmz-daemon/tests/catalogue/oracle.py" = ["INP001", "S311", "SLF001", "T201"]
 # What these answer is a path as text, which the daemon is told: `pathlib` would only convert
 # it twice. Named rather than the whole of the engine, which writes a path the way everything
 # else here does.

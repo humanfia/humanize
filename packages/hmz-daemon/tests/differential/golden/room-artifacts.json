@@ -480,7 +480,7 @@
      "mono": "<float>",
      "result": [
       "before",
-      "PermissionError: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project/<stamp 1>/artifacts/.<hex 5>.<which>'",
+      "FlowRuntimeError: keeps:keeps: shut.txt could not be kept: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project/<stamp 1>/artifacts/.<hex 5>.<which>'",
       "after"
      ],
      "run": 1,

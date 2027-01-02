@@ -45,7 +45,7 @@
    "params": {},
    "result": {
     "last": 0,
-    "sub": "notices-1"
+    "sub": "s1"
    },
    "session": "noticed"
   },
@@ -729,7 +729,7 @@
       "text": "What next?",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     },
     {
      "notice": {
@@ -745,7 +745,7 @@
       "text": "",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     }
    ],
    "stands": {}

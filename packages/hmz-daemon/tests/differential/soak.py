@@ -1,7 +1,6 @@
 """Puts one daemon through many rounds of what its users do, and says what grows with them.
 
     python3 packages/hmz-daemon/tests/differential/soak.py --minutes 30
-    python3 packages/hmz-daemon/tests/differential/soak.py --side python --rounds 40
     python3 packages/hmz-daemon/tests/differential/soak.py --only chats --rounds 30
 
 Run by hand, and by no check: a round takes some twenty seconds, and growth shows over many. It
@@ -45,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import sides
 from cases import backups, chat, epic, flowverses
-from sides import SIDES, UMASK, Session, Side
+from sides import UMASK, Session, Side
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -760,9 +759,7 @@ def soak(on: Side, asked: argparse.Namespace) -> int:
         }), flush=True)  # fmt: skip
         n += 1
     page.close()
-    print(
-        f"\n{on.side}: {n} rounds in {time.monotonic() - began:.0f} s; failed: {dict(failed)}"
-    )
+    print(f"\n{n} rounds in {time.monotonic() - began:.0f} s; failed: {dict(failed)}")
     if len(rows) >= 2 * BLOCKS:
         print("\n".join(grew(rows)))
         print("what there is more of than once it was warm:")
@@ -791,7 +788,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         prog="soak", description=(__doc__ or "").splitlines()[0]
     )
-    parser.add_argument("--side", choices=SIDES, default="rust")
     parser.add_argument("--minutes", type=float, default=float("inf"))
     parser.add_argument(
         "--rounds", type=int, default=0, help="the most, if there is a most"
@@ -812,7 +808,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     # A machine that does nothing else but this may still be a slow one.
     sides.PATIENCE = 60.0
-    with Side(asked.side) as on:
+    with Side() as on:
         return soak(on, asked)
 
 

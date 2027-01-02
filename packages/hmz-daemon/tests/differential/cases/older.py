@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import case
-from .backups import HELD, git, holds, modes, repository, target, went
-from .runs import made_by, moved
+from .backups import git, holds, modes, repository, target, went
+from .runs import moved
 
 if TYPE_CHECKING:
     from sides import Side
@@ -66,7 +66,7 @@ def goes_on(on: Side) -> None:
             client.call("runs.get", name=one.name.removesuffix(".hmzepic"))
 
 
-@case(drives=True, differs=made_by(HELD))
+@case(drives=True)
 def repositories(on: Side) -> None:
     """All of it is told of and brought in, and backed up again as this machine's beside it."""
     named = {version: version.replace(".", "-") for version in VERSIONS}

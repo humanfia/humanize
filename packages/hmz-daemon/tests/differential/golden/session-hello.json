@@ -178,6 +178,15 @@
   },
   {
    "error": {
+    "code": -32600,
+    "message": "A client says session.hello first."
+   },
+   "method": "hosts.list",
+   "params": {},
+   "session": "odd"
+  },
+  {
+   "error": {
     "code": 403,
     "message": "Only Ai-chan says hello as ai-chan."
    },

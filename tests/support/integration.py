@@ -16,7 +16,6 @@ import fcntl
 import functools
 import json
 import os
-import re
 import shutil
 import signal
 import sys
@@ -51,21 +50,13 @@ def official() -> Path:
 
 
 def place_loop(name: str, at: Path) -> None:
-    """Copies one stand-in loop into the directory that is to be its flow's.
-
-    Its manifest is of format 1. The Python daemon reads format 0 alone, and is given the same
-    flow in it, with no command of its own.
-    """
+    """Copies one stand-in loop into the directory that is to be its flow's."""
     shutil.copytree(
         FLOWS / name,
         at,
         ignore=shutil.ignore_patterns("__pycache__"),
         dirs_exist_ok=True,
     )
-    if daemons.chosen() == daemons.PYTHON:
-        manifest = at / "hmz.toml"
-        said = manifest.read_text().replace('format = "1"', 'format = "0"')
-        manifest.write_text(re.sub(r"\[exec\]\ncommand = .*\n\n", "", said))
 
 
 def place_loops(at: Path) -> None:

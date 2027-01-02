@@ -389,6 +389,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./keeps:keeps\", \"task\": \"t\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"keeps:keeps\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"what\": \"turn\"}, \"budget\": {\"duration\": null, \"cost\": 1.0, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   },
+  "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
+   "mode": "0o600",
+   "text": ""
+  },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
    "mode": "0o644",
    "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"keeps:keeps\"}\n{\"t\":\"session\",\"id\":1,\"role\":\"worker\",\"harness\":\"claude\",\"model\":\"claude-haiku-4-5\",\"session\":\"<uuid 1>\"}\n"

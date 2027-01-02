@@ -22,7 +22,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": 404,
     "message": "-e 'workspace=docker@none/~': no docker runtime is saved as 'none'; save one on the runtimes page of /settings, or write workspace=docker/~ for docker on this machine"
    },
    "method": "paths.list",
@@ -34,7 +34,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": 404,
     "message": "-e 'workspace=docker@/~': an @ is written only before a provider; write workspace=docker/~"
    },
    "method": "paths.list",
@@ -46,7 +46,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": 404,
     "message": "-e 'workspace=nope/~': 'nope' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm"
    },
    "method": "paths.list",
@@ -58,7 +58,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": 404,
     "message": "-e 'workspace=local@one/~': local takes no provider; write workspace=local/~"
    },
    "method": "paths.list",
@@ -70,7 +70,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": 404,
     "message": "-e 'workspace=ssh/~': ssh has nothing on this machine; name a runtime saved for it: write workspace=ssh@<name>/~, or ssh@[<address>]/~ for one not saved"
    },
    "method": "paths.list",
@@ -82,7 +82,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": 404,
     "message": "-e 'workspace=ssh@none/~': no ssh runtime is saved as 'none'; write workspace=ssh@[none]/~ for one not saved"
    },
    "method": "paths.list",

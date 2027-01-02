@@ -1,0 +1,171 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "5.0.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "5.0.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.get",
+   "params": {
+    "flow": "./f.py",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [
+     "./f.py"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {
+      "born": "1979-05-27",
+      "most": "Infinity",
+      "next": 9223372036854775808,
+      "none": "NaN",
+      "x": 9.034667692057475
+     },
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "./f.py",
+    "remembered": {
+     "agents": {},
+     "params": {
+      "least": -9223372036854775808,
+      "most": 18446744073709551615,
+      "over": 9223372036854775808,
+      "x": 9.034667692057475,
+      "y": [
+       0.12345678901234568,
+       {
+        "z": 1.7976931348623157e+308
+       }
+      ]
+     }
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "./f.py",
+    "flows": [
+     "./f.py"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {
+      "least": -9223372036854775808,
+      "most": 18446744073709551615,
+      "over": 9223372036854775808,
+      "x": 9.034667692057475,
+      "y": [
+       0.12345678901234568,
+       {
+        "z": 1.7976931348623157e+308
+       }
+      ]
+     },
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": false,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project\"]\nflow = \"./f.py\"\n\n\n[workspaces.\"<root>/project\".flows.\"./f.py\".agents]\n\n[workspaces.\"<root>/project\".flows.\"./f.py\".params]\nx = 9.<hex 2>\ny = [0.<hex 3>, {z = 1.<hex 4>+308}]\nover = <hex 5>\nmost = <hex 6>\nleast = -<hex 5>\n"
+  }
+ },
+ "told": []
+}

@@ -1,5 +1,5 @@
-//! Prices, models and releases, held to what the Python daemon's own functions said
-//! (`tests/catalogue/oracle.py`), and served by a daemon in a home of its own.
+//! Prices, models and releases, held to what is kept of random ones in `tests/catalogue`, and
+//! served by a daemon in a home of its own.
 
 mod common;
 
@@ -23,7 +23,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// Every line of one kind the oracle wrote, with the price list written last before it.
+/// Every line of one kind that is kept, with the price list written last before it.
 fn told(kind: &str, mut each: impl FnMut(&Value, &Listing)) {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/catalogue/golden.jsonl.gz");
     let lines = BufReader::new(GzDecoder::new(std::fs::File::open(at).unwrap())).lines();

@@ -130,7 +130,7 @@
   {
    "error": {
     "code": 409,
-    "message": "./works:works has no environment role 'zed'; available roles are none"
+    "message": "./works:works has no environment role 'zed'; available roles are 'workspace'"
    },
    "method": "epic.start",
    "params": {
@@ -152,7 +152,7 @@
   {
    "error": {
     "code": 409,
-    "message": "works:works: 1 validation error for Params\nhow\n  Input should be a valid string [type=string_type, input_value=3, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/string_type"
+    "message": "works:works: 1 validation error for Params\nhow\n  Input should be a valid string"
    },
    "method": "epic.start",
    "params": {

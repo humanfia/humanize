@@ -618,7 +618,7 @@ def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
     assert '"${ALONE[@]/#/--without=hmz-daemon/}"' in run
     body = run.split("task_daemon_differential() {", 1)[1].split("\n}\n", 1)[0]
     assert '"$scripts/covered.py"' in body
-    assert '"$scripts" --left golden' in body
+    assert 'python3 "$scripts" --jobs ' in body
     assert '"$scripts/chance"' in body
 
 

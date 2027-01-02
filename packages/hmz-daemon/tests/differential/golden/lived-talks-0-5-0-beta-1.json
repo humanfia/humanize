@@ -23,7 +23,7 @@
   {
    "error": {
     "code": 400,
-    "message": "-a 'assistant=echo-cli/echo-small': unknown CLI 'echo-cli'; see the CLI reference for supported names"
+    "message": "echo-cli/echo-small: the harness driver echo-cli cannot be loaded: echo_cli_driver:EchoCliDriver will not load: ModuleNotFoundError: No module named 'hmz.model'"
    },
    "method": "chat.start",
    "params": {
@@ -639,7 +639,7 @@
     "data/hmz/chats/<root>-project/<stamp 5>/chat.jsonl": "written",
     "data/hmz/chats/<root>-project/<stamp 5>/sessions/codex/sessions/rollout-2026-01-01T00-00-00-t-11.jsonl": "new, -rw-r--r--",
     "data/hmz/chats/<root>-project/<stamp 6>/chat.jsonl": "written",
-    "data/hmz/chats/<root>-project/<stamp 6>/host.log": "new, -rw-r--r--",
+    "data/hmz/chats/<root>-project/<stamp 6>/host.log": "new, -rw-------",
     "data/hmz/chats/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 4>.jsonl": "new, -rw-r--r--",
     "data/hmz/chats/<root>-project/<stamp 7>/chat.jsonl": "written",
     "data/hmz/chats/<root>-project/<stamp 8>": "new, drwxr-xr-x",
@@ -659,7 +659,9 @@
     "data/hmz/chats/<root>-project/<stamp 9>/sessions/claude/projects/<root>-project": "gone",
     "data/hmz/chats/<root>-project/<stamp 9>/sessions/claude/projects/<root>-project/<uuid 3>.jsonl": "gone",
     "data/hmz/epics/<root>-project/<stamp 10>/epic.jsonl": "written",
-    "data/hmz/epics/<root>-project/<stamp 10>/host.log": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 10>/host.log": "new, -rw-------",
+    "data/hmz/flowverses/more/installed/other": "drwxr-xr-x to drwx------",
+    "data/hmz/flowverses/theirs/installed/inner": "drwxr-xr-x to drwx------",
     "data/hmz/harnessdrivers/echo-cli": "gone",
     "data/hmz/harnessdrivers/echo-cli/.installed.json": "gone",
     "data/hmz/harnessdrivers/echo-cli/echo_cli_driver.py": "gone",
@@ -725,6 +727,7 @@
     "run/hmz/coganchor.json": "written",
     "run/hmz/coganchor.sock": "srwxr-xr-x to srw-------",
     "run/hmz/daemon.json": "gone",
+    "run/hmz/daemon.log": "written",
     "run/hmz/daemon.sock": "gone",
     "run/hmz/homes/<home 1>": "gone",
     "run/hmz/homes/<home 1>/given": "gone",
@@ -761,17 +764,20 @@
     "run/hmz/hosts/13.json.lock": "new, -rw-------",
     "run/hmz/hosts/14.json": "new, -rw-------",
     "run/hmz/hosts/14.json.lock": "new, -rw-------",
+    "run/hmz/hosts/15.json": "new, -rw-------",
+    "run/hmz/hosts/15.json.lock": "new, -rw-------",
     "run/hmz/ingress.sock": "gone",
     "srv/own.git/refs/heads/main": "written",
     "state/hmz/envs/project-<hex 4>/worktrees/head-<hex 8>/landed.txt": "written",
-    "state/hmz/machine-id": "new, -rw-------"
+    "state/hmz/machine-id": "new, -rw-------",
+    "state/hmz/notices.last": "new, -rw-------"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 11>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 12>/.git/index": "written",
+    "data/hmz/flowverses/more/clones/<hex 11>/.git/index": "as it was",
+    "data/hmz/flowverses/theirs/clones/<hex 12>/.git/index": "as it was",
     "project/.git/index": "as it was",
     "run/hmz/backup/own/.git/index": "written",
     "run/hmz/pinned/<hex 13>/<hex 14>/.git/index": "as it was",
@@ -787,7 +793,7 @@
   },
   "data/hmz/ai/<hex 10>/forgotten.yaml": {
    "mode": "0o600",
-   "text": "- <stamp 11>\n"
+   "text": "- \"<stamp 11>\"\n"
   },
   "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
    "mode": "0o644",
@@ -818,7 +824,7 @@
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"still open\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 4>\"}], \"backup\": [\"own\"]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 4>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 7>\", \"name\": \"<agent 4>-claude@local-<uuid 7>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"reopened\", \"at\": \"<time>\", \"task\": \"on with: still open\", \"pid\": <int>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 4>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"<agent 4>-claude@local-<uuid 4>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 7>\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 4.<hex 20>-05, \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 6>/host.log": {
-   "mode": "0o644",
+   "mode": "0o600",
    "text": "the runner running this died\n"
   },
   "data/hmz/chats/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 4>.jsonl": {
@@ -846,14 +852,8 @@
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:carries\", \"task\": \"killed midway\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"kjOGjoHm9FOGvxNThE2Xew\", \"ref\": \"works:carries\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Heir7\"}], \"envs\": [], \"params\": {\"how\": \"returns\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 10>/host.log": {
-   "mode": "0o644",
+   "mode": "0o600",
    "text": "the runner running this died\n"
-  },
-  "data/hmz/flowverses/more/clones/<hex 11>/.git/index": {
-   "bytes": 489
-  },
-  "data/hmz/flowverses/theirs/clones/<hex 12>/.git/index": {
-   "bytes": 579
   }
  },
  "heard": {

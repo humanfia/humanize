@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, REPO
 
-from . import case, why_ended
+from . import case
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -295,21 +295,7 @@ def kept(on: Side) -> None:
     client.call("chat.list", workspace=where)
 
 
-#: What a backup nowhere is refused with.
-UNTARGETED = (
-    "409 where no target is set, whichever is named, where Python has 400 for the name"
-)
-
-
-@case(
-    differs={
-        "/calls/34/error/code": (UNTARGETED, "409"),
-        "/calls/34/error/message": (
-            UNTARGETED,
-            r"There is no backup target: add one in Settings\.",
-        ),
-    }
-)
+@case()
 def refused(on: Side) -> None:
     client = on.start()
     where = str(on.project)
@@ -469,14 +455,7 @@ def stopped(on: Side) -> None:
     client.until(ended)
 
 
-@case(
-    drives=True,
-    differs=why_ended(
-        2,
-        "failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 9.",
-        "chat",
-    ),
-)
+@case(drives=True)
 def crashed(on: Side) -> None:
     on.program("claude", talker())
     client = on.start()

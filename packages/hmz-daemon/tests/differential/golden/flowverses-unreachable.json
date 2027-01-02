@@ -84,7 +84,7 @@
   {
    "error": {
     "code": 400,
-    "message": "theirs lists no flow called gone"
+    "message": "theirs lists no flow called gone: the tags of file://<root>/srv/gone: fatal: '<root>/srv/gone' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
    },
    "method": "flowverses.install",
    "params": {
@@ -277,7 +277,7 @@
    "text": "format = \"0\"\ntype = \"flow\"\nid = \"gone\"\nname = \"The gone\"\ndescription = \"About gone\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
   },
   "data/hmz/flowverses/theirs/tags.json": {
-   "mode": "0o644",
+   "mode": "0o600",
    "text": "{\n  \"file://<root>/srv/gone\": {\n    \"tags\": [\n      [\n        \"v1.0.0\",\n        \"<hex 2>\"\n      ]\n    ],\n    \"error\": \"\",\n    \"bad\": {},\n    \"refs\": {}\n  }\n}"
   }
  },

@@ -2,24 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from . import case, puts
+from . import case
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     from sides import Side
 
-#: What stands where a side says nothing.
-ABSENT = "<absent>"
-
-#: What is said of params refused, without what pydantic adds to it.
-NO_VALUES = puts(
-    (r" \[type=\w+, input_value=\S+, input_type=\w+\]", ""),
-    (r"\n +For further information visit \S+", ""),
-)
 
 LOADED = '''\
 """A flow that is loaded, and never run."""
@@ -135,30 +126,16 @@ def forked(on: Side) -> None:
     client.call("flows.list", workspace=str(on.project))
 
 
-#: Why a link out of a flow is not followed.
-FOLLOWS = (
-    "a fork follows a link within the flow and into the workspace alone ({flow:dir}/** and "
-    "{workspace}/** of effects.yaml), where Python copies whatever one leads to"
-)
-
-
-@case(
-    differs={
-        "/calls/1/result": (FOLLOWS, "<absent>"),
-        "/calls/1/error": (
-            FOLLOWS,
-            (
-                r'\{"code": 400, "message": '
-                r'"<root>/data/hmz/flows/links/linked is a link out of the flow"\}'
-            ),
-        ),
-    }
-)
+@case()
 def forked_link_out(on: Side) -> None:
+    """One whose links lead out of it is refused, and is copied once they stay within."""
     writes(on.root / "beside.txt", "beside it\n")
     mine = package(on.data / "hmz/flows/links", "links", main="")
     (mine / "linked").symlink_to(on.root / "beside.txt")
     client = on.start()
+    client.call("flows.fork", workspace=str(on.project), flow="links")
+    (mine / "linked").unlink()
+    (mine / "linked").symlink_to("hmz.toml")
     client.call("flows.fork", workspace=str(on.project), flow="links")
 
 
@@ -219,33 +196,7 @@ def loaded(on: Side) -> None:
     client.call("flows.setup", **there, flow="@local/one")
 
 
-@case(
-    drives=True,
-    differs={
-        r"/calls/5/error/message": (
-            (
-                "params refused are told by path and message, without the values, "
-                "which may be secrets"
-            ),
-            NO_VALUES,
-        ),
-        r"/calls/6/error/message": (
-            (
-                "REQ-DAEMON-013: a `LocalEnv` role may be given an environment, whose spec is "
-                "held to what any other is"
-            ),
-            puts(
-                (
-                    "^.*$",
-                    (
-                        "-e 'repo=local': expected <role>=<driver>[@<provider>][/<workdir>]; "
-                        "/<workdir> may be left off only for a runtime saved with one"
-                    ),
-                )
-            ),
-        ),
-    },
-)
+@case(drives=True)
 def checked(on: Side) -> None:
     loadable(on)
     client = on.start()
@@ -267,20 +218,7 @@ def checked(on: Side) -> None:
         client.call("flows.check", **there, flow="@local/one", **more)
 
 
-#: What a harness wants that needs more of Python than there is where either side runs.
-ADDING = {
-    rf"/calls/\d+/result/adding/{one}": (
-        (
-            "nothing of it is missing (`missing` of install.check), where Python says so "
-            "whether or not it is"
-        ),
-        f"install {one}, then reopen Humanize",
-    )
-    for one in ("dsh", "kimi", "litellm")
-}
-
-
-@case(drives=True, differs=ADDING)
+@case(drives=True)
 def backends(on: Side) -> None:
     client = on.start()
     client.call("flows.backends")
@@ -362,108 +300,7 @@ def set_up(on: Side) -> None:
     client.call("workspaces.list")
 
 
-#: Why a role that is the workspace by default is not refused an environment.
-ITS_ENV = (
-    "REQ-DAEMON-013: a `LocalEnv` role may be given an environment, whose spec is held to "
-    "what any other is"
-)
-
-
-def refused(why: str) -> Callable[[Any], object]:
-    """What is said where Python refuses any environment for the workspace's own role."""
-    no = "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
-    return lambda said: why if said == no else None
-
-
-def checked_out(worker: str, holder: str) -> Callable[[Any], object]:
-    """What a check of `one` with nothing but an agent, a limit and where it works answers."""
-    declared = {
-        "agents": [
-            {
-                "auto": False, "clis": ["dsh", "litellm"], "harness": "", "multiple": False,
-                "name": "worker", "required": True, "skills": [],
-                "permission": {"granular": [], "network": True, "preset": "workspace-write"},
-            }
-        ],
-        "description": "all of one",
-        "envs": [
-            {
-                "auto": True, "cpu": 0, "driver": "", "gpu": 0, "gpu_memory": 0, "image": "",
-                "memory": "<int>", "name": "repo", "pool": False, "required": True,
-                "capabilities": [
-                    "FilesEnvMixin", "ScratchDirEnvMixin", "ShellEnvMixin", "SubdirEnvMixin",
-                    "TemporaryClonedDirEnvMixin",
-                ],
-            }
-        ],
-        "name": "@local/one",
-        "params": {
-            "additionalProperties": False,
-            "description": "What it takes.",
-            "properties": {
-                "rounds": {
-                    "default": 3, "description": "how many rounds", "minimum": 1,
-                    "type": "integer",
-                },
-                "title": {"default": "none", "type": "string"},
-            },
-            "title": "Params",
-            "type": "object",
-        },
-        "ref": "one:main",
-        "remembered": {
-            "agents": {}, "backup": None, "budget": {}, "envs": {}, "params": {},
-            "profile_environment": False, "profile_flow": False,
-        },
-        "resumable": False,
-        "resumed": "",
-        "resumes": False,
-    }  # fmt: skip
-    route = "dsh/deepseek-v4-pro:max (via worker)"
-    answer = {
-        "backup": [],
-        "budget": {"cost": None, "duration": "PT1M", "graceful": True, "output_tokens": None},
-        "declared": declared,
-        "flow": "@local/one",
-        "holders": {"worker": [{"holder": holder, "route": route}]},
-        "names": {"worker": worker},
-        "ref": "one:main",
-        "strict_cost_caps": {"accounted": False, "by": "default", "on": False},
-        "unreadable": "",
-    }  # fmt: skip
-    return lambda said: answer if said == ABSENT else None
-
-
-@case(
-    drives=True,
-    differs={
-        r"/calls/4/error/message": (
-            "params refused are told by path and message, without the values",
-            NO_VALUES,
-        ),
-        r"/calls/1[36]/error": (ITS_ENV, lambda _: ABSENT),
-        r"/calls/13/result": (ITS_ENV, checked_out("<agent 7>", "start")),
-        r"/calls/16/result": (ITS_ENV, checked_out("<agent 8>", "placement")),
-        r"/calls/14/error/message": (
-            ITS_ENV,
-            refused(
-                "-e 'repo=local': expected <role>=<driver>[@<provider>][/<workdir>]; "
-                "/<workdir> may be left off only for a runtime saved with one"
-            ),
-        ),
-        r"/calls/15/error/message": (
-            ITS_ENV,
-            refused("there is no directory <root>/gone on this machine"),
-        ),
-        r"/calls/17/error/message": (
-            ITS_ENV,
-            refused(
-                "-e 'repo=ssh@nowhere/srv': no ssh runtime is saved as 'nowhere'; "
-                "write repo=ssh@[nowhere]/srv for one not saved"
-            ),
-        ),
-    },
-)
+@case(drives=True)
 def checked_whole(on: Side) -> None:
     """What a check says of everything a start may be given, right and wrong."""
     loadable(on)
@@ -486,7 +323,7 @@ def checked_whole(on: Side) -> None:
         {"budget": {"output_tokens": 0}},
         {"flow": "@local/one:none"},
         {"flow": str(on.project / ".hmz/flows/one")},
-        # Last, as Rust checks two of these to the end, and each such names an agent.
+        # Last, as two of these are checked to the end, and each such names an agent.
         {"envs": {"repo": "local/usr"}, "flow_env": "local/usr"},
         {"envs": {"repo": "local"}, "flow_env": None},
         {"envs": {"repo": f"local{on.root}/gone"}},

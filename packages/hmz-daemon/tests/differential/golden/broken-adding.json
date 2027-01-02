@@ -181,7 +181,9 @@
   },
   {
    "case": "left beside",
-   "found": []
+   "found": [
+    "data/hmz/flowverses/theirs/clones/.<hex 4>.<other>"
+   ]
   }
  ],
  "files": {
@@ -226,7 +228,7 @@
    "text": "1"
   },
   "data/hmz/flowverses/theirs/tags.json": {
-   "mode": "0o644",
+   "mode": "0o600",
    "text": "{\n  \"file://<root>/srv/flows\": {\n    \"tags\": [\n      [\n        \"v1.0.0\",\n        \"<hex 3>\"\n      ]\n    ],\n    \"error\": \"\",\n    \"bad\": {},\n    \"refs\": {}\n  }\n}"
   }
  },

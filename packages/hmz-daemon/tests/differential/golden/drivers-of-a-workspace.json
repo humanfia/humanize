@@ -30,7 +30,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "at": "<repo>/packages/hmz-drivers/acp",
       "dependencies": [],
       "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
       "environment": true,
@@ -56,7 +56,7 @@
       "aliases": [
        "antigravity"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "at": "<repo>/packages/hmz-drivers/agy",
       "dependencies": [],
       "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
       "environment": true,
@@ -93,7 +93,7 @@
       "aliases": [
        "claude-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "at": "<repo>/packages/hmz-drivers/claude",
       "dependencies": [],
       "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
       "environment": true,
@@ -126,7 +126,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "at": "<repo>/packages/hmz-drivers/codex",
       "dependencies": [],
       "description": "OpenAI's coding agent, driven through its app server.",
       "environment": true,
@@ -155,7 +155,7 @@
       "aliases": [
        "cursor-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "at": "<repo>/packages/hmz-drivers/cursor_agent",
       "dependencies": [],
       "description": "Cursor's coding agent on the command line, one print run a turn.",
       "environment": true,
@@ -181,7 +181,7 @@
       "aliases": [
        "devin-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "at": "<repo>/packages/hmz-drivers/devin",
       "dependencies": [],
       "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
       "environment": true,
@@ -209,7 +209,7 @@
       "aliases": [
        "deepseek-harness"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "at": "<repo>/packages/hmz-drivers/dsh",
       "dependencies": [
        "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
        "python-dotenv>=1.2.3"
@@ -242,7 +242,7 @@
        "grok-build",
        "grokbuild"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "at": "<repo>/packages/hmz-drivers/grok",
       "dependencies": [],
       "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
       "environment": true,
@@ -274,7 +274,7 @@
       "aliases": [
        "kimi-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "at": "<repo>/packages/hmz-drivers/kimi",
       "dependencies": [
        "websockets>=17.4,<18"
       ],
@@ -302,7 +302,7 @@
        "fork"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "at": "<repo>/packages/hmz-drivers/litellm",
       "dependencies": [
        "litellm>=1.105",
        "boto3>=1.43.1,<2"
@@ -334,7 +334,7 @@
        "minimax",
        "minimax-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "at": "<repo>/packages/hmz-drivers/mcode",
       "dependencies": [],
       "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
       "environment": true,
@@ -363,7 +363,7 @@
        "mimocode",
        "mimo-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "at": "<repo>/packages/hmz-drivers/mimo",
       "dependencies": [],
       "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
       "environment": true,
@@ -393,7 +393,7 @@
       "aliases": [
        "oh-my-pi"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "at": "<repo>/packages/hmz-drivers/omp",
       "dependencies": [],
       "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
       "environment": true,
@@ -419,7 +419,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "at": "<repo>/packages/hmz-drivers/opencode",
       "dependencies": [],
       "description": "opencode, driven one `opencode run` per turn.",
       "environment": true,
@@ -447,7 +447,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "at": "<repo>/packages/hmz-drivers/pi",
       "dependencies": [],
       "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
       "environment": true,
@@ -477,7 +477,7 @@
       "aliases": [
        "qwen-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "at": "<repo>/packages/hmz-drivers/qwen",
       "dependencies": [],
       "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
       "environment": true,
@@ -516,7 +516,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "at": "<repo>/packages/hmz-drivers/acp",
       "dependencies": [],
       "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
       "environment": true,
@@ -542,7 +542,7 @@
       "aliases": [
        "antigravity"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "at": "<repo>/packages/hmz-drivers/agy",
       "dependencies": [],
       "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
       "environment": true,
@@ -579,7 +579,7 @@
       "aliases": [
        "claude-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "at": "<repo>/packages/hmz-drivers/claude",
       "dependencies": [],
       "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
       "environment": true,
@@ -612,7 +612,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "at": "<repo>/packages/hmz-drivers/codex",
       "dependencies": [],
       "description": "OpenAI's coding agent, driven through its app server.",
       "environment": true,
@@ -641,7 +641,7 @@
       "aliases": [
        "cursor-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "at": "<repo>/packages/hmz-drivers/cursor_agent",
       "dependencies": [],
       "description": "Cursor's coding agent on the command line, one print run a turn.",
       "environment": true,
@@ -667,7 +667,7 @@
       "aliases": [
        "devin-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "at": "<repo>/packages/hmz-drivers/devin",
       "dependencies": [],
       "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
       "environment": true,
@@ -695,7 +695,7 @@
       "aliases": [
        "deepseek-harness"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "at": "<repo>/packages/hmz-drivers/dsh",
       "dependencies": [
        "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
        "python-dotenv>=1.2.3"
@@ -728,7 +728,7 @@
        "grok-build",
        "grokbuild"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "at": "<repo>/packages/hmz-drivers/grok",
       "dependencies": [],
       "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
       "environment": true,
@@ -760,7 +760,7 @@
       "aliases": [
        "kimi-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "at": "<repo>/packages/hmz-drivers/kimi",
       "dependencies": [
        "websockets>=17.4,<18"
       ],
@@ -788,7 +788,7 @@
        "fork"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "at": "<repo>/packages/hmz-drivers/litellm",
       "dependencies": [
        "litellm>=1.105",
        "boto3>=1.43.1,<2"
@@ -820,7 +820,7 @@
        "minimax",
        "minimax-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "at": "<repo>/packages/hmz-drivers/mcode",
       "dependencies": [],
       "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
       "environment": true,
@@ -849,7 +849,7 @@
        "mimocode",
        "mimo-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "at": "<repo>/packages/hmz-drivers/mimo",
       "dependencies": [],
       "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
       "environment": true,
@@ -879,7 +879,7 @@
       "aliases": [
        "oh-my-pi"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "at": "<repo>/packages/hmz-drivers/omp",
       "dependencies": [],
       "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
       "environment": true,
@@ -905,7 +905,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "at": "<repo>/packages/hmz-drivers/opencode",
       "dependencies": [],
       "description": "opencode, driven one `opencode run` per turn.",
       "environment": true,
@@ -933,7 +933,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "at": "<repo>/packages/hmz-drivers/pi",
       "dependencies": [],
       "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
       "environment": true,
@@ -963,7 +963,7 @@
       "aliases": [
        "qwen-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "at": "<repo>/packages/hmz-drivers/qwen",
       "dependencies": [],
       "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
       "environment": true,
@@ -1043,7 +1043,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<repo>/packages/hmz-drivers/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -1065,7 +1065,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<repo>/packages/hmz-drivers/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -1088,7 +1088,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<repo>/packages/hmz-drivers/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -1134,7 +1134,7 @@
       "verse": "theirs"
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<repo>/packages/hmz-drivers/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -1157,7 +1157,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<repo>/packages/hmz-drivers/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -1180,7 +1180,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<repo>/packages/hmz-drivers/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -1290,7 +1290,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "at": "<repo>/packages/hmz-drivers/acp",
       "dependencies": [],
       "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
       "environment": true,
@@ -1316,7 +1316,7 @@
       "aliases": [
        "antigravity"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "at": "<repo>/packages/hmz-drivers/agy",
       "dependencies": [],
       "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
       "environment": true,
@@ -1353,7 +1353,7 @@
       "aliases": [
        "claude-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "at": "<repo>/packages/hmz-drivers/claude",
       "dependencies": [],
       "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
       "environment": true,
@@ -1386,7 +1386,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "at": "<repo>/packages/hmz-drivers/codex",
       "dependencies": [],
       "description": "OpenAI's coding agent, driven through its app server.",
       "environment": true,
@@ -1415,7 +1415,7 @@
       "aliases": [
        "cursor-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "at": "<repo>/packages/hmz-drivers/cursor_agent",
       "dependencies": [],
       "description": "Cursor's coding agent on the command line, one print run a turn.",
       "environment": true,
@@ -1441,7 +1441,7 @@
       "aliases": [
        "devin-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "at": "<repo>/packages/hmz-drivers/devin",
       "dependencies": [],
       "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
       "environment": true,
@@ -1469,7 +1469,7 @@
       "aliases": [
        "deepseek-harness"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "at": "<repo>/packages/hmz-drivers/dsh",
       "dependencies": [
        "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
        "python-dotenv>=1.2.3"
@@ -1502,7 +1502,7 @@
        "grok-build",
        "grokbuild"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "at": "<repo>/packages/hmz-drivers/grok",
       "dependencies": [],
       "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
       "environment": true,
@@ -1534,7 +1534,7 @@
       "aliases": [
        "kimi-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "at": "<repo>/packages/hmz-drivers/kimi",
       "dependencies": [
        "websockets>=17.4,<18"
       ],
@@ -1562,7 +1562,7 @@
        "fork"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "at": "<repo>/packages/hmz-drivers/litellm",
       "dependencies": [
        "litellm>=1.105",
        "boto3>=1.43.1,<2"
@@ -1594,7 +1594,7 @@
        "minimax",
        "minimax-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "at": "<repo>/packages/hmz-drivers/mcode",
       "dependencies": [],
       "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
       "environment": true,
@@ -1623,7 +1623,7 @@
        "mimocode",
        "mimo-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "at": "<repo>/packages/hmz-drivers/mimo",
       "dependencies": [],
       "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
       "environment": true,
@@ -1653,7 +1653,7 @@
       "aliases": [
        "oh-my-pi"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "at": "<repo>/packages/hmz-drivers/omp",
       "dependencies": [],
       "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
       "environment": true,
@@ -1679,7 +1679,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "at": "<repo>/packages/hmz-drivers/opencode",
       "dependencies": [],
       "description": "opencode, driven one `opencode run` per turn.",
       "environment": true,
@@ -1707,7 +1707,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "at": "<repo>/packages/hmz-drivers/pi",
       "dependencies": [],
       "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
       "environment": true,
@@ -1737,7 +1737,7 @@
       "aliases": [
        "qwen-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "at": "<repo>/packages/hmz-drivers/qwen",
       "dependencies": [],
       "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
       "environment": true,
@@ -1765,7 +1765,7 @@
       "dependencies": [],
       "description": "About two",
       "environment": true,
-      "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+      "error": "the harness driver two cannot be loaded: two_driver:Driver will not load: RuntimeError: not to be run",
       "id": "two",
       "installed": {
        "commit": "",
@@ -1803,7 +1803,7 @@
      "dependencies": [],
      "description": "About two",
      "environment": true,
-     "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+     "error": "the harness driver two cannot be loaded: two_driver:Driver will not load: RuntimeError: not to be run",
      "id": "two",
      "installed": {
       "commit": "",
@@ -1841,7 +1841,7 @@
     "dependencies": [],
     "description": "About two",
     "environment": true,
-    "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+    "error": "the harness driver two cannot be loaded: two_driver:Driver will not load: RuntimeError: not to be run",
     "id": "two",
     "installed": {
      "commit": "",
@@ -1890,7 +1890,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "at": "<repo>/packages/hmz-drivers/acp",
       "dependencies": [],
       "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
       "environment": true,
@@ -1916,7 +1916,7 @@
       "aliases": [
        "antigravity"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "at": "<repo>/packages/hmz-drivers/agy",
       "dependencies": [],
       "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
       "environment": true,
@@ -1953,7 +1953,7 @@
       "aliases": [
        "claude-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "at": "<repo>/packages/hmz-drivers/claude",
       "dependencies": [],
       "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
       "environment": true,
@@ -1986,7 +1986,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "at": "<repo>/packages/hmz-drivers/codex",
       "dependencies": [],
       "description": "OpenAI's coding agent, driven through its app server.",
       "environment": true,
@@ -2015,7 +2015,7 @@
       "aliases": [
        "cursor-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "at": "<repo>/packages/hmz-drivers/cursor_agent",
       "dependencies": [],
       "description": "Cursor's coding agent on the command line, one print run a turn.",
       "environment": true,
@@ -2041,7 +2041,7 @@
       "aliases": [
        "devin-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "at": "<repo>/packages/hmz-drivers/devin",
       "dependencies": [],
       "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
       "environment": true,
@@ -2069,7 +2069,7 @@
       "aliases": [
        "deepseek-harness"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "at": "<repo>/packages/hmz-drivers/dsh",
       "dependencies": [
        "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
        "python-dotenv>=1.2.3"
@@ -2102,7 +2102,7 @@
        "grok-build",
        "grokbuild"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "at": "<repo>/packages/hmz-drivers/grok",
       "dependencies": [],
       "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
       "environment": true,
@@ -2134,7 +2134,7 @@
       "aliases": [
        "kimi-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "at": "<repo>/packages/hmz-drivers/kimi",
       "dependencies": [
        "websockets>=17.4,<18"
       ],
@@ -2162,7 +2162,7 @@
        "fork"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "at": "<repo>/packages/hmz-drivers/litellm",
       "dependencies": [
        "litellm>=1.105",
        "boto3>=1.43.1,<2"
@@ -2194,7 +2194,7 @@
        "minimax",
        "minimax-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "at": "<repo>/packages/hmz-drivers/mcode",
       "dependencies": [],
       "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
       "environment": true,
@@ -2223,7 +2223,7 @@
        "mimocode",
        "mimo-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "at": "<repo>/packages/hmz-drivers/mimo",
       "dependencies": [],
       "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
       "environment": true,
@@ -2253,7 +2253,7 @@
       "aliases": [
        "oh-my-pi"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "at": "<repo>/packages/hmz-drivers/omp",
       "dependencies": [],
       "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
       "environment": true,
@@ -2279,7 +2279,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "at": "<repo>/packages/hmz-drivers/opencode",
       "dependencies": [],
       "description": "opencode, driven one `opencode run` per turn.",
       "environment": true,
@@ -2307,7 +2307,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "at": "<repo>/packages/hmz-drivers/pi",
       "dependencies": [],
       "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
       "environment": true,
@@ -2337,7 +2337,7 @@
       "aliases": [
        "qwen-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "at": "<repo>/packages/hmz-drivers/qwen",
       "dependencies": [],
       "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
       "environment": true,
@@ -2365,7 +2365,7 @@
       "dependencies": [],
       "description": "About two",
       "environment": true,
-      "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+      "error": "the harness driver two cannot be loaded: two_driver:Driver will not load: RuntimeError: not to be run",
       "id": "two",
       "installed": {
        "commit": "",
@@ -2449,7 +2449,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "at": "<repo>/packages/hmz-drivers/acp",
       "dependencies": [],
       "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
       "environment": true,
@@ -2475,7 +2475,7 @@
       "aliases": [
        "antigravity"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "at": "<repo>/packages/hmz-drivers/agy",
       "dependencies": [],
       "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
       "environment": true,
@@ -2512,7 +2512,7 @@
       "aliases": [
        "claude-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "at": "<repo>/packages/hmz-drivers/claude",
       "dependencies": [],
       "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
       "environment": true,
@@ -2545,7 +2545,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "at": "<repo>/packages/hmz-drivers/codex",
       "dependencies": [],
       "description": "OpenAI's coding agent, driven through its app server.",
       "environment": true,
@@ -2574,7 +2574,7 @@
       "aliases": [
        "cursor-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "at": "<repo>/packages/hmz-drivers/cursor_agent",
       "dependencies": [],
       "description": "Cursor's coding agent on the command line, one print run a turn.",
       "environment": true,
@@ -2600,7 +2600,7 @@
       "aliases": [
        "devin-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "at": "<repo>/packages/hmz-drivers/devin",
       "dependencies": [],
       "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
       "environment": true,
@@ -2628,7 +2628,7 @@
       "aliases": [
        "deepseek-harness"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "at": "<repo>/packages/hmz-drivers/dsh",
       "dependencies": [
        "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
        "python-dotenv>=1.2.3"
@@ -2661,7 +2661,7 @@
        "grok-build",
        "grokbuild"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "at": "<repo>/packages/hmz-drivers/grok",
       "dependencies": [],
       "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
       "environment": true,
@@ -2693,7 +2693,7 @@
       "aliases": [
        "kimi-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "at": "<repo>/packages/hmz-drivers/kimi",
       "dependencies": [
        "websockets>=17.4,<18"
       ],
@@ -2721,7 +2721,7 @@
        "fork"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "at": "<repo>/packages/hmz-drivers/litellm",
       "dependencies": [
        "litellm>=1.105",
        "boto3>=1.43.1,<2"
@@ -2753,7 +2753,7 @@
        "minimax",
        "minimax-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "at": "<repo>/packages/hmz-drivers/mcode",
       "dependencies": [],
       "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
       "environment": true,
@@ -2782,7 +2782,7 @@
        "mimocode",
        "mimo-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "at": "<repo>/packages/hmz-drivers/mimo",
       "dependencies": [],
       "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
       "environment": true,
@@ -2812,7 +2812,7 @@
       "aliases": [
        "oh-my-pi"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "at": "<repo>/packages/hmz-drivers/omp",
       "dependencies": [],
       "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
       "environment": true,
@@ -2838,7 +2838,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "at": "<repo>/packages/hmz-drivers/opencode",
       "dependencies": [],
       "description": "opencode, driven one `opencode run` per turn.",
       "environment": true,
@@ -2866,7 +2866,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "at": "<repo>/packages/hmz-drivers/pi",
       "dependencies": [],
       "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
       "environment": true,
@@ -2896,7 +2896,7 @@
       "aliases": [
        "qwen-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "at": "<repo>/packages/hmz-drivers/qwen",
       "dependencies": [],
       "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
       "environment": true,
@@ -2939,7 +2939,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<repo>/packages/hmz-drivers/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -2961,7 +2961,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<repo>/packages/hmz-drivers/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -2984,7 +2984,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<repo>/packages/hmz-drivers/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -3007,7 +3007,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<repo>/packages/hmz-drivers/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -3030,7 +3030,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<repo>/packages/hmz-drivers/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -3053,7 +3053,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<repo>/packages/hmz-drivers/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -3091,7 +3091,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<repo>/packages/hmz-drivers/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -3113,7 +3113,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<repo>/packages/hmz-drivers/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -3136,7 +3136,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<repo>/packages/hmz-drivers/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -3159,7 +3159,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<repo>/packages/hmz-drivers/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -3182,7 +3182,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<repo>/packages/hmz-drivers/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -3205,7 +3205,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<repo>/packages/hmz-drivers/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [

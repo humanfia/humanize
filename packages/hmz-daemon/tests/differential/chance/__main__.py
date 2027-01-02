@@ -2,7 +2,6 @@
 
     .venv/bin/python packages/hmz-daemon/tests/differential/chance               # as the tests do
     .venv/bin/python packages/hmz-daemon/tests/differential/chance --seed 7 --many 2000
-    .venv/bin/python packages/hmz-daemon/tests/differential/chance --oracle --many 1000
     .venv/bin/python packages/hmz-daemon/tests/differential/chance --again found.json
 
 Every sequence is asked of a daemon in a home of its own, and is all of it drawn from the seed that
@@ -14,19 +13,16 @@ is said first and its number. Of `target/debug/hmz-daemon`, or what `HMZ_DAEMON`
   bad params, and one that is, is not.
 - Nothing of the home that is not Humanize's own, nor named to be written, is changed.
 
-With `--oracle` each sequence is asked of the Python daemon too, and what differs is whether a call
-was refused, or with which code. What went wrong is said as the fewest requests that still do it.
+What went wrong is said as the fewest requests that still do it.
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import concurrent.futures
 import json
 import os
 import random
-import re
 import secrets
 import sys
 import time
@@ -40,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import shut
 from asks import Went, plays
-from contract import METHODS, is_miswritten
+from contract import METHODS
 from drawn import OF_A_PERSON, Asked, is_slow, of_a_person, request, sequence
 from scene import PROLOGUES
 from sides import UMASK
@@ -50,8 +46,6 @@ if TYPE_CHECKING:
 
 #: The prologues, as often as each is drawn: one with an agent or a flow takes the longest to begin.
 OFTEN = ["nothing"] * 3 + ["host"] * 4 + ["chat"] * 2 + ["flow"] * 2 + ["asks"] * 3
-#: How often a sequence that went differently is asked again, for it to be more than its timing.
-AGAIN = 2
 
 
 @dataclass
@@ -73,7 +67,7 @@ class Drawn:
         return {**how, "asked": [one.told() for one in self.asked]}
 
 
-def drawn(seed: str, many: int, most: int, *, oracle: bool) -> list[Drawn]:
+def drawn(seed: str, many: int, most: int) -> list[Drawn]:
     """Every method by itself, what is never refused, and so many sequences."""
     found = [Drawn(f"{seed}/taken", "asks", of_a_person(), taken=True)]
     chance = random.Random(f"{seed}/alone")  # noqa: S311 -- requests to a test's own daemon
@@ -88,65 +82,9 @@ def drawn(seed: str, many: int, most: int, *, oracle: bool) -> list[Drawn]:
         chance = random.Random(f"{seed}/{n}")  # noqa: S311
         kind = chance.choice(OFTEN)
         asked = sequence(chance, most, kind)
-        together = not oracle and n % 3 == 0
+        together = n % 3 == 0
         found.append(Drawn(f"{seed}/{n}", kind, asked, together))
-    if oracle:
-        for one in found:
-            one.asked = [step for step in one.asked if not _is_settled(step)]
     return [one for one in found if one.asked]
-
-
-def _is_base64(said: Any) -> bool:
-    try:
-        base64.b64decode(said, validate=True)
-    except (TypeError, ValueError):
-        return False
-    return True
-
-
-def _is_settled(one: Asked) -> bool:
-    """Whether the daemons are known to answer a request otherwise, and which is right is settled.
-
-    The contract refuses as bad params an `idem` that is none, what is not base64
-    and a `since` without its two, and has a name no file can have name nothing.
-    A whole number past 64 bits is refused where Python took it.
-    """
-    params, idem = one.params, one.params.get("idem", "one")
-    names = [params.get(key) for key in ("name", "chat", "epic")]
-    since = params.get("since")
-    return (
-        (isinstance(idem, str) and not 1 <= len(idem) <= 64)
-        or is_miswritten(params)
-        or (one.method == "files.write" and not _is_base64(params.get("data", "")))
-        or (isinstance(since, dict) and not {"epoch", "seq"} <= since.keys())
-        or any(isinstance(name, str) and len(name) > 200 for name in names)
-    )
-
-
-#: How the daemon before this one failed at an odd request that this one answers, and what this one
-#: answers: its method, and both answers, by their codes and words.
-MEANT = [
-    re.compile(one, re.DOTALL)
-    for one in (
-        # A failure of its own is no refusal the contract has.
-        (
-            r"[\w.]+: -32603 Something went wrong here: "
-            r"(\[Errno 36\] File name too long: .*|\w+: embedded null character in path)"
-            r" \| (ok|400|404) .*"
-        ),
-        # `openrpc.json` lists NotFound for it, and Refused for a workspace alone.
-        r"paths\.list: 400 -e 'workspace=.* \| 404 .*",
-        # `openrpc.json` states no 400 of it.
-        r"epic\.unsay: 400 a line id is required \| 409 a line id is required",
-        # It never answered one wider or higher than a terminal can say it is.
-        r"env\.term\.(open|resize): unasked  \| ok ",
-    )
-]
-
-
-def _is_meant(method: str, python: Went, rust: Went, at: int) -> bool:
-    said = " | ".join(f"{one.answers[at]} {one.said[at]}" for one in (python, rust))
-    return any(one.fullmatch(f"{method}: {said}") for one in MEANT)
 
 
 def fewest(one: Drawn, still: Callable[[Drawn], bool], tries: int = 60) -> Drawn:
@@ -174,7 +112,7 @@ def _broken(went: Went) -> set[str]:
 
 def checked(one: Drawn, *, shrinks: bool) -> tuple[Drawn, list[str], Went]:
     """What a sequence shows to be wrong, and the fewest requests that do."""
-    went = plays("rust", one.prologue, one.asked, together=one.together)
+    went = plays(one.prologue, one.asked, together=one.together)
     if one.taken:
         went.wrong += [
             f"step {at}: {step.method}: refused with {code}: {why}"
@@ -188,49 +126,10 @@ def checked(one: Drawn, *, shrinks: bool) -> tuple[Drawn, list[str], Went]:
     wants = next(iter(sorted(_broken(went))))
 
     def still(less: Drawn) -> bool:
-        gone = plays("rust", less.prologue, less.asked, together=less.together)
+        gone = plays(less.prologue, less.asked, together=less.together)
         return wants in _broken(gone)
 
     return fewest(one, still), went.wrong, went
-
-
-def _differs(one: Drawn) -> tuple[int, str, str, Went, Went] | None:
-    """The first request the two daemons answer otherwise."""
-    python = plays("python", one.prologue, one.asked)
-    rust = plays("rust", one.prologue, one.asked)
-    for at, (left, right) in enumerate(zip(python.answers, rust.answers, strict=True)):
-        if left == right:
-            continue
-        if not _is_meant(one.asked[at].method, python, rust, at):
-            return at, left, right, python, rust
-        if left == "unasked":
-            # Nor was the other asked anything after it.
-            break
-    return None
-
-
-def compared(one: Drawn, *, shrinks: bool) -> tuple[Drawn, list[str], Went | None]:
-    """What the two daemons answer otherwise each time they are asked."""
-    first = _differs(one)
-    if first is None:
-        return one, [], None
-    at, left, right, python, rust = first
-    method = one.asked[at].method
-    one = one.but(one.asked[: at + 1])
-    for _ in range(AGAIN):
-        found = _differs(one)
-        if found is None or found[:3] != (at, left, right):
-            return one, [f"UNSTEADY {method}: python {left}, rust {right}"], rust
-
-    def still(less: Drawn) -> bool:
-        if less.asked[-1] != one.asked[-1]:
-            return False
-        found = _differs(less)
-        return found is not None and found[:3] == (len(less.asked) - 1, left, right)
-
-    told = [f"{one.answers[at]} {one.said[at][:200]!r}" for one in (python, rust)]
-    said = f"{method}: python {told[0]}, rust {told[1]}"
-    return (fewest(one, still, 25) if shrinks else one), [said], rust
 
 
 def main() -> int:
@@ -239,7 +138,6 @@ def main() -> int:
     parser.add_argument("--many", type=int, default=90)
     parser.add_argument("--most", type=int, default=12, help="requests of a sequence")
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--oracle", action="store_true")
     parser.add_argument("--again", type=Path, help="a file of sequences that were said")
     parser.add_argument("--whole", action="store_true", help="make no sequence shorter")
     parser.add_argument("--found", type=Path, help="where what is found is kept too")
@@ -258,14 +156,13 @@ def main() -> int:
             for one in kept
         ]  # fmt: skip
     else:
-        chosen = drawn(seed, asked.many, asked.most, oracle=asked.oracle)
-    does = compared if asked.oracle else checked
+        chosen = drawn(seed, asked.many, asked.most)
     began, wrong = time.monotonic(), 0
     codes: Counter[str] = Counter()
     took_in: Counter[str] = Counter()
     slow: Counter[str] = Counter()
     with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
-        waiting = [pool.submit(does, one, shrinks=not asked.whole) for one in chosen]
+        waiting = [pool.submit(checked, one, shrinks=not asked.whole) for one in chosen]
         for one in concurrent.futures.as_completed(waiting):
             least, whys, went = one.result()
             if went is not None:

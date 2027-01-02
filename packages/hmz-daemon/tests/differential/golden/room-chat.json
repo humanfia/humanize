@@ -72,8 +72,8 @@
   },
   {
    "error": {
-    "code": -32603,
-    "message": "Something went wrong here: [Errno 13] Permission denied: '<root>/data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl'"
+    "code": 503,
+    "message": "The record of chat <stamp 1> cannot be written: Permission denied."
    },
    "method": "chat.rename",
    "params": {

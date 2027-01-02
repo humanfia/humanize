@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from . import case, puts
+from . import case
 from .chat import AGENT, ended, standin, waits
 from .epic import attached, rests
 
 if TYPE_CHECKING:
     from sides import Session, Side
 
-    from . import Meant
 
-#: A flow that is ended between two turns, and writes down what it could do after that. Python
-#: cancels a flow that is forced twice, the second time perhaps as it unwinds: this one goes on.
+#: A flow that is ended between two turns, and writes down what it could do after that. One that is
+#: forced twice, the second time perhaps as it unwinds, goes on.
 UNWINDS = '''
 import asyncio
 import contextlib
@@ -87,54 +86,6 @@ description = "Goes on until it is ended."
 """
 
 
-#: Why Rust says of a flow that was forced what Python says of one that was stopped alone.
-STOPPING = "an epic is stopping until it has ended, forced or not"
-#: Why there is no turn of the conversation that Python lets a forced flow open.
-NO_MORE = "whoever forces an epic wants no more spent, by any conversation of it"
-_EPIC = r"/files/data/hmz/epics/<root>-project/<stamp 1>"
-_TALK = r"projects/<root>-project/<uuid 1>\.jsonl/text"
-
-
-def _is_another(said: dict[str, Any]) -> bool:
-    return said.get("key") == "<agent 1>/2" or said.get("session") == "<uuid 2>"
-
-
-def _without(said: Any) -> object:
-    """What was heard or told of the first conversation alone, and of the epic after it."""
-    left = [one for one in said if not _is_another(one)]
-    before = max(
-        (one.get("seq", 0) for one in left if one.get("type") != "ended"), default=0
-    )
-    return [
-        one | {"seq": before + 1} if one.get("type") == "ended" else one for one in left
-    ]
-
-
-def _refused() -> dict[str, Meant]:
-    """What there is of the turn of another conversation in Python, and is not in Rust."""
-    why = "SessionError: <agent 1> was stopped"
-    # Its session is the second told of, and the ids of the first one's turn come after.
-    named = puts(*((f"<uuid {one + 1}>", f"<uuid {one}>") for one in (2, 3, 4)))
-    opened = r'\{"(?:t":"session|event": "opened)"[^\n]*<uuid 2>[^\n]*\n'
-    spent = puts((opened, ""), ('"output_tokens": 14', '"output_tokens": 7'))
-    return {
-        r"/calls/4/found/1": (NO_MORE, why),
-        rf"{_EPIC}/epic\.jsonl/text": (NO_MORE, spent),
-        rf"{_EPIC}/resume\.jsonl/text": (
-            NO_MORE,
-            puts((opened, ""), ("did: more", why)),
-        ),
-        rf"{_EPIC}/sessions/claude/(\.kept/<hex 4>/)?{_TALK}": (NO_MORE, named),
-        rf"{_EPIC}/sessions/claude/projects/<root>-project/<uuid 2>\.jsonl": (
-            NO_MORE,
-            "<absent>",
-        ),
-        r"/heard/(heard|standin)\.log": (NO_MORE, _without),
-        r"/told/0/records": (NO_MORE, _without),
-        r"/told/0/stands/usage/usage/output_tokens": (NO_MORE, "7"),
-    }
-
-
 def going(on: Side, *, another: bool = False) -> tuple[Session, str]:
     """An epic whose flow waits, and has a last turn of the conversation it has or of `another`."""
     on.program("claude", standin())
@@ -176,7 +127,7 @@ def as_its_host_closes(on: Side) -> None:
     left(on)
 
 
-@case(drives=True, differs={r"/calls/4/result/state": (STOPPING, "stopping")})
+@case(drives=True)
 def as_it_is_forced(on: Side) -> None:
     client, sub = going(on)
     client.call("epic.force", sub=sub)
@@ -188,9 +139,9 @@ def as_it_is_forced(on: Side) -> None:
     rests(client, sub)
 
 
-@case(drives=True, differs=_refused())
+@case(drives=True)
 def with_another_conversation(on: Side) -> None:
-    """Python lets one that is opened after the force have a turn."""
+    """One that is opened after the force has no turn either."""
     client, sub = going(on, another=True)
     client.call("epic.force", sub=sub)
     unwinds(on)

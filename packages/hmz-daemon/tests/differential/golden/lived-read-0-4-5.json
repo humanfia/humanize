@@ -4318,7 +4318,7 @@
       "pool": "compute",
       "schema": {
        "additionalProperties": false,
-       "description": "This Mac's Apple containers, and how much of the Mac they may have between them.\n\nThe fields `runtimes.apple-container.<name>` has always held, each as it always has: a\nsettings file written for an earlier hmz reads the same.\n\nAttributes:\n  image: What a container is started from where the flow says nothing; \"\" for\n    :data:`IMAGE`.\n  run_args: What else `container run` is told.\n  cpus: How many CPUs its containers may be given all told, or 0 for as many as the Mac\n    has.\n  memory: How many bytes of memory, likewise.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed` for every runtime of Apple's.",
+       "description": "This Mac's Apple containers, and how much of the Mac they may have between them.\n\nThe fields `machines.apple-container.<name>` has always held, each as it always has: a\nsettings file written for an earlier hmz reads the same.\n\nAttributes:\n  image: What a container is started from where the flow says nothing; \"\" for\n    :data:`IMAGE`.\n  run_args: What else `container run` is told.\n  cpus: How many CPUs its containers may be given all told, or 0 for as many as the Mac\n    has.\n  memory: How many bytes of memory, likewise.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed` for every runtime of Apple's.",
        "properties": {
         "cpus": {
          "default": 0.0,
@@ -4398,7 +4398,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A docker daemon a container may be started on, and what it may hand out.\n\nWhat `runtimes.docker.<name>` keeps, each key as Humanize has always kept it, and read\nwith the same checks.\n\nAttributes:\n  endpoint: Where the daemon is: `local` for whatever `docker` here reaches,\n    `unix:///path.sock`, `tcp://host:port`, `ssh://[user@]host[:port]`, `ssh:<name>` for\n    the stored ssh runtime of that name, or `context:<name>` for a docker context.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  container: A container already running on the daemon, by name or id, that every\n    environment put here works in -- never started, counted, taken down or stopped\n    here -- or \"\" for a container of its own per environment.\n  exec_user: The `UID[:GID]` every command in an environment's container runs as, or \"\"\n    for the container's own user.\n  exec_env: `NAME=VALUE` variables every such command runs with.\n  exec_wrapper: The words of a program in the container every such command runs under,\n    which runs the command it is given after them.\n  image: What a container is started from where the flow says nothing.\n  runtime: The OCI runtime to start a container under, e.g. `nvidia`, or \"\" for the\n    daemon's default.\n  run_args: What else `docker run` is told.\n  name_prefix: What the name of a container it starts begins with, before the role's\n    name and 8 hex digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs it may hand out, or 0 for as many as it has.\n  memory: How many bytes of memory, or 0 for as many as it has.\n  gpus: The GPUs it may hand out, by device id -- `(\"0\", \"1\")` -- or none.\n  gpu_memory: How many bytes each of those GPUs has, or 0 for unsaid.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed`: kept beside the rest by Humanize's store.",
+       "description": "A docker daemon a container may be started on, and what it may hand out.\n\nWhat `machines.docker.<name>` keeps, each key as Humanize has always kept it, and read\nwith the same checks.\n\nAttributes:\n  endpoint: Where the daemon is: `local` for whatever `docker` here reaches,\n    `unix:///path.sock`, `tcp://host:port`, `ssh://[user@]host[:port]`, `ssh:<name>` for\n    the stored ssh runtime of that name, or `context:<name>` for a docker context.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  container: A container already running on the daemon, by name or id, that every\n    environment put here works in -- never started, counted, taken down or stopped\n    here -- or \"\" for a container of its own per environment.\n  exec_user: The `UID[:GID]` every command in an environment's container runs as, or \"\"\n    for the container's own user.\n  exec_env: `NAME=VALUE` variables every such command runs with.\n  exec_wrapper: The words of a program in the container every such command runs under,\n    which runs the command it is given after them.\n  image: What a container is started from where the flow says nothing.\n  runtime: The OCI runtime to start a container under, e.g. `nvidia`, or \"\" for the\n    daemon's default.\n  run_args: What else `docker run` is told.\n  name_prefix: What the name of a container it starts begins with, before the role's\n    name and 8 hex digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs it may hand out, or 0 for as many as it has.\n  memory: How many bytes of memory, or 0 for as many as it has.\n  gpus: The GPUs it may hand out, by device id -- `(\"0\", \"1\")` -- or none.\n  gpu_memory: How many bytes each of those GPUs has, or 0 for unsaid.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed`: kept beside the rest by Humanize's store.",
        "properties": {
         "container": {
          "advanced": true,
@@ -4610,7 +4610,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.\n\nThe fields a runtime under `runtimes.slurm.<name>` has always had, read as they were.\n\nAttributes:\n  partition: The partition a job is submitted to, or \"\" for the cluster's default.\n  account: The account a job is charged to, or \"\" for the user's default.\n  qos: Its quality of service, or \"\" for the default.\n  time: How long a job may run, as `--time` takes it, or \"\" for the partition's default.\n  constraint: The node features a job needs, as `--constraint` takes them, or \"\".\n  python: Accepted and not used: `coganchor` needs no Python on a node. If set,\n    absolute or under `~/`.\n  via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge\n    to a job's node itself.\n  run_args: What else `sbatch` is told.\n  cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.\n  memory: How many bytes of memory, likewise.\n  max_jobs: How many jobs it may have at once, waiting or running, or 0 for no limit.\n  max_wait: How many seconds a job may wait for a node before the environment is given\n    up on, or 0 for as long as it waits.\n  made: How it was made, which is `typed`.",
+       "description": "A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.\n\nThe settings of a runtime under `machines.slurm.<name>`. A `python` or a `via` saved in one\nsays nothing, and is read as if it were not there.\n\nAttributes:\n  partition: The partition a job is submitted to, or \"\" for the cluster's default.\n  account: The account a job is charged to, or \"\" for the user's default.\n  qos: Its quality of service, or \"\" for the default.\n  time: How long a job may run, as `--time` takes it, or \"\" for the partition's default.\n  constraint: The node features a job needs, as `--constraint` takes them, or \"\".\n  run_args: What else `sbatch` is told.\n  cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.\n  memory: How many bytes of memory, likewise.\n  max_jobs: How many jobs it may have at once, waiting or running, or 0 for no limit.\n  max_wait: How many seconds a job may wait for a node before the environment is given\n    up on, or 0 for as long as it waits.\n  made: How it was made, which is `typed`.",
        "properties": {
         "account": {
          "default": "",
@@ -4677,13 +4677,6 @@
          "title": "Partition",
          "type": "string"
         },
-        "python": {
-         "default": "",
-         "label": "Python",
-         "order": 9,
-         "title": "Python",
-         "type": "string"
-        },
         "qos": {
          "default": "",
          "label": "Quality of service",
@@ -4706,13 +4699,6 @@
          "label": "Time limit",
          "order": 3,
          "title": "Time",
-         "type": "string"
-        },
-        "via": {
-         "default": "srun",
-         "label": "Via",
-         "order": 11,
-         "title": "Via",
          "type": "string"
         }
        },
@@ -4865,7 +4851,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A docker swarm a service may be created on, and what its tasks may hold of it.\n\nExactly what `runtimes.swarm.<name>` has always held, read and refused as it always was,\nbut for what is Humanize's own -- the workdir and the fallback list -- which never reaches\na driver.\n\nAttributes:\n  endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,\n    else the daemon of one that does, spelled as a docker runtime's is.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  image: What a task is started from where the flow says nothing.\n  run_args: What else `docker service create` is told.\n  name_prefix: What a service's name begins with, before the role's name and 8 hex\n    digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs its tasks may reserve all told, or 0 for as many as its nodes have.\n  memory: How many bytes of memory, likewise.\n  gpu_resource: The generic resource its nodes advertise their GPUs as, or \"\" for none.\n  constraints: Where its tasks may be placed, as `--constraint` takes each.\n  max_tasks: How many tasks it may run at once, or 0 for no limit.\n  nodes: How a node is reached, by its host name, where it is not `ssh://<its address>`:\n    a saved ssh runtime's name, or an ssh destination `[user@]host[:port]`.\n  made: How it was made: `typed`, as every swarm runtime is.",
+       "description": "A docker swarm a service may be created on, and what its tasks may hold of it.\n\nExactly what `machines.swarm.<name>` has always held, read and refused as it always was,\nbut for what is Humanize's own -- the workdir and the fallback list -- which never reaches\na driver.\n\nAttributes:\n  endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,\n    else the daemon of one that does, spelled as a docker runtime's is.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  image: What a task is started from where the flow says nothing.\n  run_args: What else `docker service create` is told.\n  name_prefix: What a service's name begins with, before the role's name and 8 hex\n    digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs its tasks may reserve all told, or 0 for as many as its nodes have.\n  memory: How many bytes of memory, likewise.\n  gpu_resource: The generic resource its nodes advertise their GPUs as, or \"\" for none.\n  constraints: Where its tasks may be placed, as `--constraint` takes each.\n  max_tasks: How many tasks it may run at once, or 0 for no limit.\n  nodes: How a node is reached, by its host name, where it is not `ssh://<its address>`:\n    a saved ssh runtime's name, or an ssh destination `[user@]host[:port]`.\n  made: How it was made: `typed`, as every swarm runtime is.",
        "properties": {
         "constraints": {
          "default": [],
@@ -5203,7 +5189,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "at": "<repo>/packages/hmz-drivers/acp",
       "dependencies": [],
       "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
       "environment": true,
@@ -5229,7 +5215,7 @@
       "aliases": [
        "antigravity"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "at": "<repo>/packages/hmz-drivers/agy",
       "dependencies": [],
       "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
       "environment": true,
@@ -5266,7 +5252,7 @@
       "aliases": [
        "claude-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "at": "<repo>/packages/hmz-drivers/claude",
       "dependencies": [],
       "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
       "environment": true,
@@ -5299,7 +5285,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "at": "<repo>/packages/hmz-drivers/codex",
       "dependencies": [],
       "description": "OpenAI's coding agent, driven through its app server.",
       "environment": true,
@@ -5328,7 +5314,7 @@
       "aliases": [
        "cursor-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "at": "<repo>/packages/hmz-drivers/cursor_agent",
       "dependencies": [],
       "description": "Cursor's coding agent on the command line, one print run a turn.",
       "environment": true,
@@ -5354,7 +5340,7 @@
       "aliases": [
        "devin-cli"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "at": "<repo>/packages/hmz-drivers/devin",
       "dependencies": [],
       "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
       "environment": true,
@@ -5382,7 +5368,7 @@
       "aliases": [
        "deepseek-harness"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "at": "<repo>/packages/hmz-drivers/dsh",
       "dependencies": [
        "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
        "python-dotenv>=1.2.3"
@@ -5419,7 +5405,7 @@
       ],
       "description": "A stand-in coding agent CLI that answers with what it was told.",
       "environment": true,
-      "error": "ValueError: echo_cli_driver:EchoCliDriver will not load: ModuleNotFoundError: No module named 'hmz.model'",
+      "error": "the harness driver echo-cli cannot be loaded: echo_cli_driver:EchoCliDriver will not load: ModuleNotFoundError: No module named 'hmz.model'",
       "id": "echo-cli",
       "installed": {
        "commit": "",
@@ -5450,7 +5436,7 @@
        "grok-build",
        "grokbuild"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "at": "<repo>/packages/hmz-drivers/grok",
       "dependencies": [],
       "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
       "environment": true,
@@ -5482,7 +5468,7 @@
       "aliases": [
        "kimi-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "at": "<repo>/packages/hmz-drivers/kimi",
       "dependencies": [
        "websockets>=17.4,<18"
       ],
@@ -5510,7 +5496,7 @@
        "fork"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "at": "<repo>/packages/hmz-drivers/litellm",
       "dependencies": [
        "litellm>=1.105",
        "boto3>=1.43.1,<2"
@@ -5542,7 +5528,7 @@
        "minimax",
        "minimax-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "at": "<repo>/packages/hmz-drivers/mcode",
       "dependencies": [],
       "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
       "environment": true,
@@ -5571,7 +5557,7 @@
        "mimocode",
        "mimo-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "at": "<repo>/packages/hmz-drivers/mimo",
       "dependencies": [],
       "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
       "environment": true,
@@ -5601,7 +5587,7 @@
       "aliases": [
        "oh-my-pi"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "at": "<repo>/packages/hmz-drivers/omp",
       "dependencies": [],
       "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
       "environment": true,
@@ -5627,7 +5613,7 @@
        "fork-in-place"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "at": "<repo>/packages/hmz-drivers/opencode",
       "dependencies": [],
       "description": "opencode, driven one `opencode run` per turn.",
       "environment": true,
@@ -5655,7 +5641,7 @@
        "ask-user-hook"
       ],
       "aliases": [],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "at": "<repo>/packages/hmz-drivers/pi",
       "dependencies": [],
       "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
       "environment": true,
@@ -5685,7 +5671,7 @@
       "aliases": [
        "qwen-code"
       ],
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "at": "<repo>/packages/hmz-drivers/qwen",
       "dependencies": [],
       "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
       "environment": true,
@@ -5730,7 +5716,7 @@
     ],
     "description": "A stand-in coding agent CLI that answers with what it was told.",
     "environment": true,
-    "error": "ValueError: echo_cli_driver:EchoCliDriver will not load: ModuleNotFoundError: No module named 'hmz.model'",
+    "error": "the harness driver echo-cli cannot be loaded: echo_cli_driver:EchoCliDriver will not load: ModuleNotFoundError: No module named 'hmz.model'",
     "id": "echo-cli",
     "installed": {
      "commit": "",
@@ -5761,7 +5747,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<repo>/packages/hmz-drivers/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -5783,7 +5769,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<repo>/packages/hmz-drivers/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -5806,7 +5792,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<repo>/packages/hmz-drivers/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -5854,7 +5840,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<repo>/packages/hmz-drivers/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -5877,7 +5863,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<repo>/packages/hmz-drivers/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -5900,7 +5886,7 @@
       "verse": ""
      },
      {
-      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<repo>/packages/hmz-drivers/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -6275,10 +6261,10 @@
      "codex": "install codex, then reopen Humanize",
      "cursor-agent": "install cursor-agent, then reopen Humanize",
      "devin": "install devin, then reopen Humanize",
-     "dsh": "DeepSeek Harness is not installed; run: uv pip install --python <python> 'deepseek-harness-sdk>=0.2.3a3,<0.2.4' 'python-dotenv>=1.2.3'; then reopen hmz",
+     "dsh": "install dsh, then reopen Humanize",
      "grok": "install grok, then reopen Humanize",
-     "kimi": "Kimi Code is installed, but the websockets package is not; run: uv pip install --python <python> 'websockets>=17.4,<18'; then reopen hmz",
-     "litellm": "litellm is not installed; run: uv pip install --python <python> 'litellm>=1.105'; then reopen hmz",
+     "kimi": "install kimi, then reopen Humanize",
+     "litellm": "install litellm, then reopen Humanize",
      "mcode": "install mcode, then reopen Humanize",
      "mimo": "install mimo, then reopen Humanize",
      "mine": "install mine, then reopen Humanize",
@@ -15285,7 +15271,8 @@
      "docker",
      "swarm",
      "apple-container",
-     "slurm"
+     "slurm",
+     "skybox"
     ],
     "installable": {},
     "swarms": []
@@ -18873,8 +18860,12 @@
    "case": "not as it was",
    "found": {
     "data/hmz/epics/<root>-project/.picking": "new, -rw-------",
+    "data/hmz/flowverses/more/installed/other": "drwxr-xr-x to drwx------",
+    "data/hmz/flowverses/theirs/installed/inner": "drwxr-xr-x to drwx------",
     "run/hmz/backup/own/.git/FETCH_HEAD": "written",
     "run/hmz/backup/own/.git/logs/HEAD": "written",
+    "run/hmz/coganchor.json": "written",
+    "run/hmz/coganchor.sock": "srwxr-xr-x to srw-------",
     "run/hmz/daemon.json": "gone",
     "run/hmz/daemon.sock": "gone",
     "run/hmz/hosts/00.json": "gone",
@@ -18887,14 +18878,19 @@
     "run/hmz/hosts/07.json": "gone",
     "run/hmz/hosts/08.json": "gone",
     "run/hmz/hosts/09.json": "gone",
-    "run/hmz/name": "new, -rw-------"
+    "run/hmz/name": "new, -rw-------",
+    "run/hmz/node.json": "new, -rw-------",
+    "run/hmz/node.json.lock": "new, -rw-------",
+    "run/hmz/node.log": "new, -rw-------",
+    "run/hmz/node.sock": "new, srw-------",
+    "state/hmz/machine-id": "new, -rw-------"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 26>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 27>/.git/index": "written",
+    "data/hmz/flowverses/more/clones/<hex 26>/.git/index": "as it was",
+    "data/hmz/flowverses/theirs/clones/<hex 27>/.git/index": "as it was",
     "project/.git/index": "as it was",
     "run/hmz/backup/own/.git/index": "written",
     "run/hmz/pinned/<hex 28>/<hex 16>/.git/index": "as it was",
@@ -18907,12 +18903,6 @@
   "data/hmz/epics/<root>-project/.picking": {
    "mode": "0o600",
    "text": ""
-  },
-  "data/hmz/flowverses/more/clones/<hex 26>/.git/index": {
-   "bytes": 489
-  },
-  "data/hmz/flowverses/theirs/clones/<hex 27>/.git/index": {
-   "bytes": 579
   }
  },
  "told": []

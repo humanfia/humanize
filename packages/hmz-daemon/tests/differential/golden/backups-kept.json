@@ -113,6 +113,20 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": 400,
+    "message": "No backup target is named no."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 2>",
+    "to": [
+     "no"
+    ]
+   },
+   "session": "test"
+  },
+  {
    "case": "commits",
    "found": [
     "Back up epic <stamp 1> (manual) hmz"
@@ -164,9 +178,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -449,7 +463,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"at https://[redacted]@host/x\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [\n      {\n        \"name\": \"out.txt\",\n        \"size\": 4,\n        \"digest\": \"<hex 2>\"\n      }\n    ],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"at https://[redacted]@host/x\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [\n      {\n        \"name\": \"out.txt\",\n        \"size\": 4,\n        \"digest\": \"<hex 2>\"\n      }\n    ],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   }
  },
  "told": []

@@ -920,15 +920,6 @@
      "type": "unsaid"
     },
     {
-     "by": "test",
-     "client": "c1",
-     "key": "<agent 1>/1",
-     "run": 1,
-     "seq": 19,
-     "text": "for the next",
-     "type": "said"
-    },
-    {
      "agent": "<agent 1>",
      "at": "<float>",
      "cli": "claude",
@@ -940,13 +931,22 @@
      "money": "",
      "mono": "<float>",
      "run": 1,
-     "seq": 20,
+     "seq": 19,
      "session": "<agent 1>/1",
      "spent": {},
      "text": "wait\n\nfor the next",
      "tokens": {},
      "type": "event",
      "whose": ""
+    },
+    {
+     "by": "test",
+     "client": "c1",
+     "key": "<agent 1>/1",
+     "run": 1,
+     "seq": 20,
+     "text": "for the next",
+     "type": "said"
     },
     {
      "agent": "<agent 1>",
@@ -1313,15 +1313,6 @@
      "type": "unsaid"
     },
     {
-     "by": "test",
-     "client": "c1",
-     "key": "<agent 1>/1",
-     "run": 1,
-     "seq": 19,
-     "text": "for the next",
-     "type": "said"
-    },
-    {
      "agent": "<agent 1>",
      "at": "<float>",
      "cli": "claude",
@@ -1333,13 +1324,22 @@
      "money": "",
      "mono": "<float>",
      "run": 1,
-     "seq": 20,
+     "seq": 19,
      "session": "<agent 1>/1",
      "spent": {},
      "text": "wait\n\nfor the next",
      "tokens": {},
      "type": "event",
      "whose": ""
+    },
+    {
+     "by": "test",
+     "client": "c1",
+     "key": "<agent 1>/1",
+     "run": 1,
+     "seq": 20,
+     "text": "for the next",
+     "type": "said"
     },
     {
      "agent": "<agent 1>",

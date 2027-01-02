@@ -10,7 +10,6 @@ time limit shorter than that, so that it is given up instead, and nothing here w
 from __future__ import annotations
 
 import json
-import re
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -37,30 +36,6 @@ WORDS = {
     "odd": "Something else went wrong.",
 }
 
-
-#: Python calls each route a turn goes on to an agent of its own, by a name nobody gave.
-def one_name(said: str) -> object:
-    """A record of Python's, each session of it opened by the agent the record begins with."""
-    name = re.search(r'"name": "(<agent \d+>)"', said.partition("\n")[0])
-    if name is None:
-        return None
-    opened = r'(?m)^(\{"event": "opened", "at": "<time>", "agent": ")[^"]+'
-    return re.sub(
-        opened + r'(", .*"name": ")(?:<agent \d+>|\w+)(?=-)',
-        rf"\g<1>{name[1]}\g<2>{name[1]}",
-        said,
-    )
-
-
-NAMED = {
-    r"/files/data/hmz/(epics|chats)/<root>-project/<stamp \d+>/(epic|chat)\.jsonl/text": (
-        (
-            "the record says the agent's name (`opened.agent` of epic-record.schema.json), which "
-            "is one wherever its turns go, where Python names stand-ins nothing else knows"
-        ),
-        one_name,
-    )
-}
 
 #: What the stand-in does before it answers, beside what every other one does.
 FAILS = f"""
@@ -248,7 +223,7 @@ def goes(
     rests(client, sub)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def fall_over(on: Side) -> None:
     """Each way a first member fails, and the next that takes the turn, and the one after."""
     ways = ("throttled", "spent", "refused", "retired", "crashed", "killed", "odd")
@@ -266,7 +241,7 @@ def fall_over(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def a_limit_that_says_when_it_is_over(on: Side) -> None:
     """Whenever it says it is over, one rate-limited is left for as long as any other is."""
     names = ("claude/m-over", "claude/m-resets")
@@ -277,7 +252,7 @@ def a_limit_that_says_when_it_is_over(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def by_every_strategy(on: Side) -> None:
     """What each strategy picks, of members that all answer."""
     prices = on.root / "cache/hmz/prices.json"
@@ -315,7 +290,7 @@ def by_every_strategy(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def nested(on: Side) -> None:
     """A nous that names others: the edges of each failure, and where each goes after."""
     on.settings(
@@ -341,7 +316,7 @@ def as_accounts() -> None:
         )
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def two_accounts(on: Side) -> None:
     """An account that fails is gone on from as the next, at the same model."""
     as_accounts()
@@ -355,7 +330,7 @@ def two_accounts(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def all_spent(on: Side) -> None:
     """Nowhere left: the turn fails as the last of them did, and so does the next."""
     on.settings(
@@ -387,7 +362,7 @@ def chatted(on: Side, agent: str, *turns: Callable[[Session], object] | str) -> 
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def of_a_chat(on: Side) -> None:
     """A chat goes on elsewhere as an epic does, and says so to who has it."""
     first = "claude/m-refused"
@@ -397,7 +372,7 @@ def of_a_chat(on: Side) -> None:
     chatted(on, first, "two", clears, "three")
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def of_a_chat_at_a_nous(on: Side) -> None:
     """One had with a nous by its name, which begins at another rung and then elsewhere."""
     on.settings('[nous.v]\ngraph = ["claude/m-refused:high", "claude/m-good"]\n')

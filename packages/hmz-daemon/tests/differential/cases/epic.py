@@ -9,9 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE
 
-from . import case, puts, why_ended
+from . import case
 from .chat import AGENT, holds, standin, waits
-from .flows import NO_VALUES
 
 if TYPE_CHECKING:
     from sides import Session, Side
@@ -202,21 +201,7 @@ def of_a_chat(on: Side) -> None:
     client.call("epic.start", sub=sub, flow_env="://invalid")
 
 
-@case(
-    differs={
-        r"/calls/8/error/message": (
-            (
-                "params refused are told by path and message, without the values, "
-                "which may be secrets"
-            ),
-            NO_VALUES,
-        ),
-        r"/calls/7/error/message": (
-            "REQ-DAEMON-013: a `LocalEnv` role may be given an environment, and is listed",
-            puts(("are none$", "are 'workspace'")),
-        ),
-    }
-)
+@case()
 def refused(on: Side) -> None:
     client = on.start()
     where, one = str(on.project), flows(on)
@@ -270,19 +255,7 @@ async def means(task, *, agents, envs, params, ctx):
 '''
 
 
-@case(
-    differs={
-        r"/calls/2/error/message": (
-            "REQ-DAEMON-012: the refusal names the agent the flow's author suggests",
-            puts(
-                (
-                    "$",
-                    "; its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
-                )
-            ),
-        )
-    }
-)
+@case()
 def unfilled(on: Side) -> None:
     client = on.start()
     at = on.project / "means"
@@ -299,18 +272,7 @@ def unfilled(on: Side) -> None:
     client.call("epic.status", sub=sub)
 
 
-@case(
-    differs={
-        **why_ended(1, "budget: works:works: its budget's duration is spent"),
-        **why_ended(
-            3,
-            "crashed: Traceback (most recent call last):\n  <frames>\n"
-            '  File "<root>/project/works/__init__.py", line 40, in works\n'
-            '    raise ValueError("no such thing")\nValueError: no such thing',
-        ),
-        **why_ended(4, "failed: FlowNotFound: it could not"),
-    }
-)
+@case()
 def ends(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -468,25 +430,7 @@ def told_everything(on: Side) -> None:
     on.says("profiled", profiled)
 
 
-def of_both(said: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What a run holds whose role took `beside`, told of one whose role took the workspace."""
-    (one,) = said
-    there = {key: f"{one[key]}/beside" for key in ("id", "workdir")}
-    return [{**one, **there}, {**one, "declared": []}]
-
-
-@case(
-    differs={
-        r"/calls/5/found/0": (
-            "a flow runs where its `flow_env` is, and in Python where the epic is",
-            "beside",
-        ),
-        r"/told/0/stands/envs/envs": (
-            "such a role is where its flow is, the workspace held beside it",
-            of_both,
-        ),
-    }
-)
+@case()
 def elsewhere(on: Side) -> None:
     """A flow whose own environment is another directory of this machine."""
     on.program("claude", standin())
@@ -525,33 +469,14 @@ def of_its_workspace(on: Side) -> None:
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
     on.stop()
-    # Rust loads it once more where it is to run, and logs what it prints then: beside the record of
-    # the run where there is one by the time that it is read, and in the daemon's log before.
+    # It is loaded once more where it is to run, which logs what it prints then: beside the record
+    # of the run where there is one by the time that it is read, and in the daemon's log before.
     for log in on.data.glob("hmz/epics/*/*/host.log"):
         if log.read_text() == "hmz-daemon: imported\n":
             log.unlink()
 
 
-#: What a run comes to whose flow cannot be run where it is to be, and in Python never was.
-UNOPENED = "a flow runs where its `flow_env` is, which Python never opened"
-
-
-@case(
-    differs={
-        r"/(calls/3/result(/ended)?|told/0/stands/run)/epic": (UNOPENED, ""),
-        r"/files/data/hmz/epics/.*": (UNOPENED, "<absent>"),
-        r"/told/0/records/3/result": (UNOPENED, "null"),
-        r"/(calls/3/result/ended|told/0/records/3)/how": (UNOPENED, "refused"),
-        r"/(calls/3/result/ended|told/0/records/3)/error": (
-            UNOPENED,
-            "EnvConnectionError",
-        ),
-        r"/(calls/3/result/ended|told/0/records/3)/why": (
-            UNOPENED,
-            r"could not reach lab over the ssh driver: .* \(ssh: no route to it\)",
-        ),
-    }
-)
+@case()
 def of_no_environment(on: Side) -> None:
     """A flow that prints as it is imported, and whose own environment cannot be opened."""
     on.settings('[machines.ssh.lab]\nhost = "lab.example"\n')

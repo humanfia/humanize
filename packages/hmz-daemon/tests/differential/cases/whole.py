@@ -11,14 +11,13 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, REPO, environments, programs
 
-from . import case, why_ended
+from . import case
 from .chat import AGENT, standin
 from .epic import attached, rests
 
 if TYPE_CHECKING:
     from sides import Session, Side
 
-    from . import Meant
 
 MCODE_AGENT = "mcode/custom_provider:gateway/minimax-stand-in"
 
@@ -194,8 +193,6 @@ def cli(on: Side) -> int:
 
 def driver(on: Side) -> int:
     """The process the driver of that CLI runs in: where it has none of its own, the CLI."""
-    if on.side == "python":
-        return cli(on)
     found = []
     every, none = programs(), (0, list[str]())
     for pid, said in environments():
@@ -264,14 +261,7 @@ def failing(on: Side) -> None:
     talked(on, "fails")
 
 
-@case(
-    drives=True,
-    differs=why_ended(
-        1,
-        "failed: HarnessUnrecoverable: "
-        "Command 'claude' returned non-zero exit status 1. no more",
-    ),
-)
+@case(drives=True)
 def failed(on: Side) -> None:
     """One the flow does not get over, which the run ends by."""
     talked(on, "fails for good")
@@ -294,16 +284,12 @@ def ends(on: Side, does: str) -> None:
     on.says("still running", left(on))
 
 
-# What an interrupted turn is told as beside its end.
-CHANCE = "whether a turn is told as being cut off before it is over is a matter of time"
-
-
-@case(drives=True, unrecorded=CHANCE)
+@case(drives=True)
 def stopped(on: Side) -> None:
     ends(on, "epic.stop")
 
 
-@case(drives=True, unrecorded=CHANCE)
+@case(drives=True)
 def forced(on: Side) -> None:
     ends(on, "epic.force")
 
@@ -313,23 +299,7 @@ def cli_killed(on: Side) -> None:
     lost(on, AGENT, "waits", cli)
 
 
-def apart(harness: str, session: str) -> dict[str, Meant]:
-    """What is told where a driver of its own is killed: in Python it is the CLI that is."""
-    return {
-        r"/told/0/records/\d+/text": (
-            (
-                "the harness is lost with its driver, and not killed; how long is "
-                "waited is drawn, up to a second"
-            ),
-            (
-                rf"{harness} lost the connection; reopening and resuming {session}; "
-                r"trying again in [01]s \(1 of 1\)"
-            ),
-        )
-    }
-
-
-@case(drives=True, differs=apart("claude", "<uuid 1>"))
+@case(drives=True)
 def driver_killed(on: Side) -> None:
     lost(on, AGENT, "waits", driver)
 
@@ -344,6 +314,6 @@ def unforked_cli_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", cli)
 
 
-@case(drives=True, differs=apart("mcode", "mvs_stand_in"))
+@case(drives=True)
 def unforked_driver_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", driver)

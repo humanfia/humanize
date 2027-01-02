@@ -37,7 +37,7 @@
   {
    "error": {
     "code": 409,
-    "message": "./means:means needs an agent for 'coder', 'critic', 'judge'; specify each with -a ROLE=CLI/MODEL:EFFORT"
+    "message": "./means:means needs an agent for 'coder', 'critic', 'judge'; specify each with -a ROLE=CLI/MODEL:EFFORT; its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'"
    },
    "method": "epic.start",
    "params": {

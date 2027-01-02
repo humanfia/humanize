@@ -11,20 +11,14 @@ from typing import TYPE_CHECKING
 from records import Record, began, journal
 from sides import PATIENCE, Side
 
-from . import case, why_ended
+from . import case
 from .chat import AGENT, standin
 from .epic import attached, rests
-from .runs import DONE, KEPT, ONE, SPENT, TWO, by_the_other, made_by
+from .runs import DONE, ONE, SPENT, TWO
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-
-GIT = KEPT | made_by(
-    r"/calls/\d+/found/<host>/<root>-project/<stamp \d+>/manifest\.json"
-)
-#: Where it stands of all that :func:`holds` finds in a repository.
-HELD = r"/calls/\d+/found/files/<host>/[^/]+/<stamp \d+>/manifest\.json/said"
 
 #: A flow that takes a turn in a session, closes it, and ends as it is told to.
 WORKS = """
@@ -93,7 +87,7 @@ def went(epic: Path, many: int) -> None:
         time.sleep(0.05)
 
 
-@case(drives=True, differs=GIT)
+@case(drives=True)
 def kept(on: Side) -> None:
     own = repository(on, "own.git")
     on.settings(
@@ -118,6 +112,7 @@ def kept(on: Side) -> None:
     client.call("runs.backup", name=ONE, to=[1])
     client.call("runs.backup", name=TWO)
     client.call("runs.backup", name="none")
+    client.call("chat.backup", chat=TWO, to=["no"])
     on.says("commits", git(own, "log", "--format=%s %an", "main").splitlines())
     names = git(own, "ls-tree", "-r", "--name-only", "main").splitlines()
     files = {one: git(own, "show", f"main:{one}") for one in names}
@@ -146,15 +141,7 @@ def backed(record: Path) -> list[list[object]]:
     return sorted([one[n] for n in named] for one in said if one["event"] == "backed")
 
 
-@case(
-    drives=True,
-    differs=why_ended(
-        2,
-        "crashed: Traceback (most recent call last):\n  <frames>\n"
-        '  File "<root>/project/works/__init__.py", line 27, in works\n'
-        '    raise ValueError("no such thing")\nValueError: no such thing',
-    ),
-)
+@case(drives=True)
 def as_it_runs(on: Side) -> None:
     """An epic goes to each target as its policies say, whether it is done or fails."""
     on.program("claude", standin())
@@ -288,26 +275,16 @@ def whole(on: Side) -> list[Record]:
     return [epic, chat]
 
 
-@case(
-    drives=True,
-    unrecorded="needs both daemons",
-    differs={
-        **KEPT,
-        f"{HELD}/(python|machine)": (
-            "each side begins with a daemon of its own, and both take turns",
-            by_the_other,
-        ),
-    },
-)
+@case(drives=True)
 def shared(on: Side) -> None:
-    """Each daemon goes on with the repository, the clone and the home the other left, and back."""
+    """A daemon goes on with the repository, the clone and the home that one before it left."""
     own = repository(on, "own.git")
     on.settings(target("own", own))
     kept = whole(on)
     client = on.start()
 
     def backs_up(what: str) -> int:
-        """Backs both up, and says what that left: how many commits it made."""
+        """Backs each up, and says what that left: how many commits it made."""
         had = made()
         for one in kept:
             many = (one.at / one.own).read_text().count('"backed"')
@@ -323,37 +300,37 @@ def shared(on: Side) -> None:
         return int(git(own, "rev-list", "--count", "--all"))
 
     backs_up("first")
-    for turn in ("other", "back"):
-        client = on.swaps()
-        client.call("backups.epics", target="own")
-        # What has not changed is no commit, whichever daemon made the last.
-        assert backs_up(f"{turn}: unchanged") == 0
-        for one in kept:
-            one.says(SPENT)
-        assert backs_up(f"{turn}: changed") == len(kept)
-        stored = client.call("backups.epics", target="own")["epics"]
-        keys = {there["epic"]: there["key"] for there in stored}
-        for one in kept:
-            key = keys[one.at.name]
-            client.call("backups.pull", target="own", key=key)
-            shutil.rmtree(one.at)
-            said = client.call("backups.pull", target="own", key=key)
-            assert "error" not in said, said
-            client.call("runs.get", name=one.at.name)
-            client.call("chat.get", chat=one.at.name)
-            on.says("modes", modes(one.at))
-        backs_up(f"{turn}: brought in")
+    on.stop()
+    client = on.start()
+    client.call("backups.epics", target="own")
+    # What has not changed is no commit, whichever daemon made the last.
+    assert backs_up("unchanged") == 0
+    for one in kept:
+        one.says(SPENT)
+    assert backs_up("changed") == len(kept)
+    stored = client.call("backups.epics", target="own")["epics"]
+    keys = {there["epic"]: there["key"] for there in stored}
+    for one in kept:
+        key = keys[one.at.name]
+        client.call("backups.pull", target="own", key=key)
+        shutil.rmtree(one.at)
+        said = client.call("backups.pull", target="own", key=key)
+        assert "error" not in said, said
+        client.call("runs.get", name=one.at.name)
+        client.call("chat.get", chat=one.at.name)
+        on.says("modes", modes(one.at))
+    backs_up("brought in")
 
 
-@case(drives=True, unrecorded="needs both daemons")
+@case(drives=True)
 def together(on: Side) -> None:
-    """Two daemons, one of each, back up to one repository, and nothing of either is lost.
+    """Two daemons back up to one repository, and nothing of either is lost.
 
-    One of each at a time: a push that came second is made again, and only once.
+    One epic of each at a time: a push that came second is made again, and only once.
     """
     own = repository(on, "own.git")
     names = [f"2026010{n}T000000.000Z-aaaaaa" for n in range(1, 7)]
-    with Side("rust" if on.side == "python" else "python") as other:
+    with Side() as other:
         both = []
         for side in (on, other):
             side.settings(target("own", own))

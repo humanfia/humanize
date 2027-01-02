@@ -1,6 +1,5 @@
-//! Records as the Python daemon reads them and writes them, which this one's readings and its
-//! own records are held to: over many random ones, kept in `oracle/golden`, and over others made
-//! anew wherever its checkout is at hand.
+//! What is read of many random records, and what is written of many random runs, held to what is
+//! kept of both in `random_records`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -24,11 +23,11 @@ use time::macros::datetime;
 
 type Readings = BTreeMap<String, String>;
 
-/// Random runs, and what the Python daemon wrote of them: `asked`, what `came` of each, `names`,
+/// Random runs, and what is written of them: `asked`, what `came` of each, `names`,
 /// and the `tree` they left.
-const WROTE: &str = include_str!("oracle/golden/runs.json");
-/// Random records and what the Python daemon read of them: `files`, and `readings`.
-const MADE: &str = include_str!("oracle/golden/records.json");
+const WROTE: &str = include_str!("random_records/runs.json");
+/// Random records and what is read of them: `files`, and `readings`.
+const MADE: &str = include_str!("random_records/records.json");
 
 fn places(root: &Path) -> Places {
     let at = |name: &str| root.join(name).join("hmz");
@@ -60,7 +59,7 @@ fn flat(said: &str) -> String {
     said.chars().map(plain).collect()
 }
 
-/// Puts files under a root as `records.py` does.
+/// Puts files under a root.
 fn put(root: &Path, files: &Map<String, Value>) {
     let mut files: Vec<_> = files.iter().collect();
     files.sort_by_key(|one| one.0);
@@ -160,7 +159,7 @@ fn sorted(at: &Path) -> Vec<PathBuf> {
     all
 }
 
-/// Every reading of every record under a root, as `records.py` names and says each.
+/// Every reading of every record under a root, by its name.
 fn readings(root: &Path) -> Readings {
     let places = places(root);
     let mut said: BTreeMap<String, Value> = BTreeMap::new();
@@ -269,7 +268,7 @@ fn readings(root: &Path) -> Readings {
         .collect()
 }
 
-/// Holds this daemon's readings to the Python one's, and says how many there are.
+/// Holds the daemon's readings to those kept, and says how many there are.
 fn alike(root: &Path, theirs: &Value) -> usize {
     let ours = readings(root);
     let theirs: Readings = serde_json::from_value(theirs.clone()).unwrap();
@@ -281,7 +280,7 @@ fn alike(root: &Path, theirs: &Value) -> usize {
             let from = same.count().saturating_sub(60);
             let near = |said: &str| said.chars().skip(from).take(300).collect::<String>();
             wrong.push(format!(
-                "{key}\n  here   {}\n  Python {}",
+                "{key}\n  here {}\n  kept {}",
                 near(our),
                 near(their)
             ));
@@ -298,76 +297,22 @@ fn alike(root: &Path, theirs: &Value) -> usize {
     ours.len()
 }
 
-/// The Python daemon's checkout, beside the built things, where there is one.
-fn oracle() -> Option<PathBuf> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let python = repo.join("target/oracle/.venv/bin/python");
-    python.exists().then_some(python)
-}
-
-/// Asks the Python daemon, with a home of its own under the root.
-fn asks(python: &Path, root: &Path, what: &[&str]) -> Value {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle/records.py");
-    let mut command = Command::new(python);
-    command.env_clear().env("PATH", "/usr/bin:/bin");
-    for (name, at) in [
-        ("HOME", "home"),
-        ("TMPDIR", "tmp"),
-        ("CLAUDE_CONFIG_DIR", "home/.claude"),
-        ("XDG_DATA_HOME", "data"),
-        ("XDG_CONFIG_HOME", "config"),
-        ("XDG_STATE_HOME", "state"),
-        ("XDG_CACHE_HOME", "cache"),
-    ] {
-        let at = root.join(at);
-        fs::create_dir_all(&at).unwrap();
-        command.env(name, at);
-    }
-    let said = command
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .current_dir(root)
-        .arg(script)
-        .arg(what[0])
-        .arg(root)
-        .args(&what[1..])
-        .output()
-        .unwrap();
-    let why = String::from_utf8_lossy(&said.stderr);
-    assert!(said.status.success(), "{why}");
-    serde_json::from_slice(&said.stdout).unwrap()
-}
-
 fn root() -> (tempfile::TempDir, PathBuf) {
     let made = tempfile::tempdir().unwrap();
     let at = made.path().canonicalize().unwrap();
     (made, at)
 }
 
-/// REQ-DAEMON-029: what the Python daemon read of random records is what this one does.
+/// REQ-DAEMON-029: what is read of random records is what is kept of them.
 #[test]
-fn records_are_read_as_the_python_daemon_read_them() {
+fn random_records_are_read_as_ever() {
     let golden: Value = serde_json::from_str(MADE).unwrap();
     let (_made, root) = root();
     put(&root, golden["files"].as_object().unwrap());
     assert!(alike(&root, &golden["readings"]) > 1000);
 }
 
-/// The same of records made anew at each run.
-#[test]
-fn records_are_read_as_the_python_daemon_reads_them() {
-    let Some(python) = oracle() else {
-        eprintln!("not asked: there is no checkout of the Python daemon here");
-        return;
-    };
-    let (_made, root) = root();
-    let seed = (rand::random::<u32>() >> 8).to_string();
-    eprintln!("seed {seed}");
-    let said = asks(&python, &root, &["made", &seed, "120"]);
-    alike(&root, &said["readings"]);
-}
-
-/// What was asked of the Python daemon's records, done by this one's.
+/// What is asked of the records.
 struct Doing {
     root: PathBuf,
     making: Making,
@@ -683,8 +628,7 @@ impl Normal {
     }
 }
 
-/// Does what the Python daemon was asked, and holds what came of each and every file it left to
-/// what that one's did. Answers how many files there are.
+/// Does what is asked, and holds what comes of each and every file it leaves to what is kept. Answers how many files there are.
 fn written_alike(root: &Path, theirs: &Value, their_root: &str) -> usize {
     let mut doing = Doing::new(root);
     let asked = theirs["asked"].as_array().unwrap();
@@ -719,32 +663,11 @@ fn written_alike(root: &Path, theirs: &Value, their_root: &str) -> usize {
     our_files.len()
 }
 
-/// What the Python daemon wrote of random runs, this one writes byte for byte.
+/// What is kept of random runs is written byte for byte.
 #[test]
-fn records_are_written_as_the_python_daemon_wrote_them() {
+fn random_runs_are_written_as_ever() {
     let golden: Value = serde_json::from_str(WROTE).unwrap();
     let (_made, root) = root();
     let their_root = golden["root"].as_str().unwrap();
     assert!(written_alike(&root, &golden, their_root) > 200);
-}
-
-/// The same of runs made anew at each run; and each daemon reads the other's records as that one
-/// reads them itself.
-#[test]
-fn records_are_written_as_the_python_daemon_writes_them() {
-    let Some(python) = oracle() else {
-        eprintln!("not asked: there is no checkout of the Python daemon here");
-        return;
-    };
-    let ((_mine, own), (_theirs, other)) = (root(), root());
-    let seed = (rand::random::<u32>() >> 8).to_string();
-    eprintln!("seed {seed}");
-    let said = asks(&python, &other, &["wrote", &seed, "60"]);
-    alike(&other, &said["readings"]);
-    fs::create_dir_all(own.join("config/hmz")).unwrap();
-    let settings = "config/hmz/settings.toml";
-    fs::copy(other.join(settings), own.join(settings)).unwrap();
-    written_alike(&own, &said, other.to_str().unwrap());
-    let said = asks(&python, &own, &["read"]);
-    alike(&own, &said["readings"]);
 }

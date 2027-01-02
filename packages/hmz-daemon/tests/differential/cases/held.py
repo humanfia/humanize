@@ -152,37 +152,11 @@ def of_another_machine(on: Side) -> None:
         rests(client, sub)
 
 
-#: What the drive of a CLI on another machine writes of a home it could not make there.
-UNMADE = (
-    "hmz: [Errno 13] could not build CLAUDE_CONFIG_DIR on the target, held to the CLI's "
-    "fence"
-)
-
-
-def unmade(mine: Any) -> object:
-    """The `host.log` of an epic whose agent ended so: what was written, and why the epic ended."""
-    why = "failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 1."
-    text = f"{UNMADE}\nhmz-daemon: the epic ended {why} {UNMADE}\n"
-    return {"mode": "0o600", "text": text} if mine == "<absent>" else None
-
-
-@case(
-    drives=True,
-    differs={
-        r"/told/\d+/records/\d+/harness": (
-            "harnessdriver/openrpc.json: where a harness runs is known of a turn, not as it opens",
-            "",
-        ),
-        r"/files/data/hmz/epics/<root>-project/<stamp \d+>/host\.log": (
-            "docs/reference/files.md: what the CLIs it started wrote to standard error",
-            unmade,
-        ),
-    },
-)
+@case(drives=True)
 def agent_on_another_machine(on: Side) -> None:
     """An agent whose turn is on another machine: where it is said to be, and why it fails.
 
-    The other machine is this one, where neither side makes the CLI a home held to its fence: what
+    The other machine is this one, where the CLI is made no home held to its fence: what
     one that has its home there does is held by the tests of `coganchor`.
     """
     on.fences()
@@ -239,15 +213,7 @@ def once_gone(on: Side) -> None:
     client.until(lambda one: one["type"] == "gone")
 
 
-@case(
-    drives=True,
-    differs={
-        r"/files/data/hmz/epics/<root>-project/<stamp \d+>/host\.log/mode": (
-            "docs/reference/files.md: `host.log` is of mode 0600",
-            "0o600",
-        )
-    },
-)
+@case(drives=True)
 def runner_killed(on: Side) -> None:
     """An epic whose runner is killed under it: who was attached, and what is said of it since."""
     flow = flows(on)

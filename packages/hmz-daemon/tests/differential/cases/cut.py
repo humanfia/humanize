@@ -137,7 +137,6 @@ def leaves(on: Side, client: Session) -> Session:
 
 @case(drives=True)
 def daemon_as_the_host_asks_its_flow(on: Side) -> None:
-    # Held before, the daemon of Python has asked its host for nothing yet.
     cut(on, "host", daemon)
 
 
@@ -146,28 +145,12 @@ def daemon_as_it_goes(on: Side) -> None:
     cut(on, "", daemon)
 
 
-@case(
-    drives=True,
-    differs={
-        "/calls/(2/found|4)/error/data": (
-            "its host was asked to start it already, which may have been done",
-            r'\{"lost": true\}',
-        )
-    },
-)
+@case(drives=True)
 def host_as_its_flow_is_asked(on: Side) -> None:
     cut(on, "any", host)
 
 
-@case(
-    drives=True,
-    differs={
-        "/calls/4/error/message": (
-            "refused all the same: its host asks the flow, and is still there",
-            "this frontend is not attached",
-        )
-    },
-)
+@case(drives=True)
 def client_as_its_flow_is_asked(on: Side) -> None:
     cut(on, "any", leaves)
 

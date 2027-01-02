@@ -1,5 +1,5 @@
-//! What the Python daemon read of records made at random, and the documents it drew of sessions
-//! made alike, done again. `tests/golden/record.py` made them.
+//! What is read of records made at random, and the documents drawn of sessions made alike, held to
+//! what is kept of both in `tests/golden`.
 
 use std::path::PathBuf;
 

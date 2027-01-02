@@ -35,6 +35,18 @@
    "session": "test"
   },
   {
+   "method": "workspaces.forget",
+   "params": {
+    "idem": "another-method's",
+    "workspace": "<root>/gone"
+   },
+   "result": {
+    "here": "",
+    "workspaces": []
+   },
+   "session": "test"
+  },
+  {
    "case": "refused",
    "found": {
     "env.find": {
@@ -65,9 +77,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.git.commit takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.git.commit takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.git.commit takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.git.commit takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.git.commit takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "message: another type": "-32602 env.git.commit takes message as string.",
@@ -116,9 +129,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.git.discard takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.git.discard takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.git.discard takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.git.discard takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.git.discard takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.git.discard needs env.",
@@ -163,9 +177,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.git.rewind takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.git.rewind takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.git.rewind takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.git.rewind takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.git.rewind takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.git.rewind needs env.",
@@ -205,9 +220,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.git.stage takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.git.stage takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.git.stage takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.git.stage takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.git.stage takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.git.stage needs env.",
@@ -247,9 +263,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.git.unstage takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.git.unstage takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.git.unstage takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.git.unstage takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.git.unstage takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.git.unstage needs env.",
@@ -296,9 +313,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.mkdir takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.mkdir takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.mkdir takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.mkdir takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.mkdir takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.mkdir needs env.",
@@ -358,9 +376,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.remove takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.remove takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.remove takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.remove takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.remove takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.remove needs env.",
@@ -386,9 +405,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.rename takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.rename takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.rename takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.rename takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.rename takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "no env": "-32602 env.rename needs env.",
@@ -615,9 +635,10 @@
      "env: empty": "409 There is no environment .",
      "env: null": "-32602 env.write takes env as string.",
      "env: odd": "409 There is no environment no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 env.write takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 env.write takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 env.write takes idem as 1 to 64 characters.",
      "idem: null": "-32602 env.write takes idem as string.",
      "idem: odd": "409 There is no environment nowhere.",
      "if_match: another type": "-32602 env.write takes if_match as string or null.",
@@ -658,9 +679,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "envdrivers.install": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 envdrivers.install takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 envdrivers.install takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 envdrivers.install takes idem as 1 to 64 characters.",
      "idem: null": "-32602 envdrivers.install takes idem as string.",
      "idem: odd": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
      "nobody": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
@@ -730,9 +752,10 @@
        "skipped"
       ]
      },
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 envdrivers.remove takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 envdrivers.remove takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 envdrivers.remove takes idem as 1 to 64 characters.",
      "idem: null": "-32602 envdrivers.remove takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -793,9 +816,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "harnessdrivers.install": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 harnessdrivers.install takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 harnessdrivers.install takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 harnessdrivers.install takes idem as 1 to 64 characters.",
      "idem: null": "-32602 harnessdrivers.install takes idem as string.",
      "idem: odd": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
      "nobody": "400 <root>/home/nope is neither a directory nor an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz",
@@ -861,9 +885,10 @@
        "skipped"
       ]
      },
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 harnessdrivers.remove takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 harnessdrivers.remove takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 harnessdrivers.remove takes idem as 1 to 64 characters.",
      "idem: null": "-32602 harnessdrivers.remove takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -932,9 +957,10 @@
      "env: empty": "409 no flow is running, so no env is open",
      "env: null": "-32602 hosts.env.exec takes env as string.",
      "env: odd": "409 no flow is running, so no env is open",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 hosts.env.exec takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 hosts.env.exec takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 hosts.env.exec takes idem as 1 to 64 characters.",
      "idem: null": "-32602 hosts.env.exec takes idem as string.",
      "idem: odd": "409 no flow is running, so no env is open",
      "no argv": "-32602 hosts.env.exec needs argv.",
@@ -1057,9 +1083,10 @@
      "env: empty": "409 no flow is running, so no env is open",
      "env: null": "-32602 hosts.env.write takes env as string.",
      "env: odd": "409 no flow is running, so no env is open",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 hosts.env.write takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 hosts.env.write takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 hosts.env.write takes idem as 1 to 64 characters.",
      "idem: null": "-32602 hosts.env.write takes idem as string.",
      "idem: odd": "409 no flow is running, so no env is open",
      "no env": "-32602 hosts.env.write needs env.",
@@ -1211,9 +1238,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "hosts.stop": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 hosts.stop takes idem as string.",
-     "idem: empty": "404 no runs are held in <root>/gone",
-     "idem: long": "404 no runs are held in <root>/gone",
+     "idem: empty": "-32602 hosts.stop takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 hosts.stop takes idem as 1 to 64 characters.",
      "idem: null": "-32602 hosts.stop takes idem as string.",
      "idem: odd": "404 no runs are held in <root>/gone",
      "nobody": "404 no runs are held in <root>/gone",
@@ -1320,9 +1348,10 @@
      "driver: empty": "404 There is no  machine called nobody.",
      "driver: null": "-32602 machines.remove takes driver as string.",
      "driver: odd": "404 There is no no such/\n machine called nobody.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 machines.remove takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 machines.remove takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 machines.remove takes idem as 1 to 64 characters.",
      "idem: null": "-32602 machines.remove takes idem as string.",
      "idem: odd": "404 There is no nobody machine called nobody.",
      "name: another type": "-32602 machines.remove takes name as string.",
@@ -1350,9 +1379,10 @@
      "fallback: empty": "400 there is no env driver nobody",
      "fallback: null": "-32602 machines.set takes fallback as array.",
      "fallback: of others": "400 Say fallback as a list of <driver>:<name>.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 machines.set takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 machines.set takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 machines.set takes idem as 1 to 64 characters.",
      "idem: null": "-32602 machines.set takes idem as string.",
      "idem: odd": "400 there is no env driver nobody",
      "name: another type": "-32602 machines.set takes name as string.",
@@ -1381,9 +1411,13 @@
   }
  ],
  "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n"
   }
  },
  "told": []
