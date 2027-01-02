@@ -38,7 +38,7 @@ WHILE a flow worker is fenced, the node SHALL let it reach no Humanize or shared
 #### Scenario: A container that lets no mount be made
 - **GIVEN** a machine where Landlock holds a worker's fence and no user namespace lets a mount be made, as in many containers
 - **WHEN** a running `coganchor node --cap flow` launches two flow workers, one after the other
-- **THEN** both run, each fence keeps its worker from listing the node's machine directory and from reading what is in it but for the worker's own directory, neither is kept from connecting to a socket there whose path it knows, `node.sock` among them, and `node.log` says so once
+- **THEN** both run, each fence keeps its worker from listing the node's machine directory and from reading what is in it but for the worker's own directory, neither is kept from connecting to a socket there whose path it knows, `flow.sock` among them, and `flow.log` says so once
 
 ### Requirement: REQ-COGANCHOR-022 What a fence keeps out of a virtual home
 

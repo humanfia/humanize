@@ -31,8 +31,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
      "--map",
@@ -62,8 +62,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/second/home/.credentials.json",
      "--map",
@@ -93,8 +93,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/third/home/.credentials.json",
      "--map",
@@ -151,8 +151,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
      "--map",
@@ -192,8 +192,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
      "--map",
@@ -233,8 +233,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
      "--map",

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 mod alone;
 mod common;
 
-const NODE_PROTOCOL: &str = "3.9.0";
+const NODE_PROTOCOL: &str = "4.0.0";
 
 /// How long anything here is waited for, at most: an emulated processor takes its time.
 const WAITING: Duration = Duration::from_secs(120);
@@ -83,7 +83,7 @@ impl Node {
             _dir: dir,
         };
         node.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
-        node.ok("node.configure", json!({"capabilities": ["flow"]}));
+        node.ok("node.configure", json!({}));
         node
     }
 
@@ -157,7 +157,7 @@ impl Drop for Node {
     fn drop(&mut self) {
         let _ = self.channel.kill();
         let _ = self.channel.wait();
-        if let Ok(record) = std::fs::read(self.machine().join("node.json"))
+        if let Ok(record) = std::fs::read(self.machine().join("flow.json"))
             && let Ok(record) = serde_json::from_slice::<Value>(&record)
             && let Some(pid) = record["pid"].as_i64()
         {
@@ -375,7 +375,7 @@ fn req_coganchor_011_a_workers_environment_does_not_draw_its_fence() {
     let elsewhere = PathBuf::from(format!("/tmp/hmz-{}", nix::unistd::getuid()));
     let before = elsewhere.exists();
     let mut node = Node::new();
-    let record = node.machine().join("node.json");
+    let record = node.machine().join("flow.json");
     assert!(record.exists());
 
     let said = looks(&mut node, "one", &json!({"A": "b"}), &[&record]);
@@ -414,7 +414,7 @@ def tries(how, at, kind=socket.SOCK_STREAM):
         pass
 def each(how, directory):
     try:
-        open(f"{directory}/node.json").close()
+        open(f"{directory}/flow.json").close()
         reached.append(f"{how}: reads the record")
     except OSError:
         pass
@@ -507,11 +507,11 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) -> PathBuf {
     node.starts("other", &json!({}), &env, &["/bin/sh", "-c", does]);
     let (_, other) = callback(&node.first_line("other"));
     let other = other.strip_prefix(&machine).unwrap().to_owned();
-    let names = json!(["node.sock", other]).to_string();
-    for name in ["node.sock", other.to_str().unwrap()] {
+    let names = json!(["flow.sock", other]).to_string();
+    for name in ["flow.sock", other.to_str().unwrap()] {
         UnixStream::connect(machine.join(name)).unwrap();
     }
-    let record = std::fs::read(machine.join("node.json")).unwrap();
+    let record = std::fs::read(machine.join("flow.json")).unwrap();
     let pid = serde_json::from_slice::<Value>(&record).unwrap()["pid"].to_string();
     let said = [machine.clone(), pid.into()];
     let named = said.iter().chain(places).map(|one| one.to_str().unwrap());
@@ -612,7 +612,7 @@ fn a_worker_runs_where_no_mount_can_be_made_and_the_log_says_so_once() {
         // hold it instead.
         let fence = json!({"read": ["/"], "online": true});
         let env = json!({"PATH": "/usr/bin:/bin"});
-        let named = ["node.json", "node.log", "node.sock"];
+        let named = ["flow.json", "flow.log", "flow.sock"];
         let mut argv = vec!["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
         argv.extend(named);
         let mut said = Vec::new();
@@ -627,13 +627,13 @@ fn a_worker_runs_where_no_mount_can_be_made_and_the_log_says_so_once() {
             assert_eq!(said["reads"], json!([]));
             assert_eq!(said["own"], json!([true, true]));
             let reached = if withheld {
-                json!(["node.sock"])
+                json!(["flow.sock"])
             } else {
                 json!([])
             };
             assert_eq!(said["connects"], reached);
         }
-        let log = std::fs::read_to_string(machine.join("node.log")).unwrap();
+        let log = std::fs::read_to_string(machine.join("flow.log")).unwrap();
         assert_eq!(told(&log), usize::from(withheld), "{log}");
     }
 }
@@ -693,14 +693,14 @@ fn req_coganchor_011_a_worker_finds_no_socket_where_else_its_directory_is_mounte
     for one in ["a b", "run2", "part/tmp", "single"] {
         std::fs::create_dir_all(root.join(one)).unwrap();
     }
-    std::fs::write(root.join("single/node.sock"), "").unwrap();
+    std::fs::write(root.join("single/flow.sock"), "").unwrap();
     let _live = std::os::unix::net::UnixListener::bind(machine.join("live")).unwrap();
     std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
     let does = [
         ("run/hmz", "a b"),
         ("run", "run2"),
         ("run/hmz/tmp", "part/tmp"),
-        ("run/hmz/live", "single/node.sock"),
+        ("run/hmz/live", "single/flow.sock"),
     ]
     .map(|(what, at)| format!("mount --bind \"$0/{what}\" \"$0/{at}\" && "));
     let line = as_root_of_a_namespace(&root, &does.concat());
@@ -711,11 +711,11 @@ fn req_coganchor_011_a_worker_finds_no_socket_where_else_its_directory_is_mounte
     // Each is there: a worker that nothing holds connects to it.
     let other = other.to_str().unwrap();
     let there = [
-        "a b/node.sock",
-        "run2/hmz/node.sock",
-        "linked/hmz/node.sock",
+        "a b/flow.sock",
+        "run2/hmz/flow.sock",
+        "linked/hmz/flow.sock",
         &format!("part/{other}"),
-        "single/node.sock",
+        "single/flow.sock",
     ];
     let root = node.root.clone();
     let mut argv = vec!["/usr/bin/python3", "-c", FINDS, root.to_str().unwrap()];
@@ -876,11 +876,11 @@ fn the_log_goes_by_what_became_of_the_worker() {
     // By default its home would be that of the root it is not.
     let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/"});
     let finds = ["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
-    let argv: Vec<&str> = finds.into_iter().chain(["node.sock"]).collect();
+    let argv: Vec<&str> = finds.into_iter().chain(["flow.sock"]).collect();
     let limit = "/proc/sys/user/max_user_namespaces";
     for (flow, lent, reached, logged) in [
         ("one", "1000", json!([]), 0),
-        ("two", "0", json!(["node.sock"]), 1),
+        ("two", "0", json!(["flow.sock"]), 1),
         ("three", "1000", json!([]), 1),
     ] {
         let sets = [
@@ -898,7 +898,7 @@ fn the_log_goes_by_what_became_of_the_worker() {
         let said: Value =
             serde_json::from_str(&said).unwrap_or_else(|_| panic!("{flow} did not run: {said}"));
         assert_eq!(said["connects"], reached, "{flow}");
-        let log = std::fs::read_to_string(machine.join("node.log")).unwrap();
+        let log = std::fs::read_to_string(machine.join("flow.log")).unwrap();
         assert_eq!(told(&log), logged, "{flow}: {log}");
     }
 }
@@ -920,7 +920,7 @@ def makes():
     os.mkdir(f"{beside}/made")
 print(json.dumps({
     "stands": os.getcwd(), "makes": does(makes), "reads": does(lambda: open(record).close()),
-    "connects": [at for at in ["node.sock", "../node.sock"]
+    "connects": [at for at in ["flow.sock", "../flow.sock"]
                  if does(lambda: socket.socket(socket.AF_UNIX).connect(at))],
 }), flush=True)
 "#;
@@ -928,7 +928,7 @@ print(json.dumps({
 /// What [`STANDS`] says of a worker of `fence` started in `cwd`, whose `HOME` is the node's.
 #[cfg(target_os = "linux")]
 fn stands(node: &mut Node, fence: &Value, cwd: &Path) -> Value {
-    let (beside, record) = (node.root.join("run"), node.machine().join("node.json"));
+    let (beside, record) = (node.root.join("run"), node.machine().join("flow.json"));
     let [beside, record] = [&beside, &record].map(|one| one.to_str().unwrap());
     let asked = json!({
         "flow": "one", "fence": fence, "cwd": cwd,
@@ -1113,13 +1113,13 @@ one.recv(1)
     node.starts("one", &fence, &json!({"GO": go}), &argv);
     assert_eq!(node.first_line("one"), "runs");
 
-    let record = node.machine().join("node.json");
+    let record = node.machine().join("flow.json");
     let pid = |record: &Path| {
         let said: Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
         said["pid"].as_i64().unwrap() as i32
     };
     let first = pid(&record);
-    for name in ["node.json", "node.json.lock", "node.sock"] {
+    for name in ["flow.json", "flow.json.lock", "flow.sock"] {
         let at = node.machine().join(name);
         let _ = std::fs::rename(&at, node.root.join(name));
     }
@@ -1182,7 +1182,7 @@ time.sleep(600)
     let ssh = node.root.join("tmp").join(ssh);
     std::fs::create_dir(ssh.parent().unwrap()).unwrap();
     let _live = std::os::unix::net::UnixListener::bind(&ssh).unwrap();
-    let node_sock = machine.join("node.sock");
+    let node_sock = machine.join("flow.sock");
     let named = [&node_sock, &other, &ssh].map(|one| one.to_str().unwrap());
     let mut argv = vec![python.as_str(), "-c", does];
     argv.extend(named);

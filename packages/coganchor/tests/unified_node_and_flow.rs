@@ -1,6 +1,6 @@
 //! Black-box acceptance and property-based tests for `protocol/coganchor/` Phase 2 & Phase 3:
-//! - Unified `node` and `attach node` CLI modes with compatibility shims
-//! - Capability-based `node.configure` and unified `node.sock`
+//! - `node` and `attach node`, each node of one capability
+//! - What a node of one capability serves, and is configured with
 //! - Shared channels for controller RPCs
 //! - One node per machine, user and kind of work (PBT)
 //! - `REQ-COGANCHOR-011`: Fenced flow worker supervision with isolated callback socket
@@ -30,7 +30,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 mod alone;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "3.9.0";
+const NODE_PROTOCOL: &str = "4.0.0";
 const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
 struct Machine {
@@ -81,7 +81,7 @@ impl Machine {
 
 impl Drop for Machine {
     fn drop(&mut self) {
-        for name in ["node.json", "anchor.json", "cog.json"] {
+        for name in ["work.json", "harness.json", "flow.json"] {
             if let Ok(raw) = std::fs::read(self.hmz().join(name))
                 && let Ok(said) = serde_json::from_slice::<Value>(&raw)
                 && let Some(pid) = said["pid"].as_i64()
@@ -217,7 +217,7 @@ impl StartedController {
 impl Drop for StartedController {
     fn drop(&mut self) {
         let mut pids = vec![self.pid];
-        for name in ["node.json", "anchor.json", "cog.json"] {
+        for name in ["work.json", "harness.json", "flow.json"] {
             if let Ok(raw) = std::fs::read(self.machine.join(name))
                 && let Ok(said) = serde_json::from_slice::<Value>(&raw)
                 && let Some(pid) = said["pid"].as_i64()
@@ -308,7 +308,7 @@ impl RpcClient {
 }
 
 // ---------------------------------------------------------------------------
-// Unified node and attach CLI modes with compatibility shims
+// A node, and attach, for one capability
 // ---------------------------------------------------------------------------
 
 /// What the program says it speaks is what the contract states.
@@ -325,99 +325,101 @@ fn the_protocols_spoken_are_those_of_the_contract() {
 }
 
 #[test]
-fn unified_node_cli_and_invalid_cap_usage_error() {
-    // Invalid capability must exit with status 2.
-    let bad = Command::new(BIN)
-        .args([
-            "node",
-            "--cap",
-            "unknown",
-            "--listen",
-            "unix:/tmp/x.sock",
-            "--record",
-            "/tmp/x.json",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(bad.status.code(), Some(2), "invalid --cap must exit 2");
-
-    // Unified attach node creates node.sock and node.json with capabilities.
+fn a_node_has_one_capability_and_any_other_cap_is_a_usage_error() {
+    // None, one that there is not, several, and one said twice.
     let machine = Machine::new();
-    let mut ch = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
-    let hello = ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
-    let caps: Vec<&str> = hello["capabilities"]
-        .as_array()
-        .expect("node.hello must include capabilities")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert!(caps.contains(&"work"));
-    assert!(caps.contains(&"harness"));
-
-    let record: Value =
-        serde_json::from_slice(&std::fs::read(machine.hmz().join("node.json")).unwrap()).unwrap();
-    assert!(machine.hmz().join("node.sock").exists());
-    assert!(record["capabilities"].as_array().is_some());
-
-    // Compatibility shims attach cog / attach anchor remain operational.
-    let mut cog = machine.attach_args(&["attach", "cog", "--idle", "60"]);
-    let cog_hello = cog.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
-    assert!(cog_hello["machine_id"].as_str().is_some());
-
-    let mut anchor = machine.attach_args(&["attach", "anchor", "--idle", "60"]);
-    let anchor_hello = anchor.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
-    assert!(anchor_hello["machine_id"].as_str().is_some());
-}
-
-// What the node that listens was started without is named and refused at once,
-// and what it has goes on.
-#[test]
-fn a_node_without_a_capability_asked_for() {
-    let machine = Machine::new();
-    let mut work = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
-    let hello = json!({"protocol": NODE_PROTOCOL});
-    assert_eq!(
-        work.ok("node.hello", hello)["capabilities"],
-        json!(["work"])
+    let (socket, record) = (
+        machine.runtime.join("x.sock"),
+        machine.runtime.join("x.json"),
     );
-    for (cap, lacks) in [("flow", "flow"), ("work,harness,flow", "harness,flow")] {
-        let refused = Command::new(BIN)
+    for cap in [
+        "unknown",
+        "",
+        "work,harness",
+        "work,work",
+        "work,",
+        "Work",
+        " work",
+    ] {
+        let node = Command::new(BIN)
+            .args(["node", "--cap", cap, "--listen"])
+            .arg(format!("unix:{}", socket.display()))
+            .arg("--record")
+            .arg(&record)
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .output()
+            .unwrap();
+        assert_eq!(node.status.code(), Some(2), "node --cap {cap:?}");
+        let attach = Command::new(BIN)
             .args(["attach", "node", "--cap", cap])
             .env("XDG_RUNTIME_DIR", &machine.runtime)
-            .env("XDG_STATE_HOME", &machine.state)
             .stdin(Stdio::null())
             .output()
             .unwrap();
-        let why = String::from_utf8(refused.stderr).unwrap();
-        assert_eq!(refused.status.code(), Some(1), "{cap}: {why}");
-        assert!(
-            why.trim_end().ends_with(&format!("without --cap {lacks}")),
-            "{cap}: {why}"
-        );
-        assert!(refused.stdout.is_empty());
+        assert_eq!(attach.status.code(), Some(2), "attach node --cap {cap:?}");
     }
-    work.ok("node.configure", json!({"capabilities": ["work"]}));
+    assert!(!socket.exists() && !record.exists());
+
+    // Each has a socket and a record by its name, and says what it is.
+    for cap in ["work", "harness", "flow"] {
+        let mut ch = machine.attach_args(&["attach", "node", "--cap", cap, "--idle", "60"]);
+        let hello = ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+        assert_eq!(hello["capability"], cap);
+        assert!(hello["machine_id"].as_str().is_some());
+        for gone in ["role", "capabilities", "digest"] {
+            assert!(hello.get(gone).is_none(), "{gone}: {hello}");
+        }
+        let record = std::fs::read(machine.hmz().join(format!("{cap}.json"))).unwrap();
+        let record: Value = serde_json::from_slice(&record).unwrap();
+        assert_eq!(record["pid"], hello["pid"]);
+        assert!(record.get("capabilities").is_none(), "{record}");
+        assert!(machine.hmz().join(format!("{cap}.sock")).exists());
+    }
+}
+
+// A node that listens is that of its own capability alone: one asked for another is
+// started beside it, and what it has goes on.
+#[test]
+fn a_capability_no_node_listens_for_gets_a_node_of_its_own() {
+    let machine = Machine::new();
+    let hello = || json!({"protocol": NODE_PROTOCOL});
+    let mut work = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
+    let first = work.ok("node.hello", hello());
+    assert_eq!(first["capability"], "work");
+    let mut pids = HashSet::from([first["pid"].as_i64().unwrap()]);
+    for cap in ["flow", "harness"] {
+        let mut other = machine.attach_args(&["attach", "node", "--cap", cap, "--idle", "60"]);
+        let said = other.ok("node.hello", hello());
+        assert_eq!(said["capability"], cap);
+        assert!(pids.insert(said["pid"].as_i64().unwrap()), "{said}");
+    }
+    work.ok("node.configure", json!({}));
     let mut again = machine.attach_args(&["attach", "node", "--cap", "work"]);
-    again.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    assert_eq!(again.ok("node.hello", hello())["pid"], first["pid"]);
 }
 
 // ---------------------------------------------------------------------------
-// Capability-based node.configure and unified node.sock
+// What a node of one capability serves, and is configured with
 // ---------------------------------------------------------------------------
 
 #[test]
-fn capability_configure_and_conflict_rejection() {
+fn a_node_is_configured_with_no_capability_and_serves_its_own_alone() {
     let machine = Machine::new();
-    let mut ch = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
+    let mut ch = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
     ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
 
-    // Configure with combined capabilities.
-    ch.ok(
-        "node.configure",
-        json!({"capabilities": ["work", "harness"]}),
-    );
+    // It was said as the node started, and a channel names none.
+    for said in [
+        json!({"capabilities": ["work"]}),
+        json!({"capability": "work"}),
+        json!({"role": "anchor"}),
+    ] {
+        let refused = ch.call("node.configure", said.clone());
+        assert_eq!(refused["error"]["code"], -32602, "{said}: {refused}");
+    }
+    ch.ok("node.configure", json!({}));
 
-    // Work RPC (scope.open) works on the same channel.
+    // Work RPC (scope.open) works on the channel.
     let work = tempfile::tempdir_in("/tmp").unwrap();
     ch.ok(
         "scope.open",
@@ -425,26 +427,23 @@ fn capability_configure_and_conflict_rejection() {
     );
     ch.ok("scope.close", json!({"scope": "s1"}));
 
-    // Legacy role parameter accepted on a fresh channel.
-    let mut ch2 = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
-    ch2.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
-    ch2.ok("node.configure", json!({"role": "anchor"}));
-
-    // Conflicting reconfiguration rejected with 409.
-    let conflict = ch2.call("node.configure", json!({"capabilities": ["harness"]}));
-    assert_eq!(
-        conflict["error"]["code"].as_i64(),
-        Some(409),
-        "conflicting capability reconfiguration must return 409: {conflict}"
-    );
+    // Nothing of another capability does, though a node of it listens too.
+    let mut cog = machine.attach_args(&["attach", "node", "--cap", "harness", "--idle", "60"]);
+    cog.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    for method in ["turn.start", "state.offer", "flow.start"] {
+        let refused = ch.call(method, json!({}));
+        assert_eq!(refused["error"]["code"], -32601, "{method}: {refused}");
+        let why = format!("There is no method {method}.");
+        assert_eq!(refused["error"]["message"], why);
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Shared channels for controller RPCs (PBT)
 // ---------------------------------------------------------------------------
 
-/// The control channels the controller `pid` holds to this machine's nodes, by the kind of each:
-/// a channel is a `coganchor attach <kind>` it started.
+/// The control channels the controller `pid` holds to this machine's nodes, by the capability of
+/// each: a channel is a `coganchor attach node --cap <capability>` it started.
 fn channels(pid: i32) -> Vec<String> {
     let said = Command::new("ps")
         .args(["-A", "-o", "ppid=,args="])
@@ -457,6 +456,7 @@ fn channels(pid: i32) -> Vec<String> {
             let mut words = line.split_whitespace();
             let _ = words.next().filter(|one| *one == pid.to_string())?;
             words.by_ref().find(|one| *one == "attach")?;
+            words.by_ref().find(|one| *one == "--cap")?;
             words.next().map(str::to_owned)
         })
         .collect();
@@ -519,7 +519,7 @@ fn shared_channel_routing_pbt() {
             }
         }
 
-        for kind in ["node", "anchor", "cog"] {
+        for kind in ["work", "harness", "flow"] {
             if let Ok(raw) = std::fs::read(machine.hmz().join(format!("{kind}.json")))
                 && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
                 && let Some(pid) = rec["pid"].as_i64()
@@ -536,7 +536,7 @@ fn shared_channel_routing_pbt() {
         assert!(alone, "more than one channel of a kind: {held:?}");
     }
     // One for the work, one for the turns and one for the flows.
-    assert_eq!(channels(started.pid), ["anchor", "cog", "node"]);
+    assert_eq!(channels(started.pid), ["flow", "harness", "work"]);
     assert_eq!(seen.len(), 3, "{seen:?}");
 
     for anchor in open_anchors {
@@ -1256,7 +1256,7 @@ fn a_flow_ends_with_a_session_that_closed_as_it_started() {
 
     // Held, the node's lock keeps the node from starting, and what asks for it waiting.
     std::fs::create_dir_all(machine.hmz()).unwrap();
-    let lock = std::fs::File::create(machine.hmz().join("node.json.lock")).unwrap();
+    let lock = std::fs::File::create(machine.hmz().join("flow.json.lock")).unwrap();
     let lock = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
 
     let mut client = RpcClient::connect(&started.socket);
@@ -1275,7 +1275,7 @@ fn a_flow_ends_with_a_session_that_closed_as_it_started() {
     let asked = format!("{asked}\n");
     client.writer.write_all(asked.as_bytes()).unwrap();
     std::thread::sleep(Duration::from_millis(500));
-    assert!(!machine.hmz().join("node.sock").exists(), "the node waits");
+    assert!(!machine.hmz().join("flow.sock").exists(), "the node waits");
     drop(client);
     std::thread::sleep(Duration::from_millis(500));
     drop(lock);
@@ -1311,7 +1311,7 @@ fn a_flow_ends_with_a_channel_that_closed_as_it_started() {
     for round in 0..10 {
         let mut channel = machine.attach_args(&["attach", "node", "--cap", "flow"]);
         channel.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
-        channel.ok("node.configure", json!({"capabilities": ["flow"]}));
+        channel.ok("node.configure", json!({}));
         let does = "echo $$ > \"$0\"; exec sleep 600";
         let at = ran.path().join(round.to_string());
         let start = json!({
@@ -1822,7 +1822,7 @@ fn req_coganchor_011_a_flow_keeps_its_socket_past_a_connection_not_taken() {
         }),
     );
     let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
-    let record = std::fs::read(machine.hmz().join("node.json")).unwrap();
+    let record = std::fs::read(machine.hmz().join("flow.json")).unwrap();
     let record: Value = serde_json::from_slice(&record).unwrap();
     let node = i32::try_from(record["pid"].as_i64().unwrap()).unwrap();
 

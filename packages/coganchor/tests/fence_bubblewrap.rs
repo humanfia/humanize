@@ -68,7 +68,7 @@ fn bubblewrap_shows_only_its_own_processes_and_closes_mount_descriptors() {
     "#;
 
     let mut cog = machine.command(BIN);
-    cog.args(["cog", "--plain", "--sandbox=bwrap"])
+    cog.args(["internal", "plain", "--sandbox=bwrap"])
         .arg(format!("--fence={fence}"))
         .args(["--", "/bin/sh", "-ec", script])
         .stdin(Stdio::null());

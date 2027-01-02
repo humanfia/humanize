@@ -20,13 +20,13 @@ pub struct Taking {
     pub env: Option<BTreeMap<String, String>>,
     /// Runs it on a terminal of its own, of this many rows and columns.
     pub tty: Option<(u16, u16)>,
-    /// The options of `coganchor cog` that say where its work is and what holds it; empty for a
+    /// The turn options of coganchor.1 that say where its work is and what holds it; empty for a
     /// plain one of this machine.
     pub cog: Map<String, Value>,
     /// A plain one's `Wrap` and `Cred`.
     pub fence: Option<Value>,
     pub cred: Option<Value>,
-    /// The virtual home a plain one's program is started in, as `coganchor cog --home` takes it.
+    /// The virtual home a plain one's program is started in, as the turn option `--home` takes it.
     pub home: Option<Value>,
     /// Whether all it writes is kept until it is read, it being held meanwhile.
     pub whole: bool,

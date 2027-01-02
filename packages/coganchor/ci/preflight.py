@@ -76,7 +76,7 @@ def missing() -> list[str]:
         for sandbox in ("landlock", "bwrap")
         if (why := unable(sandbox))
     ]
-    traced = ("cog", "--plain", "--map=/nonexistent=/nonexistent", "--", "true")
+    traced = ("internal", "plain", "--map=/nonexistent=/nonexistent", "--", "true")
     if why := fails(COGANCHOR, *traced):
         found.append(f"coganchor cannot trace: {why}")
     return found

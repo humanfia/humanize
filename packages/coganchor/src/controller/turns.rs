@@ -2,8 +2,8 @@
 //!
 //! Every turn is a turn of a cog: the shared cog of its harness machine (this one, unless the
 //! JSON object `cog` names another in `harness`), reached through the controller's pool
-//! ([`super::nodes::Pool`], `coganchor attach cog`), whose one control channel to that cog
-//! carries every turn of it. A turn without `cog` is a plain one: its program runs on this
+//! ([`super::nodes::Pool`], `coganchor attach node --cap harness`), whose one control channel to
+//! that cog carries every turn of it. A turn without `cog` is a plain one: its program runs on this
 //! machine as it is, held to the call's `fence` and answered the paths its `cred` names
 //! ([`crate::cog::plain`]). A turn with one runs beside the cog, in a scope of its own on an
 //! anchor on its target, over the edge between the two channels every turn of them shares
@@ -18,7 +18,7 @@
 //! cog's turn option `callbacks` (with its `clis` and `preload`), and every `turn.callback` its
 //! cog makes is called of that session as `callbacks.call` ([`Called`]).
 //!
-//! `procs.run` runs its program under a plain cog of its own, `coganchor cog --plain`, or as
+//! `procs.run` runs its program under a plain cog of its own, `coganchor internal plain`, or as
 //! itself where nothing holds it. The cog runs outside every fence, so it is started from `/`
 //! with no environment, and handed the program's environment and directory on a pipe of its
 //! own ([`seated`]).
@@ -44,10 +44,11 @@ use tokio_util::sync::CancellationToken;
 use super::edges::Lent;
 use super::homes::{self, Claim};
 use super::link::Node;
-use super::nodes::{self, Kind, Scoped};
+use super::nodes::{self, Scoped};
 use super::server::{Fault, Params, Session, b64, blocking, locked};
 use crate::cog::config::AnchorConfig;
 use crate::killing::kill_group;
+use crate::node::Capability;
 use crate::proto::RemoteError;
 use crate::transport::Target;
 
@@ -452,7 +453,7 @@ async fn attached(session: &Arc<Session>, harness: &Target) -> Result<nodes::Hel
     let controller = &session.controller;
     controller
         .pool
-        .attach(Kind::Cog, harness, controller.ice_servers())
+        .attach(Capability::Harness, harness, controller.ice_servers())
         .await
         .map_err(|fault| {
             Fault::unreachable(format!("The cog cannot be started: {}", fault.message))
@@ -834,7 +835,7 @@ fn planned(p: &Params) -> Result<(Vec<OsString>, Vec<OsString>), Fault> {
     let mut cog = Vec::new();
     if !held.is_empty() {
         cog = cog_here()?;
-        cog.extend(["cog", "--plain"].map(OsString::from));
+        cog.extend(["internal", "plain"].map(OsString::from));
         if let Some(policy) = &held.policy {
             cog.push(format!("--fence={policy}").into());
         }
@@ -1187,7 +1188,7 @@ pub async fn migrate(session: &Arc<Session>, p: &Params) -> Result<Value, Fault>
         if Arc::ptr_eq(into.node(), from.node()) {
             into = controller
                 .pool
-                .apart(Kind::Cog, &to, &ice)
+                .apart(Capability::Harness, &to, &ice)
                 .await
                 .map_err(|fault| {
                     Fault::unreachable(format!("The cog cannot be started: {}", fault.message))

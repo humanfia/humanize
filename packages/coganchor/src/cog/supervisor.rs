@@ -74,7 +74,7 @@ pub struct Launch {
 pub struct Options {
     /// Where the agent's pid is told once it is forked, for whoever signals it.
     pub started: Option<Arc<crate::fence::seat::Started>>,
-    /// Whether this process stands for the agent alone (`cog --plain`): `^C` is left to the
+    /// Whether this process stands for the agent alone (`internal plain`): `^C` is left to the
     /// agent and, supervised here, what would end this process is passed on to it. A turn
     /// of the shared cog takes no signal of the process's.
     pub alone: bool,
@@ -85,7 +85,7 @@ pub struct Options {
     /// The fence's walls, put up in the child.
     pub walls: Option<Walls>,
     /// Where staged copies are kept where there are no walls: the directory a caller names
-    /// (`cog --plain --stage`), or `None` for `staged` of this machine's directory.
+    /// (`internal plain --stage`), or `None` for `staged` of this machine's directory.
     pub stage: Option<PathBuf>,
     /// The fence's `EXEC` rules, sent with every remote command.
     pub fence: Option<serde_json::Value>,

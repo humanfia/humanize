@@ -53,13 +53,13 @@ impl Machine {
     }
 
     fn socket(&self) -> PathBuf {
-        self.runtime.join("hmz").join("cog.sock")
+        self.runtime.join("hmz").join("harness.sock")
     }
 
     /// A control channel to the shared cog, greeted and configured.
     fn attach(&self) -> Channel {
         let mut child = Command::new(BIN)
-            .args(["attach", "cog", "--idle", "600"])
+            .args(["attach", "node", "--cap", "harness", "--idle", "600"])
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -79,14 +79,14 @@ impl Machine {
             "node.hello",
             json!({"protocol": coganchor::node::control::PROTOCOL}),
         );
-        channel.ok("node.configure", json!({"role": "cog"}));
+        channel.ok("node.configure", json!({}));
         channel
     }
 }
 
 impl Drop for Machine {
     fn drop(&mut self) {
-        let record = self.runtime.join("hmz").join("cog.json");
+        let record = self.runtime.join("hmz").join("harness.json");
         if let Ok(raw) = std::fs::read(record)
             && let Ok(said) = serde_json::from_slice::<Value>(&raw)
             && let Some(pid) = said["pid"].as_i64()
@@ -99,7 +99,7 @@ impl Drop for Machine {
     }
 }
 
-/// One control channel, through `attach cog`.
+/// One control channel, through `attach node --cap harness`.
 struct Channel {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -526,7 +526,7 @@ fn a_node_programs_preload_says_what_it_did() {
 fn a_controller_of_the_protocol_before_callbacks_is_refused_at_hello() {
     let machine = Machine::new();
     let mut child = Command::new(BIN)
-        .args(["attach", "cog", "--idle", "600"])
+        .args(["attach", "node", "--cap", "harness", "--idle", "600"])
         .env("XDG_RUNTIME_DIR", &machine.runtime)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

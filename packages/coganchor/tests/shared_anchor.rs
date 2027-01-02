@@ -1,4 +1,4 @@
-//! `coganchor attach anchor`: one anchor per machine and user, shared by every channel attached
+//! `coganchor attach node --cap work`: one anchor per machine and user, shared by every channel attached
 //! to it, each channel with exports of its own; ending once idle; drained for another build.
 
 use std::io::{BufRead, BufReader, Write};
@@ -32,13 +32,13 @@ impl Machine {
     }
 
     fn record(&self) -> Value {
-        serde_json::from_slice(&std::fs::read(self.hmz().join("anchor.json")).unwrap()).unwrap()
+        serde_json::from_slice(&std::fs::read(self.hmz().join("work.json")).unwrap()).unwrap()
     }
 
-    /// `attach anchor` run as `program`, a control channel to the shared anchor.
+    /// `attach node --cap work` run as `program`, a control channel to the shared anchor.
     fn attach(&self, program: &Path, idle: &str) -> Channel {
         let mut child = Command::new(program)
-            .args(["attach", "anchor", "--idle", idle])
+            .args(["attach", "node", "--cap", "work", "--idle", idle])
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -59,7 +59,7 @@ impl Machine {
 impl Drop for Machine {
     fn drop(&mut self) {
         // Whatever anchor a test leaves is stopped with it.
-        if let Ok(raw) = std::fs::read(self.hmz().join("anchor.json"))
+        if let Ok(raw) = std::fs::read(self.hmz().join("work.json"))
             && let Ok(said) = serde_json::from_slice::<Value>(&raw)
             && let Some(pid) = said["pid"].as_i64()
         {
@@ -71,7 +71,7 @@ impl Drop for Machine {
     }
 }
 
-/// One control channel, through `attach anchor`.
+/// One control channel, through `attach node --cap work`.
 struct Channel {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -103,14 +103,14 @@ impl Channel {
         said["result"].clone()
     }
 
-    /// `node.hello` and `node.configure` as an anchor, and the scope `s` serving `real` as
+    /// `node.hello` and `node.configure`, and the scope `s` serving `real` as
     /// `/w`.
     fn serving(&mut self, real: &Path) -> Value {
         let hello = self.ok(
             "node.hello",
             json!({"protocol": coganchor::node::control::PROTOCOL}),
         );
-        self.ok("node.configure", json!({"role": "anchor"}));
+        self.ok("node.configure", json!({}));
         self.scope("s", real);
         hello
     }
@@ -191,13 +191,12 @@ fn channels_share_one_anchor_each_with_exports_of_its_own() {
     let mut b = machine.attach(Path::new(BIN), "600");
     let b_hello = b.serving(b_dir.path());
     assert_eq!(a_hello["pid"], b_hello["pid"], "one anchor");
-    assert_eq!(a_hello["role"], "anchor");
-    assert!(a_hello["digest"].as_str().is_some_and(|d| d.len() == 16));
+    assert_eq!(a_hello["capability"], "work");
     let record = machine.record();
     assert_eq!(record["pid"], a_hello["pid"]);
-    assert_eq!(record["digest"], a_hello["digest"]);
+    assert!(record["digest"].as_str().is_some_and(|d| d.len() == 16));
     assert_eq!(record["protocol"], coganchor::node::control::PROTOCOL);
-    assert!(machine.hmz().join("anchor.sock").exists());
+    assert!(machine.hmz().join("work.sock").exists());
 
     assert_eq!(
         a.ok("fs.stat", json!({"scope": "s", "path": "/w/f"}))["size"],
@@ -273,7 +272,7 @@ fn an_idle_anchor_ends() {
     assert!(alive(pid), "not idle while a channel is open");
     a.close();
     assert!(gone_within(pid, Duration::from_secs(20)), "still running");
-    assert!(!machine.hmz().join("anchor.sock").exists());
+    assert!(!machine.hmz().join("work.sock").exists());
 }
 
 #[test]
@@ -287,11 +286,14 @@ fn an_anchor_of_another_build_is_drained_and_replaced() {
 
     let mut old = machine.attach(&other, "600");
     let old_hello = old.serving(dir.path());
+    let old_record = machine.record();
+    assert_eq!(old_record["pid"], old_hello["pid"]);
     let mut new = machine.attach(Path::new(BIN), "600");
     let new_hello = new.serving(dir.path());
     assert_ne!(old_hello["pid"], new_hello["pid"]);
-    assert_ne!(old_hello["digest"], new_hello["digest"]);
-    assert_eq!(machine.record()["pid"], new_hello["pid"]);
+    let new_record = machine.record();
+    assert_eq!(new_record["pid"], new_hello["pid"]);
+    assert_ne!(old_record["digest"], new_record["digest"]);
 
     // The drained one serves the channel it has to its end, and then goes.
     std::fs::write(dir.path().join("f"), b"x").unwrap();

@@ -107,7 +107,7 @@ pub fn signing(
     } else {
         let settings = read(&store.places().settings_toml());
         let mut runs = vec![shown(&find(&settings)?)?];
-        runs.extend(["cog", "--plain"].map(str::to_owned));
+        runs.extend(["internal", "plain"].map(str::to_owned));
         for (named, instead) in &swaps {
             let (named, instead) = (shown(named)?, shown(instead)?);
             if named.contains("=/") {

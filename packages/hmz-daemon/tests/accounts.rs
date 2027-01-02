@@ -594,8 +594,8 @@ fn a_sign_in_writes_into_the_account() {
     let whole = [
         vec![
             coganchor.display().to_string(),
-            "cog".to_owned(),
-            "--plain".to_owned(),
+            "internal".to_owned(),
+            "plain".to_owned(),
         ],
         maps.collect(),
         ["--", "one", "login", "device"].map(str::to_owned).to_vec(),

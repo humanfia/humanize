@@ -11,18 +11,11 @@ fn main() {
         coganchor::transport::road::unshared();
     }
     let status = match cli.mode {
-        Mode::Node(args) => coganchor::node::flow::main(args),
-        Mode::Cog(args) => coganchor::cog::main(args),
-        Mode::Anchor(args) => coganchor::anchor::main(args),
+        Mode::Node(args) => coganchor::node::main(args),
         Mode::Controller(args) => coganchor::controller::main(args),
-        Mode::Attach(Attach::Node(args)) => coganchor::node::attach::main_node(args),
-        Mode::Attach(Attach::Anchor(args)) => {
-            coganchor::node::attach::main(coganchor::node::attach::Kind::Anchor, args)
-        }
-        Mode::Attach(Attach::Cog(args)) => {
-            coganchor::node::attach::main(coganchor::node::attach::Kind::Cog, args)
-        }
+        Mode::Attach(Attach::Node(args)) => coganchor::node::attach::main(args),
         Mode::Internal(Internal::Fence(args)) => coganchor::fence::main(args),
+        Mode::Internal(Internal::Plain(args)) => coganchor::cog::plain::main(&args),
         Mode::Internal(Internal::Able(args)) => {
             let asked = coganchor::fence::Sandbox::of(args.sandbox.as_deref());
             println!(

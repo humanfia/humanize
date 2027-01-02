@@ -29,7 +29,7 @@ it drives the real CLI. It answers a prompt as a model would be asked to:
 
 Every turn reports 10 input and 7 output tokens. Each start is written as one JSON line to
 `standin.log` in its home -- the user's own, which `$CLAUDE_CONFIG_DIR` names a virtual copy
-of (`coganchor cog --home`) -- its argv, its working directory and the
+of (the turn option `--home` of `coganchor`) -- its argv, its working directory and the
 session it opened -- and each prompt to `heard.log` beside it, since that is where the fence
 Humanize runs a CLI in lets it write.
 """

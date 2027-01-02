@@ -86,7 +86,7 @@ struct Home {
 }
 
 /// Where the turns of a CLI whose account moves its home over there each say where to, as
-/// `coganchor cog --tell` has them. Removed with this.
+/// the turn option `--tell` has them. Removed with this.
 pub(super) struct Told(PathBuf);
 
 impl Told {

@@ -18,7 +18,6 @@ pub use exports::{Export, ExportTable};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use crate::cli::AnchorArgs;
 use crate::proto::{Frame, ProtocolError, RemoteError, Stream};
 
 /// Where a long-lived exchange sends its frames: the connection's writing half.
@@ -53,9 +52,4 @@ pub trait Sink: Send {
     }
     /// The connection has gone: stop, killing whatever was started.
     fn shutdown(&mut self);
-}
-
-/// `coganchor anchor`: serve sessions on stdio or a port.
-pub fn main(args: AnchorArgs) -> i32 {
-    listen::main(args)
 }

@@ -98,7 +98,7 @@ async fn keyed(nodes: [&Node; 2], edge: &str) -> Result<(), Fault> {
     for node in nodes {
         let mut said = Map::new();
         said.insert("edge_secrets".into(), json!({edge: secret}));
-        node.configure(None, said).await?;
+        node.configure(said).await?;
     }
     Ok(())
 }
@@ -109,7 +109,7 @@ async fn forgotten(nodes: [&Node; 2], edge: &str) {
         let _ = node.call("link.close", json!({"edge": edge})).await;
         let mut said = Map::new();
         said.insert("edge_secrets".into(), json!({edge: null}));
-        let _ = node.configure(None, said).await;
+        let _ = node.configure(said).await;
     }
 }
 
@@ -278,7 +278,9 @@ pub async fn join(
     let relayed = async {
         let argv = super::nodes::line(
             &Target::parse("local").expect("local"),
-            ["anchor", "--control", "stdio"].map(Into::into).to_vec(),
+            ["node", "--cap", "relay", "--control", "stdio"]
+                .map(Into::into)
+                .to_vec(),
         )
         .await?;
         let relay = Node::open(
@@ -293,7 +295,7 @@ pub async fn join(
         .await?;
         let mut said = Map::new();
         said.insert("ice_servers".into(), json!(ice_servers));
-        relay.configure(Some("relay"), said).await?;
+        relay.configure(said).await?;
         let (a, b) = (format!("{edge}-a"), format!("{edge}-b"));
         direct(client, &relay, &a, true, 0)
             .await

@@ -1,6 +1,6 @@
-//! A shared node held apart from its starter: `coganchor anchor --listen unix:PATH` and
-//! `coganchor cog --listen unix:PATH`, each with `--record PATH [--idle SECONDS]`, this user's
-//! anchor or cog on this machine, shared by every controller that reaches it.
+//! A shared node held apart from its starter: `coganchor node --cap work|harness|flow --listen
+//! unix:PATH --record PATH [--idle SECONDS]`, this user's node of one capability on this machine,
+//! shared by every controller that reaches it.
 //!
 //! As `coganchor controller` does, the starter takes the record's lock -- so that another
 //! node holding it is the starter's to report -- then forks twice and waits on a pipe for
@@ -11,7 +11,8 @@
 //!
 //! Each connection to the socket from a process of this user is one control channel, served
 //! as `--control tcp:` serves each of its connections ([`Many`]): operations, scopes and edges
-//! of its own, ended with it. With no channel open for `--idle` seconds the node stops
+//! of its own, ended with it. Its first line must be its `node.hello` call
+//! ([`Many::serve_greeted`]). With no channel open for `--idle` seconds the node stops
 //! listening; told `SIGUSR1` (an `attach` of another build wants the socket) it drains.
 //! Either way it removes the socket, gives up its lock, and exits 0 once its last channel has
 //! ended. `SIGTERM` or `SIGINT` ends every channel and exits 0 at once; `SIGHUP` is ignored.
@@ -49,12 +50,24 @@ pub struct Hosted {
     pub many: Many,
     /// Ends the work of every channel, as `SIGTERM` or `SIGINT` asks.
     pub stop: Box<dyn Fn(&Many) + Send + Sync>,
-    /// Whether the orphans handed to this process are collected as it goes: a cog's, the
-    /// subreaper of what its turns started.
+    /// Whether the orphans handed to this process are collected as it goes: a cog's and a
+    /// flow node's, the subreaper of what their turns and workers started ([`collecting`]).
     pub reaps: bool,
-    /// Whether a connection must open with its control channel's `node.hello` call (a cog's),
-    /// and is closed where its first line is anything else ([`Many::serve_greeted`]).
-    pub greeted: bool,
+}
+
+/// Makes this process the subreaper of everything its programs start, which a node that
+/// [`Hosted::reaps`] collects as it goes: a daemon one of them forked off is still one this may
+/// take a descriptor of, as Yama asks, and never a zombie of nobody's.
+pub fn collecting() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    // SAFETY: prctl with integer arguments.
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
+        return Err(format!(
+            "cannot collect what its programs leave behind: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
 }
 
 /// The socket `--listen unix:PATH` names, absolute; `Err` with the exit status otherwise.
@@ -106,26 +119,13 @@ impl Daemon {
     /// Runs the node, `host` making what it serves once it is alone: the starter's part (lock,
     /// detach, and wait to hear that the node listens) and then, apart, the node's.
     pub fn run(self, host: impl FnOnce() -> Result<Hosted, String>) -> i32 {
-        self.run_with_capabilities(None, host)
-    }
-
-    /// Runs a unified node writing `capabilities` into its discovery record (`node.json`).
-    pub fn run_with_capabilities(
-        self,
-        capabilities: Option<Vec<String>>,
-        host: impl FnOnce() -> Result<Hosted, String>,
-    ) -> i32 {
-        match self.start(capabilities, host) {
+        match self.start(host) {
             Ok(status) => status,
             Err(why) => exit::failed(why),
         }
     }
 
-    fn start(
-        self,
-        capabilities: Option<Vec<String>>,
-        host: impl FnOnce() -> Result<Hosted, String>,
-    ) -> Result<i32, String> {
+    fn start(self, host: impl FnOnce() -> Result<Hosted, String>) -> Result<i32, String> {
         crate::detach::of_no_turn();
         let record = crate::detach::absolute(&self.record);
         let lock = crate::detach::locked(&record)?;
@@ -158,7 +158,7 @@ impl Daemon {
                     _ => unsafe { libc::_exit(0) },
                 }
                 let daemon = Daemon { record, ..self };
-                let status = match daemon.serve(capabilities, host, lock, telling) {
+                let status = match daemon.serve(host, lock, telling) {
                     Ok(status) => status,
                     Err(why) => exit::failed(why),
                 };
@@ -178,7 +178,6 @@ impl Daemon {
     /// stopped.
     fn serve(
         self,
-        capabilities: Option<Vec<String>>,
         host: impl FnOnce() -> Result<Hosted, String>,
         lock: Flock<File>,
         telling: OwnedFd,
@@ -190,13 +189,7 @@ impl Daemon {
         let hosted = host()?;
         let runtime = crate::node::control::runtime(true)
             .map_err(|e| format!("cannot start the runtime: {e}"))?;
-        let status = runtime.block_on(self.listen(
-            &hosted,
-            &digest,
-            capabilities.as_deref(),
-            lock,
-            telling,
-        ))?;
+        let status = runtime.block_on(self.listen(&hosted, &digest, lock, telling))?;
         // Whatever blocking calls are still out are given up rather than waited on.
         runtime.shutdown_background();
         Ok(status)
@@ -206,7 +199,6 @@ impl Daemon {
         &self,
         hosted: &Hosted,
         digest: &str,
-        capabilities: Option<&[String]>,
         lock: Flock<File>,
         telling: OwnedFd,
     ) -> Result<i32, String> {
@@ -219,7 +211,7 @@ impl Daemon {
         let mut interrupt = caught(SignalKind::interrupt())?;
         // Caught and never read: ignored, without children inheriting it ignored.
         let _hangup = caught(SignalKind::hangup())?;
-        write_record(&self.record, &self.socket, digest, capabilities)?;
+        write_record(&self.record, &self.socket, digest)?;
         let listener = crate::detach::bound(&self.socket)?;
         let ours = Bound::of(&self.socket);
         let listener = tokio::net::UnixListener::from_std(listener)
@@ -344,11 +336,7 @@ fn admit(hosted: &Hosted, stream: tokio::net::UnixStream) -> bool {
         return false;
     }
     let (reader, writer) = stream.into_split();
-    if hosted.greeted {
-        tokio::spawn(hosted.many.serve_greeted(reader, writer));
-    } else {
-        tokio::spawn(hosted.many.serve(reader, writer));
-    }
+    tokio::spawn(hosted.many.serve_greeted(reader, writer));
     true
 }
 
@@ -410,14 +398,9 @@ fn detach_streams(log: &Path) {
 }
 
 /// Writes the node's record by atomic replacement, mode 0600.
-fn write_record(
-    path: &Path,
-    socket: &Path,
-    digest: &str,
-    capabilities: Option<&[String]>,
-) -> Result<(), String> {
+fn write_record(path: &Path, socket: &Path, digest: &str) -> Result<(), String> {
     let pid = std::process::id();
-    let mut said = serde_json::json!({
+    let said = serde_json::json!({
         "pid": pid,
         "started": crate::detach::now(),
         "socket": socket.to_string_lossy(),
@@ -425,11 +408,6 @@ fn write_record(
         "protocol": PROTOCOL,
         "digest": digest,
     });
-    if let Some(caps) = capabilities
-        && let Some(obj) = said.as_object_mut()
-    {
-        obj.insert("capabilities".to_owned(), serde_json::json!(caps));
-    }
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".{pid}.tmp"));
     let staged = PathBuf::from(name);

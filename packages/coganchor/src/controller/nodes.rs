@@ -2,23 +2,23 @@
 //! channels the controller keeps to the nodes it runs.
 //!
 //! An anchor is shared: one per machine and user, persistent, held apart from whatever started
-//! it and ending once idle ([`crate::anchor::daemon`]). The controller reaches it by running
-//! `coganchor attach anchor` on its target down the target's road, the binary shipped there
-//! first ([`ship::command`]): that starts the anchor where none of this build runs, and is a
+//! it and ending once idle ([`crate::node::daemon`]). The controller reaches it by running
+//! `coganchor attach node --cap work` on its target down the target's road, the binary shipped
+//! there first ([`ship::command`]): that starts the anchor where none of this build runs, and is a
 //! control channel of its own to it on its standard input and output. The controller keeps one
-//! such channel to each shared anchor, and one to each machine's shared cog ([`Kind::Cog`]), in
-//! its [`Pool`]: opened by the first turn or session that needs it, every later one lent the
-//! same ([`Held`]), and ended once none has held it for the controller's idle time. Each
-//! `anchors.open`, each `targets.check` and each turn is a scope on its anchor's channel
-//! ([`Scoped`], `scope.open`), with exports, commands and tunnels of its own; closing it closes
-//! those and nothing else the channel carries. A channel that ends under them fails every turn
-//! and session on it, and the next to need it opens it again.
+//! such channel to each shared anchor, and one to each machine's shared cog (`harness`) and node
+//! of `flow`, each a process of its own, in its [`Pool`]: opened by the first turn or session that
+//! needs it, every later one lent the same ([`Held`]), and ended once none has held it for the
+//! controller's idle time. Each `anchors.open`, each `targets.check` and each turn is a scope on
+//! its anchor's channel ([`Scoped`], `scope.open`), with exports, commands and tunnels of its own;
+//! closing it closes those and nothing else the channel carries. A channel that ends under them
+//! fails every turn and session on it, and the next to need it opens it again.
 //!
 //! A `tcp://` target is an anchor already listening there, serving its own exports, reached
 //! inside TLS-PSK under its secret: one channel of the pool per target and secret. A `slurm://`
-//! target still gets an anchor of its own per turn or session, `coganchor anchor --control
-//! stdio`: a job step's processes end with the step, so an anchor one step started could not
-//! outlive it for another.
+//! target still gets an anchor of its own per turn or session, `coganchor node --cap work
+//! --control stdio`: a job step's processes end with the step, so an anchor one step started could
+//! not outlive it for another.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use super::link::{Node, Reach};
 use super::proxy::Anchor;
 use super::server::{Fault, Params, Session, blocking, locked};
-pub use crate::node::attach::Kind;
+use crate::node::Capability;
 use crate::transport::{Road, Target, ship};
 
 /// The command line running `coganchor <args>` on `target`, shipped there first.
@@ -53,16 +53,16 @@ pub async fn line(target: &Target, args: Vec<OsString>) -> Result<Vec<OsString>,
     .await
 }
 
-/// The control channels this controller keeps to shared anchors and cogs, one to each, by the
-/// kind of node and the machine and user it reaches (a target's spelling names both): the
+/// The control channels this controller keeps to shared nodes, one to each, by the
+/// capability of the node and the machine and user it reaches (a target's spelling names both): the
 /// channel is opened alone, so that one node is started there rather than several racing for
 /// its socket, and lent to every turn and session that needs it.
 pub struct Pool {
     machines: Mutex<HashMap<String, Arc<Pooled>>>,
-    /// Canonical `(kind, machine_id, uid)` index so distinct target routes resolving to the
+    /// Canonical `(capability, machine_id, uid)` index so distinct target routes resolving to the
     /// same machine and OS user share a single pooled control channel: but `tcp://` ones, each
     /// of which leads to an anchor of its owner's.
-    canonical: Mutex<HashMap<(String, String, u64), Arc<Pooled>>>,
+    canonical: Mutex<HashMap<(Capability, String, u64), Arc<Pooled>>>,
     /// How long a channel nothing holds is kept before it is ended.
     keep: Duration,
 }
@@ -205,36 +205,24 @@ impl Pool {
         }
     }
 
-    /// The channel to the shared node of `kind` on `target`, opened and configured with
+    /// The channel to the shared node of `capability` on `target`, opened and configured with
     /// `ice_servers`.
     pub async fn attach(
         &self,
-        kind: Kind,
+        capability: Capability,
         target: &Target,
         ice_servers: &[Value],
     ) -> Result<Held, Fault> {
         let spelled = machine(target);
-        let key = format!("{} {spelled}", kind.name());
-        self.lent(key, spelled, kind, true, ice_servers, || async {
-            let args = if kind == Kind::Node {
-                ["attach", "node", "--cap", "work,harness,flow"]
-                    .map(OsString::from)
-                    .to_vec()
-            } else {
-                ["attach", kind.name()].map(OsString::from).to_vec()
-            };
+        let key = format!("{} {spelled}", capability.name());
+        self.lent(key, spelled, capability, true, ice_servers, || async {
             Ok(Reach::Started {
-                argv: line(target, args).await?,
+                argv: line(target, attaching(capability)).await?,
                 cwd: None,
                 env: None,
             })
         })
         .await
-    }
-
-    /// The channel to the unified node on `target` with explicit `--cap` capabilities.
-    pub async fn attach_node(&self, target: &Target, ice_servers: &[Value]) -> Result<Held, Fault> {
-        self.attach(Kind::Node, target, ice_servers).await
     }
 
     /// The channel to the anchor listening at the `tcp://` target `target` under the secret
@@ -247,14 +235,21 @@ impl Pool {
     ) -> Result<Held, Fault> {
         let keyed = hex::encode(Sha256::digest(token.as_bytes()));
         let spelled = target.describe();
-        let key = format!("anchor {spelled} {keyed}");
-        self.lent(key, spelled, Kind::Anchor, false, ice_servers, || async {
-            Ok(Reach::Dialled {
-                host: target.host.clone(),
-                port: target.port.unwrap_or(0),
-                secret: token,
-            })
-        })
+        let key = format!("{} {spelled} {keyed}", Capability::Work.name());
+        self.lent(
+            key,
+            spelled,
+            Capability::Work,
+            false,
+            ice_servers,
+            || async {
+                Ok(Reach::Dialled {
+                    host: target.host.clone(),
+                    port: target.port.unwrap_or(0),
+                    secret: token,
+                })
+            },
+        )
         .await
     }
 
@@ -264,7 +259,7 @@ impl Pool {
         &self,
         key: String,
         spelled: String,
-        kind: Kind,
+        capability: Capability,
         merges: bool,
         ice_servers: &[Value],
         reach: F,
@@ -293,8 +288,8 @@ impl Pool {
         let node = Node::open(spelled, local, reach().await?).await?;
         let canon_key = identity_of(&node.hello)
             .filter(|_| merges)
-            .map(|(mid, uid)| (kind.name().to_owned(), mid, uid));
-        // Deduplicate by canonical (kind, machine_id, uid) before configuring: if another route
+            .map(|(mid, uid)| (capability, mid, uid));
+        // Deduplicate by canonical (capability, machine_id, uid) before configuring: if another route
         // already holds a live pooled channel to the same machine and OS user, merge onto it.
         if let Some(ref canon_key) = canon_key
             && let Some((existing_pooled, held)) = self.find_canonical(canon_key)
@@ -305,13 +300,7 @@ impl Pool {
         }
         let mut said = Map::new();
         said.insert("ice_servers".into(), json!(ice_servers));
-        let configured = if kind == Kind::Node {
-            said.insert("capabilities".into(), json!(["work", "harness", "flow"]));
-            node.configure(None, said).await
-        } else {
-            node.configure(Some(kind.name()), said).await
-        };
-        if let Err(fault) = configured {
+        if let Err(fault) = node.configure(said).await {
             node.end();
             return Err(fault);
         }
@@ -382,8 +371,8 @@ impl Pool {
         own
     }
 
-    /// Look up an existing live pooled channel by canonical `(kind, machine_id, uid)`.
-    fn find_canonical(&self, canon_key: &(String, String, u64)) -> Option<(Arc<Pooled>, Held)> {
+    /// Look up an existing live pooled channel by canonical `(capability, machine_id, uid)`.
+    fn find_canonical(&self, canon_key: &(Capability, String, u64)) -> Option<(Arc<Pooled>, Held)> {
         let mut canonical = locked(&self.canonical);
         canonical.retain(|_, entry| {
             locked(&entry.channel)
@@ -398,17 +387,16 @@ impl Pool {
         Some((Arc::clone(existing_pooled), existing_channel.lend()))
     }
 
-    /// A channel of its own to the shared node of `kind` on `target`, of no pool's: ended once
+    /// A channel of its own to the shared node of `capability` on `target`, of no pool's: ended once
     /// nothing holds it.
     pub async fn apart(
         &self,
-        kind: Kind,
+        capability: Capability,
         target: &Target,
         ice_servers: &[Value],
     ) -> Result<Held, Fault> {
-        let args = ["attach", kind.name()].map(OsString::from).to_vec();
         let reach = Reach::Started {
-            argv: line(target, args).await?,
+            argv: line(target, attaching(capability)).await?,
             cwd: None,
             env: None,
         };
@@ -416,15 +404,15 @@ impl Pool {
         let held = Held::apart(node);
         let mut said = Map::new();
         said.insert("ice_servers".into(), json!(ice_servers));
-        held.configure(Some(kind.name()), said).await?;
+        held.configure(said).await?;
         Ok(held)
     }
 
-    /// How many channels are open to the shared node of `kind` the target `target` reaches by
+    /// How many channels are open to the shared node of `capability` the target `target` reaches by
     /// its road (`tcp://` targets are no such): one or none.
-    pub fn open(&self, kind: Kind, target: &Target) -> usize {
+    pub fn open(&self, capability: Capability, target: &Target) -> usize {
         let pooled = locked(&self.machines)
-            .get(&format!("{} {}", kind.name(), machine(target)))
+            .get(&format!("{} {}", capability.name(), machine(target)))
             .cloned();
         pooled.map_or(0, |pooled| {
             usize::from(
@@ -434,6 +422,13 @@ impl Pool {
             )
         })
     }
+}
+
+/// What of `coganchor` reaches the shared node of `capability` of the machine it is run on.
+fn attaching(capability: Capability) -> Vec<OsString> {
+    ["attach", "node", "--cap", capability.name()]
+        .map(OsString::from)
+        .to_vec()
 }
 
 /// Extract canonical `(machine_id, uid)` from a node's `node.hello` response.
@@ -471,7 +466,7 @@ pub async fn anchor(
                 .await
         }
         "slurm" => {
-            let args = ["anchor", "--control", "stdio"]
+            let args = ["node", "--cap", "work", "--control", "stdio"]
                 .map(OsString::from)
                 .to_vec();
             let reach = Reach::Started {
@@ -483,10 +478,10 @@ pub async fn anchor(
             let held = Held::apart(node);
             let mut said = Map::new();
             said.insert("ice_servers".into(), json!(ice_servers));
-            held.configure(Some("anchor"), said).await?;
+            held.configure(said).await?;
             Ok(held)
         }
-        _ => pool.attach(Kind::Anchor, target, ice_servers).await,
+        _ => pool.attach(Capability::Work, target, ice_servers).await,
     }
 }
 

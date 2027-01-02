@@ -21,7 +21,7 @@ use tokio::net::TcpListener;
 mod alone;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "3.9.0";
+const NODE_PROTOCOL: &str = "4.0.0";
 
 // ---------------------------------------------------------------------------
 // Black-box helpers for `coganchor attach` and `coganchor controller`
@@ -52,9 +52,9 @@ impl Machine {
         self.runtime.join("hmz")
     }
 
-    fn attach(&self, kind: &str) -> AttachChannel {
+    fn attach(&self, capability: &str) -> AttachChannel {
         let mut child = Command::new(BIN)
-            .args(["attach", kind, "--idle", "60"])
+            .args(["attach", "node", "--cap", capability, "--idle", "60"])
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .env("XDG_STATE_HOME", &self.state)
             .stdin(Stdio::piped())
@@ -75,7 +75,7 @@ impl Machine {
 
 impl Drop for Machine {
     fn drop(&mut self) {
-        for name in ["anchor.json", "cog.json"] {
+        for name in ["work.json", "harness.json", "flow.json"] {
             if let Ok(raw) = std::fs::read(self.hmz().join(name))
                 && let Ok(said) = serde_json::from_slice::<Value>(&raw)
                 && let Some(pid) = said["pid"].as_i64()
@@ -183,7 +183,7 @@ impl StartedController {
 impl Drop for StartedController {
     fn drop(&mut self) {
         let mut pids = vec![self.pid];
-        for name in ["anchor.json", "cog.json"] {
+        for name in ["work.json", "harness.json", "flow.json"] {
             if let Ok(raw) = std::fs::read(self.machine.join(name))
                 && let Ok(said) = serde_json::from_slice::<Value>(&raw)
                 && let Some(pid) = said["pid"].as_i64()
@@ -411,7 +411,7 @@ impl MockAnchor {
                                 "hostname": format!("host-{mid}"),
                                 "platform": "linux",
                                 "pid": 10000 + chan_id,
-                                "role": "anchor",
+                                "capability": "work",
                                 "exports": [],
                                 "fence": {"fs": false, "net": false},
                                 "machine_id": mid,
@@ -501,7 +501,7 @@ fn node_hello_returns_stable_machine_id_and_uid() {
     let machine = Machine::new();
     let expected_uid = u64::from(nix::unistd::geteuid().as_raw());
 
-    let mut ch1 = machine.attach("anchor");
+    let mut ch1 = machine.attach("work");
     let hello1 = ch1.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
     let mid1 = hello1["machine_id"]
         .as_str()
@@ -514,7 +514,7 @@ fn node_hello_returns_stable_machine_id_and_uid() {
     );
 
     // Second separate control channel on the same host and OS user must return identical identity.
-    let mut ch2 = machine.attach("anchor");
+    let mut ch2 = machine.attach("work");
     let hello2 = ch2.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
     assert_eq!(
         hello2["machine_id"].as_str(),
@@ -528,7 +528,7 @@ fn node_hello_returns_stable_machine_id_and_uid() {
     );
 
     // Cog node on the same machine and OS user must also report identical machine_id and uid.
-    let mut cog = machine.attach("cog");
+    let mut cog = machine.attach("harness");
     let cog_hello = cog.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
     assert_eq!(
         cog_hello["machine_id"].as_str(),
@@ -557,7 +557,7 @@ fn nodes_started_at_once_tell_one_machine_id() {
         }
         let start = || {
             Command::new(BIN)
-                .args(["anchor", "--control", "stdio"])
+                .args(["node", "--cap", "work", "--control", "stdio"])
                 .env("XDG_RUNTIME_DIR", &runtime)
                 .env("XDG_STATE_HOME", &state)
                 .env("HOME", dir.path())
@@ -602,7 +602,7 @@ fn controller_propagates_machine_id_and_uid() {
     std::fs::create_dir(&work).unwrap();
 
     // First learn the node's own node.hello identity directly.
-    let mut direct = machine.attach("anchor");
+    let mut direct = machine.attach("work");
     let node_hello = direct.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
     let expected_mid = node_hello["machine_id"]
         .as_str()
@@ -799,7 +799,14 @@ fn two_anchors_that_listen_on_one_machine() {
         std::fs::create_dir(&real).unwrap();
         std::fs::write(real.join("said"), at).unwrap();
         let mut child = Command::new(BIN)
-            .args(["anchor", "--control", "tcp:127.0.0.1:0", "--export"])
+            .args([
+                "node",
+                "--cap",
+                "work",
+                "--control",
+                "tcp:127.0.0.1:0",
+                "--export",
+            ])
             .arg(format!("{at}:{}", real.display()))
             .env("XDG_RUNTIME_DIR", &machine.runtime)
             .env("XDG_STATE_HOME", &machine.state)

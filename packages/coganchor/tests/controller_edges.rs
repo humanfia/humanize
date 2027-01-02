@@ -6,17 +6,18 @@
 //! opened again once lost; and one edge between two channels, which turns in scopes of their
 //! own share, kept while any holds it, closed once idle, and lost with a channel of it.
 //!
-//! The controller starts a relay as this program (`coganchor anchor --control stdio`), and the
-//! cog is this program's shared one (`coganchor attach cog`, starting `coganchor cog --listen`),
-//! so this test is a program of its own, without libtest: run as one of those, it is
-//! `coganchor`. Its machine directory is a directory of its own.
+//! The controller starts a relay as this program (`coganchor node --cap relay --control stdio`),
+//! and the cog is this program's shared one (`coganchor attach node --cap harness`, starting
+//! `coganchor node --cap harness --listen`), so this test is a program of its own, without
+//! libtest: run as one of those, it is `coganchor`. Its machine directory is a directory of its own.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use coganchor::controller::edges::{self, STATES};
 use coganchor::controller::link::{Node, Reach};
-use coganchor::controller::nodes::{Kind, Pool, Scoped};
+use coganchor::controller::nodes::{Pool, Scoped};
+use coganchor::node::Capability;
 use coganchor::transport::Target;
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
@@ -37,16 +38,8 @@ fn main() {
             coganchor::transport::road::unshared();
         }
         std::process::exit(match cli.mode {
-            Mode::Node(args) => coganchor::node::flow::main(args),
-            Mode::Cog(args) => coganchor::cog::main(args),
-            Mode::Anchor(args) => coganchor::anchor::main(args),
-            Mode::Attach(Attach::Node(args)) => coganchor::node::attach::main_node(args),
-            Mode::Attach(Attach::Cog(args)) => {
-                coganchor::node::attach::main(coganchor::node::attach::Kind::Cog, args)
-            }
-            Mode::Attach(Attach::Anchor(args)) => {
-                coganchor::node::attach::main(coganchor::node::attach::Kind::Anchor, args)
-            }
+            Mode::Node(args) => coganchor::node::main(args),
+            Mode::Attach(Attach::Node(args)) => coganchor::node::attach::main(args),
             _ => 2,
         });
     }
@@ -69,7 +62,7 @@ fn main() {
             an_edge_is_lost_with_a_channel_of_it().await;
         });
     // The shared nodes this test started end with it.
-    for name in ["cog.json", "anchor.json"] {
+    for name in ["harness.json", "work.json"] {
         let record = machine.join("hmz").join(name);
         if let Some(pid) = std::fs::read(&record)
             .ok()
@@ -91,8 +84,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 /// How long the edge is given to come up again in one state: p2p gathers its candidates first.
 const WAIT: Duration = Duration::from_secs(90);
 
-/// A node of this machine started as `argv` and configured as `role`, with `said` besides.
-async fn node(argv: &[&str], role: &str, said: Map<String, serde_json::Value>) -> Arc<Node> {
+/// A node of this machine started as `argv` and configured with `said`.
+async fn node(argv: &[&str], said: Map<String, serde_json::Value>) -> Arc<Node> {
     let mut whole = vec![BIN];
     whole.extend(argv);
     let node = Node::open(
@@ -106,7 +99,7 @@ async fn node(argv: &[&str], role: &str, said: Map<String, serde_json::Value>) -
     )
     .await
     .unwrap_or_else(|fault| panic!("{}", fault.message));
-    node.configure(Some(role), said)
+    node.configure(said)
         .await
         .unwrap_or_else(|fault| panic!("{}", fault.message));
     node
@@ -126,8 +119,8 @@ async fn up_in(kept: &edges::Kept, state: usize) {
 }
 
 async fn a_closed_edge_comes_up_in_each_later_state_and_then_fails() {
-    let client = node(&["attach", "cog"], "cog", Map::new()).await;
-    let server = node(&["anchor", "--control", "stdio"], "anchor", Map::new()).await;
+    let client = node(&["attach", "node", "--cap", "harness"], Map::new()).await;
+    let server = node(&["node", "--cap", "work", "--control", "stdio"], Map::new()).await;
     let joined = edges::join(&client, &server, "e1", "local", &[], 0)
         .await
         .unwrap_or_else(|fault| panic!("{}", fault.message));
@@ -174,8 +167,8 @@ async fn a_turn_runs_over_an_edge_up_in(state: &str) {
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
     let at = dir.to_str().unwrap();
-    let client = node(&["attach", "cog"], "cog", Map::new()).await;
-    let server = node(&["anchor", "--control", "stdio"], "anchor", Map::new()).await;
+    let client = node(&["attach", "node", "--cap", "harness"], Map::new()).await;
+    let server = node(&["node", "--cap", "work", "--control", "stdio"], Map::new()).await;
     server
         .call(
             "scope.open",
@@ -249,12 +242,18 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 async fn a_pool_lends_one_channel_and_ends_it_once_idle() {
     let pool = Pool::new(KEEP);
-    let one = pool.attach(Kind::Cog, &local(), &[]).await.unwrap();
+    let one = pool
+        .attach(Capability::Harness, &local(), &[])
+        .await
+        .unwrap();
     // Every directory of this machine is the one machine.
     let elsewhere = Target::parse("local:/tmp").unwrap();
-    let two = pool.attach(Kind::Cog, &elsewhere, &[]).await.unwrap();
+    let two = pool
+        .attach(Capability::Harness, &elsewhere, &[])
+        .await
+        .unwrap();
     assert!(Arc::ptr_eq(one.node(), two.node()), "one channel");
-    assert_eq!(pool.open(Kind::Cog, &local()), 1);
+    assert_eq!(pool.open(Capability::Harness, &local()), 1);
     drop(one);
     tokio::time::sleep(KEEP * 2).await;
     assert!(!two.is_ended(), "held still");
@@ -263,8 +262,11 @@ async fn a_pool_lends_one_channel_and_ends_it_once_idle() {
     tokio::time::sleep(KEEP / 3).await;
     assert!(!node.is_ended(), "kept a while");
     until("the idle channel ended", || node.is_ended()).await;
-    assert_eq!(pool.open(Kind::Cog, &local()), 0);
-    let again = pool.attach(Kind::Cog, &local(), &[]).await.unwrap();
+    assert_eq!(pool.open(Capability::Harness, &local()), 0);
+    let again = pool
+        .attach(Capability::Harness, &local(), &[])
+        .await
+        .unwrap();
     assert!(!Arc::ptr_eq(again.node(), &node), "opened again");
     // A channel lost under its holders: the next to need it opens another.
     let pid = again.pid().expect("this machine's");
@@ -274,7 +276,10 @@ async fn a_pool_lends_one_channel_and_ends_it_once_idle() {
     )
     .unwrap();
     until("the killed channel ended", || again.is_ended()).await;
-    let after = pool.attach(Kind::Cog, &local(), &[]).await.unwrap();
+    let after = pool
+        .attach(Capability::Harness, &local(), &[])
+        .await
+        .unwrap();
     assert!(!after.is_ended());
     assert!(!Arc::ptr_eq(after.node(), again.node()));
 }
@@ -334,8 +339,11 @@ fn workspace(said: &str) -> std::path::PathBuf {
 async fn turns_share_one_edge_each_in_a_scope_of_its_own() {
     let pool = Pool::new(KEEP);
     let shared = edges::Shared::new(KEEP);
-    let cog = pool.attach(Kind::Cog, &local(), &[]).await.unwrap();
-    let anchor = pool.attach(Kind::Anchor, &local(), &[]).await.unwrap();
+    let cog = pool
+        .attach(Capability::Harness, &local(), &[])
+        .await
+        .unwrap();
+    let anchor = pool.attach(Capability::Work, &local(), &[]).await.unwrap();
     let names = std::sync::atomic::AtomicU64::new(0);
     let name = || {
         format!(
@@ -433,8 +441,11 @@ async fn turns_share_one_edge_each_in_a_scope_of_its_own() {
 async fn an_edge_is_lost_with_a_channel_of_it() {
     let pool = Pool::new(KEEP);
     let shared = edges::Shared::new(KEEP);
-    let cog = pool.attach(Kind::Cog, &local(), &[]).await.unwrap();
-    let anchor = pool.attach(Kind::Anchor, &local(), &[]).await.unwrap();
+    let cog = pool
+        .attach(Capability::Harness, &local(), &[])
+        .await
+        .unwrap();
+    let anchor = pool.attach(Capability::Work, &local(), &[]).await.unwrap();
     let lent = shared
         .lend(&cog, &anchor, || "lost".into(), "local", &[])
         .await
@@ -454,7 +465,7 @@ async fn an_edge_is_lost_with_a_channel_of_it() {
     assert_eq!(shared.up(), 0);
     // The next turn opens the anchor's channel again, and an edge to it.
     drop(anchor);
-    let anchor = pool.attach(Kind::Anchor, &local(), &[]).await.unwrap();
+    let anchor = pool.attach(Capability::Work, &local(), &[]).await.unwrap();
     let again = shared
         .lend(&cog, &anchor, || "found".into(), "local", &[])
         .await

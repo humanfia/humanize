@@ -133,33 +133,15 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/tmp/*/
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*
     - ${TMPDIR}/hmz-{uid}/tmp/*/*
-    # the shared anchor of the machine
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.json
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.json.lock
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.json.*.tmp
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.log
-    - ${TMPDIR}/hmz-{uid}/anchor.json
-    - ${TMPDIR}/hmz-{uid}/anchor.json.lock
-    - ${TMPDIR}/hmz-{uid}/anchor.json.*.tmp
-    - ${TMPDIR}/hmz-{uid}/anchor.log
-    # the shared cog of the machine
-    - ${XDG_RUNTIME_DIR}/hmz/cog.json
-    - ${XDG_RUNTIME_DIR}/hmz/cog.json.lock
-    - ${XDG_RUNTIME_DIR}/hmz/cog.json.*.tmp
-    - ${XDG_RUNTIME_DIR}/hmz/cog.log
-    - ${TMPDIR}/hmz-{uid}/cog.json
-    - ${TMPDIR}/hmz-{uid}/cog.json.lock
-    - ${TMPDIR}/hmz-{uid}/cog.json.*.tmp
-    - ${TMPDIR}/hmz-{uid}/cog.log
-    # the unified shared node of the machine
-    - ${XDG_RUNTIME_DIR}/hmz/node.json
-    - ${XDG_RUNTIME_DIR}/hmz/node.json.lock
-    - ${XDG_RUNTIME_DIR}/hmz/node.json.*.tmp
-    - ${XDG_RUNTIME_DIR}/hmz/node.log
-    - ${TMPDIR}/hmz-{uid}/node.json
-    - ${TMPDIR}/hmz-{uid}/node.json.lock
-    - ${TMPDIR}/hmz-{uid}/node.json.*.tmp
-    - ${TMPDIR}/hmz-{uid}/node.log
+    # the shared nodes of the machine
+    - ${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.json
+    - ${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.json.lock
+    - ${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.json.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.log
+    - ${TMPDIR}/hmz-{uid}/{work,harness,flow}.json
+    - ${TMPDIR}/hmz-{uid}/{work,harness,flow}.json.lock
+    - ${TMPDIR}/hmz-{uid}/{work,harness,flow}.json.*.tmp
+    - ${TMPDIR}/hmz-{uid}/{work,harness,flow}.log
     # the `ssh` that docker reaches an ssh:// endpoint by
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
@@ -233,12 +215,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - ${TMPDIR}/hmz-{uid}/edge-*.sock
     # the shared nodes of the machine, mode 0600
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.sock
-    - ${TMPDIR}/hmz-{uid}/anchor.sock
-    - ${XDG_RUNTIME_DIR}/hmz/cog.sock
-    - ${TMPDIR}/hmz-{uid}/cog.sock
-    - ${XDG_RUNTIME_DIR}/hmz/node.sock
-    - ${TMPDIR}/hmz-{uid}/node.sock
+    - ${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.sock
+    - ${TMPDIR}/hmz-{uid}/{work,harness,flow}.sock
     # shared ssh connections, mode 0700; made also to keep a fenced program out of them
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
@@ -380,12 +358,8 @@ filesystem:
     - "{arg:listen}"
     - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - ${TMPDIR}/hmz-{uid}/edge-*.sock
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.sock
-    - ${TMPDIR}/hmz-{uid}/anchor.sock
-    - ${XDG_RUNTIME_DIR}/hmz/cog.sock
-    - ${TMPDIR}/hmz-{uid}/cog.sock
-    - ${XDG_RUNTIME_DIR}/hmz/node.sock
-    - ${TMPDIR}/hmz-{uid}/node.sock
+    - ${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.sock
+    - ${TMPDIR}/hmz-{uid}/{work,harness,flow}.sock
     # files written aside that could not be put in place
     - "{arg:record}.*.tmp"
     - "{file}.hmz-*.tmp"
@@ -425,18 +399,14 @@ network:
     - tcp://127.0.0.1:{fence:listen}  # inside a bubblewrap fence, to a port its program listens on
   listen:
     - unix://{arg:socket}  # the controller's, for this user alone
-    - tcp://127.0.0.1:*  # `anchor --control tcp:`, inside TLS-PSK; a fence's proxy; a turn under `--net remote`
+    - tcp://127.0.0.1:*  # `node --control tcp:`, inside TLS-PSK; a fence's proxy; a turn under `--net remote`
     - tcp://*:*  # one port for each edge, inside TLS-PSK
     # an edge between two nodes of this machine, inside TLS-PSK
     - unix://${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - unix://${TMPDIR}/hmz-{uid}/edge-*.sock
     # the shared nodes of the machine, for this user alone
-    - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock
-    - unix://${TMPDIR}/hmz-{uid}/anchor.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock
-    - unix://${TMPDIR}/hmz-{uid}/cog.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock
-    - unix://${TMPDIR}/hmz-{uid}/node.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.sock
+    - unix://${TMPDIR}/hmz-{uid}/{work,harness,flow}.sock
     - unix://{arg:listen}
     # callbacks of one turn or flow worker, for who has its token alone
     - unix://${XDG_RUNTIME_DIR}/hmz/tmp/*/s
@@ -518,7 +488,7 @@ env:
 subprocess:
   exec:
     - "{client:argv}"  # what a client asks for
-    - "{arg:program}"  # `internal fence` and `cog --plain`
+    - "{arg:program}"  # by its `internal` modes
     - coganchor  # itself
     - /usr/bin/sandbox-exec  # macOS: a fence
     - bwrap  # never one this user could have written; for root, a fixed place is taken unchecked
@@ -569,12 +539,8 @@ subprocess:
     - "stdio://{ssh,docker,container,srun,exec}"  # a node on a target
     - stdio://coganchor  # a node on this machine, and a helper that corrects a home's databases
     # `attach`, to a shared node of the machine
-    - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock
-    - unix://${TMPDIR}/hmz-{uid}/anchor.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock
-    - unix://${TMPDIR}/hmz-{uid}/cog.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock
-    - unix://${TMPDIR}/hmz-{uid}/node.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/{work,harness,flow}.sock
+    - unix://${TMPDIR}/hmz-{uid}/{work,harness,flow}.sock
     - signal://SIGUSR1  # only to a shared node of another build, to drain it
     - "signal://{client:sig}"  # only to the processes of the turn or command it is asked for
     - signal://0  # whether the run that staged credentials is still there

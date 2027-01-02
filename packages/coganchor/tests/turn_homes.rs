@@ -2017,9 +2017,7 @@ fn a_cog_killed_between_two_accounts_leaves_both_as_they_were() {
         let more = |one: usize| json!({"home": keys, "cred": {"keep": [[creds, accounts[one]]]}});
         let said = client.ran(&machine, "cat \"$CLI/creds\"", more(0));
         assert_eq!(said.text(), "one\n", "{said:?}");
-        let cog = ["cog.json", "node.json"]
-            .iter()
-            .find_map(|name| machine.node(name));
+        let cog = machine.node("harness.json");
         let cog = nix::unistd::Pid::from_raw(cog.expect("a shared cog"));
         // Once the home is out of its place, or a while after the turn is asked for.
         let asked = client.ask(

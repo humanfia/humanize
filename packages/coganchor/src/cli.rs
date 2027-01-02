@@ -1,15 +1,16 @@
-//! The command line: `coganchor cog | anchor | controller | attach {anchor, cog} | internal
-//! {fence, able, tools, cli}`.
+//! The command line: `coganchor node | controller | attach node | internal {plain, fence, able,
+//! tools, cli, …}`.
 //!
-//! `cog` is the user's shared cog of a machine (`--listen`), or one program run here as it is
-//! (`--plain`); the options of each of its turns ([`CogArgs`]) are every option `hmz internal
-//! anchor` took, with the same defaults, given over its control channel. `anchor` is `hmz
-//! internal anchor serve`.
+//! `node` serves the one capability `--cap` names, as the user's shared node of it on a machine
+//! (`--listen`) or to one controller (`--control`). The options of a turn ([`CogArgs`]) are
+//! given over the control channel of a node of `harness`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
+
+use crate::node::Capability;
 
 /// Running a coding agent on one machine with its work landing on another.
 #[derive(Debug, Parser)]
@@ -26,13 +27,9 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once, at start-up
 pub enum Mode {
-    /// Unified shared node serving any combination of `work`, `harness`, and `flow` capabilities.
+    /// On the machine it serves: carry out what a controller asks of one capability of it, its
+    /// work, its turns or its flows, or join other nodes as a relay.
     Node(NodeArgs),
-    /// Beside the agent, on its harness machine: run each turn's program with its work landing
-    /// on the target.
-    Cog(CogMode),
-    /// On the machine the work lands on: carry out what a cog asks for.
-    Anchor(AnchorArgs),
     /// Apart from whatever starts it: serve the controller API on SOCKET, to this user alone.
     Controller(ControllerArgs),
     /// On a machine: reach this user's shared node there, starting it if need be, as a control
@@ -49,6 +46,8 @@ pub enum Mode {
 pub enum Internal {
     /// Run a program held to what its flow permits.
     Fence(FenceArgs),
+    /// Run a program here as it is, held by --fence, --sandbox, --map and --redirect alone.
+    Plain(PlainArgs),
     /// Say what this machine can fence, as `{"fs": bool, "net": bool}` and, on Linux, the
     /// probes behind them and what each backend lacks (`missing`); with --policy, also why it
     /// cannot hold what that fence carves out of its grants, as `"unheld"`.
@@ -89,58 +88,38 @@ pub struct CliArgs {
     pub words: Vec<OsString>,
 }
 
-/// `coganchor cog`: this user's shared cog of this machine (`--listen`), or one program run
-/// here as it is (`--plain`).
+/// `coganchor internal plain`: one program run here as it is, no target, no mirror and no control
+/// channel.
 #[derive(Clone, Debug, Args)]
-#[command(group(clap::ArgGroup::new("how").required(true).args(["listen", "plain"])))]
-pub struct CogMode {
-    /// Apart from whatever starts it: serve a control channel on every connection to the
-    /// Unix-domain socket PATH, to this user alone, until idle.
-    #[arg(long, value_name = "unix:PATH", requires = "record")]
-    pub listen: Option<String>,
-    /// (--listen) The JSON record of the cog; `<PATH>.lock` is its lock.
-    #[arg(long, value_name = "PATH", requires = "listen")]
-    pub record: Option<PathBuf>,
-    /// (--listen) How long the cog stays with no control channel before it ends.
-    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
-    pub idle: f64,
-    /// Run PROGRAM here as it is: no target, no mirror and no control channel; held only by
-    /// --fence, --sandbox, --map and --redirect.
-    #[arg(long)]
-    pub plain: bool,
-    /// (--plain) The fence the program is held to, as JSON.
-    #[arg(long, value_name = "JSON", requires = "plain")]
+pub struct PlainArgs {
+    /// The fence the program is held to, as JSON.
+    #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
-    /// (--plain) What puts the fence up on Linux: auto, landlock or bwrap.
-    #[arg(long, value_name = "BACKEND", requires = "plain")]
+    /// What puts the fence up on Linux: auto, landlock or bwrap.
+    #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
-    /// (--plain) Answer absolute path FROM with TO, a read of it from a copy of TO; repeatable.
-    #[arg(long = "map", value_name = "FROM=TO", requires = "plain")]
+    /// Answer absolute path FROM with TO, a read of it from a copy of TO; repeatable.
+    #[arg(long = "map", value_name = "FROM=TO")]
     pub maps: Vec<String>,
-    /// (--plain) Answer absolute path FROM with TO, never from a copy; repeatable.
-    #[arg(long = "redirect", value_name = "FROM=TO", requires = "plain")]
+    /// Answer absolute path FROM with TO, never from a copy; repeatable.
+    #[arg(long = "redirect", value_name = "FROM=TO")]
     pub redirects: Vec<String>,
-    /// (--plain) Keep the copies --map answers reads with in DIR, an absolute directory.
-    #[arg(long, value_name = "DIR", requires = "plain")]
+    /// Keep the copies --map answers reads with in DIR, an absolute directory.
+    #[arg(long, value_name = "DIR")]
     pub stage: Option<String>,
-    /// (--plain) Run PROGRAM with the environment and in the directory the pipe FD hands
-    /// over, in place of this process's own.
-    #[arg(long, value_name = "FD", requires = "plain")]
+    /// Run PROGRAM with the environment and in the directory the pipe FD hands over, in place
+    /// of this process's own.
+    #[arg(long, value_name = "FD")]
     pub seat: Option<i32>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
-    /// (--plain) The program to run and its arguments.
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        value_name = "PROGRAM",
-        conflicts_with = "listen"
-    )]
+    /// The program to run and its arguments.
+    #[arg(trailing_var_arg = true, value_name = "PROGRAM")]
     pub command: Vec<OsString>,
 }
 
-/// The options of one turn of a cog, those of `hmz internal anchor`: what the JSON object
+/// The options of one turn of a cog: what the JSON object
 /// `options` of the control channel's `turn.start` says ([`crate::cog::options`]).
 #[derive(Clone, Debug, Default, Args)]
 pub struct CogArgs {
@@ -246,50 +225,46 @@ pub struct CogArgs {
     pub command: Vec<OsString>,
 }
 
-/// `coganchor anchor`: a node of role `anchor` (or `relay`) the controller drives.
+/// `coganchor node`: one capability of this machine, served to controllers.
 #[derive(Clone, Debug, Args)]
 #[command(group(clap::ArgGroup::new("channel").required(true).args(["control", "listen"])))]
-pub struct AnchorArgs {
-    /// The control channel: `stdio`, or `tcp:[HOST:]PORT` keyed by the secret on the first
-    /// line of standard input.
+pub struct NodeArgs {
+    /// What it serves: work, its files, commands and TCP connections; harness, turns; flow, flow
+    /// workers; relay, nothing but edges between other nodes that pass through it.
+    #[arg(
+        long,
+        value_enum,
+        hide_possible_values = true,
+        value_name = "CAPABILITY"
+    )]
+    pub cap: Capability,
+    /// (work; stdio also with relay) The control channel: `stdio`, or `tcp:[HOST:]PORT` keyed by
+    /// the secret on the first line of standard input.
     #[arg(long, value_name = "CHANNEL")]
     pub control: Option<String>,
     /// Apart from whatever starts it: serve a control channel on every connection to the
     /// Unix-domain socket PATH, to this user alone, until idle.
     #[arg(long, value_name = "unix:PATH", requires = "record")]
     pub listen: Option<String>,
-    /// (--listen) The JSON record of the anchor; `<PATH>.lock` is its lock.
-    #[arg(long, value_name = "PATH", requires = "listen")]
+    /// (--listen) The JSON record of the node; `<PATH>.lock` is its lock.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "listen",
+        conflicts_with = "control"
+    )]
     pub record: Option<PathBuf>,
-    /// (--listen) How long the anchor stays with no control channel before it ends.
-    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    /// (--listen) How long the node stays with no control channel before it ends.
+    #[arg(
+        long,
+        default_value_t = 600.0,
+        value_name = "SECONDS",
+        requires = "listen",
+        conflicts_with = "control"
+    )]
     pub idle: f64,
-    /// A directory to serve, VIRTUAL[:REAL]; repeatable. Without any, the control channel
-    /// names what is served.
-    #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
-    pub exports: Vec<String>,
-    /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
-}
-
-/// `coganchor node`: unified shared node serving `work`, `harness`, and/or `flow` capabilities.
-#[derive(Clone, Debug, Args)]
-pub struct NodeArgs {
-    /// Comma-separated capabilities from `work`, `harness`, `flow`.
-    #[arg(long = "cap", value_name = "CAPS")]
-    pub cap: String,
-    /// Apart from whatever starts it: serve a control channel on every connection to the
-    /// Unix-domain socket PATH, to this user alone, until idle.
-    #[arg(long, value_name = "unix:PATH")]
-    pub listen: String,
-    /// The JSON record of the node; `<PATH>.lock` is its lock.
-    #[arg(long, value_name = "PATH")]
-    pub record: PathBuf,
-    /// How long the node stays with no control channel before it ends.
-    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
-    pub idle: f64,
-    /// A directory to serve when `work` capability is enabled, VIRTUAL[:REAL]; repeatable.
+    /// (work) A directory to serve, VIRTUAL[:REAL]; repeatable. Without any, each scope a
+    /// control channel opens names what it serves.
     #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
     pub exports: Vec<String>,
     /// One of debug, info, warning, error (default: warning).
@@ -300,54 +275,27 @@ pub struct NodeArgs {
 /// What `coganchor attach` reaches.
 #[derive(Debug, Subcommand)]
 pub enum Attach {
-    /// This user's unified shared node on this machine, listening on `node.sock`.
-    Node(AttachNodeArgs),
-    /// This user's anchor on this machine, listening on `anchor.sock` in the machine directory.
-    Anchor(AttachArgs),
-    /// This user's cog on this machine, listening on `cog.sock` in the machine directory.
-    Cog(AttachArgs),
+    /// This user's shared node of one capability on this machine, listening on `<cap>.sock` in
+    /// the machine directory.
+    Node(AttachArgs),
+}
+
+/// The capabilities a shared node has, which `attach node` reaches.
+fn shared() -> impl clap::builder::TypedValueParser<Value = Capability> {
+    use clap::ValueEnum as _;
+    use clap::builder::{PossibleValuesParser, TypedValueParser as _};
+
+    let all = [Capability::Work, Capability::Harness, Capability::Flow];
+    PossibleValuesParser::new(all.map(Capability::name))
+        .try_map(|named| Capability::from_str(&named, false))
 }
 
 /// `coganchor attach node`.
 #[derive(Clone, Debug, Args)]
-pub struct AttachNodeArgs {
-    /// Comma-separated capabilities from `work`, `harness`, `flow`.
-    #[arg(long = "cap", default_value = "work,harness", value_name = "CAPS")]
-    pub cap: String,
-    /// How long a node started here stays with no control channel before it ends.
-    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
-    pub idle: f64,
-    /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
-}
-
-/// Parse and validate a comma-separated capability list (`work`, `harness`, `flow`).
-pub fn parse_capabilities(spec: &str) -> Result<Vec<String>, String> {
-    let mut caps = Vec::new();
-    for raw in spec.split(',') {
-        let cap = raw.trim();
-        if cap.is_empty() {
-            return Err(format!("invalid --cap value {spec:?}: empty capability"));
-        }
-        if !matches!(cap, "work" | "harness" | "flow") {
-            return Err(format!(
-                "unknown capability {cap:?}; expected one of work, harness, flow"
-            ));
-        }
-        if !caps.iter().any(|existing| existing == cap) {
-            caps.push(cap.to_owned());
-        }
-    }
-    if caps.is_empty() {
-        return Err("at least one capability must be specified with --cap".to_owned());
-    }
-    Ok(caps)
-}
-
-/// `coganchor attach anchor` and `coganchor attach cog`.
-#[derive(Clone, Debug, Args)]
 pub struct AttachArgs {
+    /// What the node serves: work, harness or flow.
+    #[arg(long, value_parser = shared(), hide_possible_values = true, value_name = "CAPABILITY")]
+    pub cap: Capability,
     /// How long a node started here stays with no control channel before it ends.
     #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
     pub idle: f64,
@@ -436,6 +384,21 @@ pub struct FenceArgs {
         value_name = "COMMAND"
     )]
     pub command: Vec<OsString>,
+}
+
+/// Writes `error: <said>` and the usage of the mode `path` names to standard error, as a command
+/// line the parser itself refuses is answered, and returns the status that says so.
+pub(crate) fn usage(path: &[&str], said: &str) -> i32 {
+    use clap::CommandFactory as _;
+    let mut line = Cli::command();
+    line.build();
+    let mut mode = &mut line;
+    for name in path {
+        mode = mode.find_subcommand_mut(name).expect("a mode of its own");
+    }
+    let error = mode.error(clap::error::ErrorKind::ValueValidation, said);
+    let _ = error.print();
+    crate::exit::USAGE
 }
 
 /// Reads a secret from `--token-file` verbatim, else `--token`.

@@ -31,12 +31,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::anchor::ExportTable;
 use crate::cli::CogArgs;
-use crate::client::{Edge, RemoteClient};
+use crate::client::RemoteClient;
 use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
 use crate::cog::drive::Signals;
 use crate::fence::seat::{self, Ended, Seat, Started};
 use crate::node::control::{Context, Handed, Notify, Ops, Refusal, apart, refuse};
-use crate::node::edges::{BoxFuture, Delivered, Scopes, Side, is_edge_name};
+use crate::node::edges::{BoxFuture, Delivered, Opened, Scopes, Side, is_edge_name};
 use crate::node::queue::Queue;
 use crate::processes::Tree;
 
@@ -486,7 +486,7 @@ impl Running {
 #[derive(Default)]
 pub struct CogOps {
     /// The edges this channel is the client side of and has opened HTTP/2 on, by name.
-    edges: Mutex<HashMap<String, Edge>>,
+    edges: Arc<Opened>,
     /// What its edges serve as their server side: the state directories each `state.offer`
     /// named, by its scope.
     state: Scopes,
@@ -510,22 +510,8 @@ impl CogOps {
         if edge.side == Side::Server {
             return serve_state(edge, self.state.clone());
         }
-        let channel = Arc::clone(self);
-        Box::pin(async move {
-            match Edge::watched(edge.carrier).await {
-                Ok((opened, driving)) => {
-                    locked(&channel.edges).insert(edge.edge.clone(), opened);
-                    let _ = edge.ready.send(());
-                    let _ = driving.await;
-                    // An edge brought up again meanwhile has replaced this one: it stays.
-                    let mut held = locked(&channel.edges);
-                    if held.get(&edge.edge).is_some_and(Edge::is_closed) {
-                        held.remove(&edge.edge);
-                    }
-                }
-                Err(error) => tracing::warn!("edge {}: HTTP/2 did not start: {error}", edge.edge),
-            }
-        })
+        let edges = Arc::clone(&self.edges);
+        Box::pin(async move { edges.keep(edge).await })
     }
 
     /// `state.offer {scope, options}` -> `{}`: what this channel's edges serve as their server
@@ -571,9 +557,7 @@ impl CogOps {
             Ok(args) => args,
             Err(refusal) => return Box::pin(async { Err(refusal) }),
         };
-        let edge = locked(&self.edges)
-            .get(&named)
-            .map(|edge| edge.scoped(&scope));
+        let edge = self.edges.get(&named).map(|edge| edge.scoped(&scope));
         let dirs: Vec<PathBuf> = dirs_of(&args).into_iter().map(PathBuf::from).collect();
         Box::pin(async move {
             let edge = edge.ok_or_else(|| refuse(503, format!("The edge {named} is not up.")))?;
@@ -813,7 +797,8 @@ impl CogOps {
                 }
                 Some(_) => return Err(refuse(-32602, "turn.start takes scope as a scope name.")),
             };
-            let edge = locked(&self.edges)
+            let edge = self
+                .edges
                 .get(&named)
                 .map(|edge| edge.scoped(&scope))
                 .ok_or_else(|| refuse(503, "The target edge is not up."))?;
@@ -823,9 +808,7 @@ impl CogOps {
                 let channel = Arc::downgrade(self);
                 Box::new(move || {
                     channel.upgrade().and_then(|channel| {
-                        locked(&channel.edges)
-                            .get(&named)
-                            .map(|edge| edge.scoped(&scope))
+                        channel.edges.get(&named).map(|edge| edge.scoped(&scope))
                     })
                 })
             };
@@ -1117,7 +1100,7 @@ impl CogOps {
                 _ => return Ok(None),
             };
             Ok(Some(match told {
-                Some(told) => Handed::Soon(once(told)),
+                Some(told) => Handed::Later(once(told)),
                 None => Handed::Now(Ok(json!({}))),
             }))
         })();
@@ -1379,7 +1362,7 @@ impl Ops for Arc<CogOps> {
             "home.close" => return self.close_home(&params),
             _ => match self.handed_on(method, &params) {
                 Some(Handed::Now(answer)) => answer,
-                Some(Handed::Later(answer) | Handed::Soon(answer)) => return answer,
+                Some(Handed::Later(answer)) => return answer,
                 None => Err(refuse(-32601, format!("There is no method {method}."))),
             },
         };

@@ -9,9 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use coganchor::node::Capability;
 use coganchor::node::control::{self, Context, Notify, Ops, Refusal, Start};
 use coganchor::node::edges::{
-    BoxFuture, Carrier, Deliver, Delivered, Lookup, P2p, Psk, Role, Signals, Wiring, watched,
+    BoxFuture, Carrier, Deliver, Delivered, Lookup, P2p, Psk, Signals, Wiring, watched,
 };
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
@@ -174,9 +175,9 @@ struct Mesh {
     served: Arc<AtomicU64>,
 }
 
-fn plain(kind: Role) -> Start {
+fn plain(capability: Capability) -> Start {
     Start {
-        kind,
+        capability,
         exports: None,
         about: json!({"hostname": "here"}),
         ops: None,
@@ -199,14 +200,9 @@ impl Mesh {
         }
     }
 
-    /// Starts a node, says hello and configures it as `role` with `secrets`.
-    async fn node(&mut self, role: Role, secrets: Value) -> usize {
-        let kind = if role == Role::Cog {
-            Role::Cog
-        } else {
-            Role::Anchor
-        };
-        let index = self.start(plain(kind));
+    /// Starts a node of `capability`, says hello and configures it with `secrets`.
+    async fn node(&mut self, capability: Capability, secrets: Value) -> usize {
+        let index = self.start(plain(capability));
         let ctl = self.nodes[index].clone();
         let hello = ctl
             .call(
@@ -217,11 +213,9 @@ impl Mesh {
             .unwrap();
         assert_eq!(hello["protocol"], control::PROTOCOL);
         assert_eq!(hello["hostname"], "here");
+        assert_eq!(hello["capability"], capability.name());
         let configured = ctl
-            .call(
-                "node.configure",
-                json!({"role": role.name(), "edge_secrets": secrets}),
-            )
+            .call("node.configure", json!({"edge_secrets": secrets}))
             .await;
         assert_eq!(configured, Ok(json!({})));
         index
@@ -231,9 +225,9 @@ impl Mesh {
     fn start(&mut self, start: Start) -> usize {
         let index = self.nodes.len();
         let (cogs_tx, cogs_rx) = mpsc::unbounded_channel();
-        let deliver: Deliver = match start.kind {
+        let deliver: Deliver = match start.capability {
             // The cog's stand-in client: up at once, the carrier handed to the test.
-            Role::Cog => Arc::new(move |mut edge: Delivered| {
+            Capability::Harness => Arc::new(move |mut edge: Delivered| {
                 let (carrier, watching) = watched(edge.carrier);
                 edge.carrier = carrier;
                 let _ = std::mem::replace(&mut edge.ready, oneshot::channel().0).send(());
@@ -248,7 +242,8 @@ impl Mesh {
                 })
             }
         };
-        self.cogs.push((start.kind == Role::Cog).then_some(cogs_rx));
+        self.cogs
+            .push((start.capability == Capability::Harness).then_some(cogs_rx));
         let wiring = Wiring {
             psk: self.psk.clone(),
             p2p: Some(Arc::new(FakeP2p)),
@@ -377,8 +372,12 @@ async fn ends(carrier: &mut Carrier) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tcp_edge_under_its_secret() {
     let mut mesh = Mesh::new();
-    let anchor = mesh.node(Role::Anchor, json!({"e": "s", "bad": "x"})).await;
-    let cog = mesh.node(Role::Cog, json!({"e": "s", "bad": "y"})).await;
+    let anchor = mesh
+        .node(Capability::Work, json!({"e": "s", "bad": "x"}))
+        .await;
+    let cog = mesh
+        .node(Capability::Harness, json!({"e": "s", "bad": "y"}))
+        .await;
 
     let listened = mesh.nodes[anchor]
         .call("link.listen", json!({"edge": "e", "side": "server"}))
@@ -447,8 +446,8 @@ async fn a_tcp_edge_under_its_secret() {
 #[tokio::test(flavor = "multi_thread")]
 async fn tcp_back_keeps_each_side_its_tls_role() {
     let mut mesh = Mesh::new();
-    let anchor = mesh.node(Role::Anchor, json!({"e": "s"})).await;
-    let cog = mesh.node(Role::Cog, json!({"e": "s"})).await;
+    let anchor = mesh.node(Capability::Work, json!({"e": "s"})).await;
+    let cog = mesh.node(Capability::Harness, json!({"e": "s"})).await;
     // The client side listens, the server side dials.
     let listened = mesh.nodes[cog]
         .call("link.listen", json!({"edge": "e", "side": "client"}))
@@ -468,8 +467,8 @@ async fn tcp_back_keeps_each_side_its_tls_role() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_unix_edge_on_one_machine() {
     let mut mesh = Mesh::new();
-    let anchor = mesh.node(Role::Anchor, json!({"e": "s"})).await;
-    let cog = mesh.node(Role::Cog, json!({"e": "s"})).await;
+    let anchor = mesh.node(Capability::Work, json!({"e": "s"})).await;
+    let cog = mesh.node(Capability::Harness, json!({"e": "s"})).await;
     let listened = mesh.nodes[anchor]
         .call(
             "link.listen",
@@ -504,11 +503,13 @@ async fn a_unix_edge_on_one_machine() {
 async fn a_relay_splices_two_hops_and_closes_both() {
     let mut mesh = Mesh::new();
     let relay = mesh
-        .node(Role::Relay, json!({"hop-x": "hx", "hop-y": "hy"}))
+        .node(Capability::Relay, json!({"hop-x": "hx", "hop-y": "hy"}))
         .await;
-    let cog = mesh.node(Role::Cog, json!({"hop-x": "hx", "e": "s"})).await;
+    let cog = mesh
+        .node(Capability::Harness, json!({"hop-x": "hx", "e": "s"}))
+        .await;
     let anchor = mesh
-        .node(Role::Anchor, json!({"hop-y": "hy", "e": "s"}))
+        .node(Capability::Work, json!({"hop-y": "hy", "e": "s"}))
         .await;
 
     for (node, hop) in [(cog, "hop-x"), (anchor, "hop-y")] {
@@ -580,8 +581,8 @@ async fn a_relay_splices_two_hops_and_closes_both() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_p2p_edge_signalled_through_the_controller() {
     let mut mesh = Mesh::new();
-    let cog = mesh.node(Role::Cog, json!({"e": "s"})).await;
-    let anchor = mesh.node(Role::Anchor, json!({"e": "s"})).await;
+    let cog = mesh.node(Capability::Harness, json!({"e": "s"})).await;
+    let anchor = mesh.node(Capability::Work, json!({"e": "s"})).await;
     mesh.route("e", cog, anchor);
     let listened = mesh.nodes[anchor]
         .call(
@@ -666,8 +667,8 @@ async fn req_coganchor_004_an_edge_is_opened_by_its_secret_under_tls_1_3_alone()
         json!({"e": secret.text(), "p": secret.text(), "bad": bad.text(), "hop-x": other.text(),
             "hop-y": other.text(), "via": bad.text()})
     };
-    let anchor = mesh.node(Role::Anchor, secrets(&secret)).await;
-    let cog = mesh.node(Role::Cog, secrets(&other)).await;
+    let anchor = mesh.node(Capability::Work, secrets(&secret)).await;
+    let cog = mesh.node(Capability::Harness, secrets(&other)).await;
     let listened = mesh.nodes[anchor]
         .call("link.listen", json!({"edge": "e", "side": "server"}))
         .await
@@ -697,7 +698,7 @@ async fn req_coganchor_004_an_edge_is_opened_by_its_secret_under_tls_1_3_alone()
         .unwrap();
     let dials = json!({"edge": "bad", "side": "client", "p2p": true});
     refuses(mesh.nodes[cog].call("link.dial", dials).await);
-    let relay = mesh.node(Role::Relay, secrets(&secret)).await;
+    let relay = mesh.node(Capability::Relay, secrets(&secret)).await;
     for (node, hop) in [(cog, "hop-x"), (anchor, "hop-y")] {
         let listens = json!({"edge": hop, "side": "server"});
         let tcp = mesh.nodes[relay]
@@ -746,7 +747,7 @@ async fn req_coganchor_004_an_edge_is_opened_by_its_secret_under_tls_1_3_alone()
 #[tokio::test(flavor = "multi_thread")]
 async fn the_control_channel_keeps_to_its_methods() {
     let mut mesh = Mesh::new();
-    let node = mesh.start(plain(Role::Anchor));
+    let node = mesh.start(plain(Capability::Work));
     let ctl = mesh.nodes[node].clone();
     let early = ctl
         .call("link.listen", json!({"edge": "e"}))
@@ -777,28 +778,23 @@ async fn the_control_channel_keeps_to_its_methods() {
         .await
         .unwrap_err();
     assert_eq!(unconfigured["code"], -32600);
-    let cog = ctl
-        .call("node.configure", json!({"role": "cog"}))
-        .await
-        .unwrap_err();
-    assert_eq!(cog["code"], 400);
-    let extra = ctl
-        .call("node.configure", json!({"role": "anchor", "colour": 1}))
-        .await
-        .unwrap_err();
-    assert_eq!(extra["code"], -32602);
+    // What it serves was said as it was started, and is the controller's to say no more.
+    for extra in ["role", "capabilities", "capability", "colour"] {
+        let refused = ctl
+            .call("node.configure", json!({extra: "work"}))
+            .await
+            .unwrap_err();
+        assert_eq!(refused["code"], -32602, "{extra}");
+    }
     let bad_name = ctl
-        .call(
-            "node.configure",
-            json!({"role": "anchor", "edge_secrets": {"Bad": "s"}}),
-        )
+        .call("node.configure", json!({"edge_secrets": {"Bad": "s"}}))
         .await
         .unwrap_err();
     assert_eq!(bad_name["code"], 400);
     // A channel's exports and target edge are its scopes' and its turns', not its own.
     for said in [
-        json!({"role": "anchor", "target_edge": "e"}),
-        json!({"role": "anchor", "exports": [{"virtual": "/w", "real": "/tmp"}]}),
+        json!({"target_edge": "e"}),
+        json!({"exports": [{"virtual": "/w", "real": "/tmp"}]}),
     ] {
         let refused = ctl.call("node.configure", said).await.unwrap_err();
         assert_eq!(refused["code"], -32602);
@@ -806,17 +802,13 @@ async fn the_control_channel_keeps_to_its_methods() {
     let configured = ctl
         .call(
             "node.configure",
-            json!({"role": "anchor", "edge_secrets": {"e": "s"},
-                "ice_servers": ["stun:example.org"]}),
+            json!({"edge_secrets": {"e": "s"}, "ice_servers": ["stun:example.org"]}),
         )
         .await;
     assert_eq!(configured, Ok(json!({})));
-    let keeps = ctl
-        .call("node.configure", json!({"role": "relay"}))
-        .await
-        .unwrap_err();
-    assert_eq!(keeps["code"], 409);
-    assert_eq!(keeps["message"], "A node keeps its role.");
+    // It may be called again, and leaves what it does not name as it was.
+    let again = ctl.call("node.configure", json!({})).await;
+    assert_eq!(again, Ok(json!({})));
     let hello = ctl
         .call(
             "node.hello",
@@ -847,12 +839,9 @@ async fn the_control_channel_keeps_to_its_methods() {
         .unwrap_err();
     assert_eq!(sideless["code"], -32602);
     // Forgetting a secret forgets the edge.
-    ctl.call(
-        "node.configure",
-        json!({"role": "anchor", "edge_secrets": {"e": null}}),
-    )
-    .await
-    .unwrap();
+    ctl.call("node.configure", json!({"edge_secrets": {"e": null}}))
+        .await
+        .unwrap();
     let gone = ctl
         .call("link.listen", json!({"edge": "e", "side": "server"}))
         .await
@@ -875,7 +864,7 @@ async fn an_anchor_started_with_exports_keeps_them() {
     let table = coganchor::anchor::ExportTable::parse(&["/w:/tmp".into()]).unwrap();
     let node = mesh.start(Start {
         exports: Some(Arc::new(table)),
-        ..plain(Role::Anchor)
+        ..plain(Capability::Work)
     });
     let ctl = mesh.nodes[node].clone();
     let hello = ctl
@@ -909,18 +898,18 @@ impl Ops for EchoOps {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn operations_go_to_the_ops_of_the_role() {
+async fn operations_go_to_the_ops_of_the_capability() {
     let mut mesh = Mesh::new();
     let ops: Arc<dyn Ops> = Arc::new(EchoOps);
     let anchor = mesh.start(Start {
         ops: Some(ops.clone()),
-        ..plain(Role::Anchor)
+        ..plain(Capability::Work)
     });
     let cog = mesh.start(Start {
         ops: Some(ops),
-        ..plain(Role::Cog)
+        ..plain(Capability::Harness)
     });
-    for (node, role) in [(anchor, "anchor"), (cog, "cog")] {
+    for node in [anchor, cog] {
         let ctl = mesh.nodes[node].clone();
         ctl.call(
             "node.hello",
@@ -928,9 +917,7 @@ async fn operations_go_to_the_ops_of_the_role() {
         )
         .await
         .unwrap();
-        ctl.call("node.configure", json!({"role": role}))
-            .await
-            .unwrap();
+        ctl.call("node.configure", json!({})).await.unwrap();
     }
     let stat = mesh.nodes[anchor]
         .call("fs.stat", json!({"path": "/w"}))
@@ -994,7 +981,7 @@ async fn many_channels_each_have_operations_of_their_own() {
         p2p: Some(Arc::new(FakeP2p)),
         deliver: Arc::new(echo),
     };
-    let many = control::Many::new(plain(Role::Anchor), wiring, fresh);
+    let many = control::Many::new(plain(Capability::Work), wiring, fresh);
     let mut open = many.open();
     let mesh = Mesh::new();
     let mut channels = Vec::new();
@@ -1013,9 +1000,7 @@ async fn many_channels_each_have_operations_of_their_own() {
         )
         .await
         .unwrap();
-        ctl.call("node.configure", json!({"role": "anchor"}))
-            .await
-            .unwrap();
+        ctl.call("node.configure", json!({})).await.unwrap();
         let said = ctl.call("fs.stat", json!({"path": "/w"})).await.unwrap();
         assert_eq!(said, json!({"ops": index}));
     }

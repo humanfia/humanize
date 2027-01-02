@@ -244,7 +244,7 @@ impl RemoteClient {
         let timeout = self.timeout;
         let (edge, hello) = handle.block_on(async move {
             let request = pb::HelloRequest {
-                protocol: crate::node::control::SPOKEN.to_owned(),
+                protocol: crate::node::control::PROTOCOL.to_owned(),
             };
             let hello = tokio::time::timeout(timeout, edge.node().hello(request))
                 .await
@@ -388,14 +388,7 @@ impl RemoteClient {
                 msg: Some(pb::exec_in::Msg::Start(start)),
             })
             .map_err(|_| closed())?;
-        // A node that never says what a command's pipe took is not waited for to: all it is sent
-        // counts as taken.
-        let says = self
-            .info()
-            .get("protocol")
-            .and_then(Value::as_str)
-            .is_some_and(crate::node::control::says_taken);
-        let (count, taken) = watch::channel(if says { 0 } else { u64::MAX });
+        let (count, taken) = watch::channel(0);
         let (events, received) = mpsc::channel();
         let mut client = linked.edge.exec();
         let mut events = Ending(Some(events));
@@ -675,7 +668,7 @@ fn hello_meta(hello: pb::HelloReply) -> Meta {
         "hostname" => hello.hostname,
         "platform" => hello.platform,
         "pid" => hello.pid,
-        "role" => hello.role,
+        "capability" => hello.capability,
         "exports" => exports,
         "fence" => serde_json::json!({"fs": fence.fs, "net": fence.net}),
         "exe" => hello.exe,
@@ -962,7 +955,7 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
 /// time the server gives it. Answers how many files were copied.
 pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64, RemoteError> {
     let request = pb::HelloRequest {
-        protocol: crate::node::control::SPOKEN.to_owned(),
+        protocol: crate::node::control::PROTOCOL.to_owned(),
     };
     let hello = edge
         .node()

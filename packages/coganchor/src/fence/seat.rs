@@ -1,7 +1,7 @@
 //! Where a program runs: its streams, terminal, environment and working directory, and who
 //! is told its pid and what fenced it.
 //!
-//! A program run by `coganchor cog --plain` or `internal fence` has this process's own
+//! A program run by `coganchor internal plain` or `internal fence` has this process's own
 //! ([`Seat::own`]): the process stands for the program, passing on the signals meant for it
 //! and collecting every orphan as it goes. A turn of the shared cog has a seat of its own
 //! ([`Seat::turn`]): its program is a child of the turn's thread alone, in a process group (or,
@@ -14,7 +14,7 @@
 //! without close-on-exec in the same call are made apart from any fork ([`making`],
 //! [`forking`]), so that no program another turn starts meanwhile holds one.
 //!
-//! A helper started outside every fence for a program -- `cog --plain` for `procs.run`, and
+//! A helper started outside every fence for a program -- `internal plain` for `procs.run`, and
 //! `bwrap` -- starts from `/` ([`rooted`]) with an environment of its own, and the program's
 //! environment and directory go to what starts the program on a pipe ([`hand`], [`handed`]),
 //! so that nothing meant for the program reaches the helper.

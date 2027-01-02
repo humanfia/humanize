@@ -1,13 +1,14 @@
-//! `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node of role `anchor` (or `relay`)
-//! the controller drives.
+//! A node of `work`, and the control channels of any node a controller starts or dials itself:
+//! `coganchor node --control stdio|tcp:[HOST:]PORT`.
 //!
 //! `stdio` serves one control channel on standard input and output (which are then pointed at
 //! `/dev/null`): a pipe whoever started this already trusts. `tcp:` serves one per connection,
-//! inside TLS-PSK under the secret of the first line of standard input. `--listen unix:PATH` is
-//! the user's shared anchor of this machine, held apart from its starter
-//! ([`crate::node::daemon`]). The operations of each channel are an [`AnchorOps`] of its own;
-//! every edge whose server side this anchor is carries HTTP/2, gRPC ([`crate::anchor::grpc`])
-//! beside S3 ([`crate::anchor::s3`]), over the exports of the scope each request names.
+//! inside TLS-PSK under the secret of the first line of standard input. The user's shared anchor
+//! of this machine (`--listen unix:PATH`) is held apart from its starter
+//! ([`crate::node::daemon`]) and serves what [`hosted`] makes. The operations of each channel are
+//! an [`AnchorOps`] of its own; every edge whose server side an anchor is carries HTTP/2, gRPC
+//! ([`crate::anchor::grpc`]) beside S3 ([`crate::anchor::s3`]), over the exports of the scope
+//! each request names. A relay has neither operations nor edges of its own.
 //!
 //! Interrupted from the keyboard, it stops what its channels and edges started and exits 0.
 
@@ -20,88 +21,40 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::anchor::exports::py_repr;
 use crate::anchor::{ExportTable, grpc, s3, server};
-use crate::cli::AnchorArgs;
 use crate::exit;
 use crate::fence::Able;
 use crate::log;
+use crate::node::Capability;
 use crate::node::control::{Many, Ops, Start};
-use crate::node::edges::{self, BoxFuture, Delivered, Side, Wiring};
+use crate::node::daemon::Hosted;
+use crate::node::edges::{BoxFuture, Delivered, Side, Wiring};
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
 
-/// Runs `coganchor anchor`, returning its exit status.
-pub fn main(args: AnchorArgs) -> i32 {
-    log::init(args.log_level.as_deref(), "warning");
-    match (&args.control, &args.listen) {
-        (Some(spec), None) => control(&args, spec),
-        (None, Some(listen)) => shared(&args, listen),
-        // clap holds to exactly one of the two.
-        _ => exit::USAGE,
-    }
-}
-
-/// `coganchor anchor --listen unix:PATH`: the user's shared anchor of this machine.
-fn shared(args: &AnchorArgs, listen: &str) -> i32 {
-    let socket = match crate::node::daemon::socket_of(listen) {
-        Ok(socket) => socket,
-        Err(status) => return status,
+/// What the shared anchor serves: `exports` in every scope where any were given, and otherwise
+/// what each scope a channel opens names.
+pub(crate) fn hosted(exports: Option<Arc<ExportTable>>) -> Hosted {
+    // Asked now, while this is the only thread (see `server::fences`).
+    let able = server::fences();
+    let start = Start {
+        capability: Capability::Work,
+        exports,
+        about: crate::node::control::about(),
+        ops: None,
     };
-    let idle = match crate::node::daemon::idle_of(args.idle) {
-        Ok(idle) => idle,
-        Err(status) => return status,
-    };
-    let Some(record) = args.record.clone() else {
-        // clap holds --listen to a --record.
-        return exit::USAGE;
-    };
-    let exports = match given_exports(args) {
-        Ok(exports) => exports,
-        Err(status) => return status,
-    };
-    let daemon = crate::node::daemon::Daemon {
-        socket,
-        record,
-        idle,
-    };
-    daemon.run(move || {
-        // Asked now, while this is the only thread (see `server::fences`).
-        let able = server::fences();
-        let start = Start {
-            kind: edges::Role::Anchor,
-            exports,
-            about: anchor_about(),
-            ops: None,
-        };
-        Ok(crate::node::daemon::Hosted {
-            many: Many::new(start, anchor_wiring(able), Arc::new(fresh_ops)),
-            stop: Box::new(|many: &Many| {
-                many.end_all();
-                server::close_all();
-            }),
-            reaps: false,
-            greeted: false,
-        })
-    })
-}
-
-/// The exports given as `--export`, which then are all every channel serves; `None` where
-/// none are, and `Err` with the exit status where they are malformed.
-pub(crate) fn given_exports(args: &AnchorArgs) -> Result<Option<Arc<ExportTable>>, i32> {
-    if args.exports.is_empty() {
-        return Ok(None);
-    }
-    match ExportTable::parse(&args.exports) {
-        Ok(table) => Ok(Some(Arc::new(table))),
-        Err(message) => {
-            log::say(message);
-            Err(exit::USAGE)
-        }
+    Hosted {
+        many: Many::new(start, anchor_wiring(able), Arc::new(fresh_ops)),
+        stop: Box::new(|many: &Many| {
+            many.end_all();
+            server::close_all();
+        }),
+        reaps: false,
     }
 }
 
 /// What an anchor is wired with: TLS-PSK, p2p, and its edges served over its exports. `able`
 /// is asked while this is the only thread (see `server::fences`).
-pub(crate) fn anchor_wiring(able: Able) -> Wiring {
+fn anchor_wiring(able: Able) -> Wiring {
     Wiring {
         psk: wiring::psk(),
         p2p: Some(wiring::p2p()),
@@ -109,25 +62,14 @@ pub(crate) fn anchor_wiring(able: Able) -> Wiring {
     }
 }
 
-/// What an anchor or the shared cog says of itself in `node.hello`:
-/// [`crate::node::control::about`] and the digest of the build it runs
-/// ([`crate::transport::ship::own`]).
-pub(crate) fn anchor_about() -> serde_json::Value {
-    let mut about = crate::node::control::about();
-    if let Ok(digest) = crate::transport::ship::own() {
-        about["digest"] = serde_json::Value::from(digest);
-    }
-    about
-}
-
 /// The operations of one more control channel.
-pub(crate) fn fresh_ops() -> Arc<dyn Ops> {
+fn fresh_ops() -> Arc<dyn Ops> {
     Arc::new(AnchorOps::new())
 }
 
 /// What were standard input and output, duplicated away, fds 0 and 1 then pointing at
 /// `/dev/null`.
-pub(crate) fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
+fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
     // Close-on-exec, as Python's `os.dup` makes them: a command started here must not hold
     // the protocol pipe open, or the client would never see it end.
     let reader = dup_cloexec(&io::stdin())?;
@@ -139,14 +81,14 @@ pub(crate) fn stdio_fds() -> io::Result<(OwnedFd, OwnedFd)> {
     Ok((reader, writer))
 }
 
-/// `coganchor anchor --control stdio|tcp:[HOST:]PORT`: a node the controller drives, serving the
-/// exports it is started with or, without
-/// any, those each scope its control channels open names.
-fn control(args: &AnchorArgs, control: &str) -> i32 {
-    let exports = match given_exports(args) {
-        Ok(exports) => exports,
-        Err(status) => return status,
-    };
+/// `coganchor node --control stdio|tcp:[HOST:]PORT`: a node of `capability`, `work` or `relay`,
+/// the controller drives, an anchor serving the `exports` it was started with or, without any,
+/// those each scope its control channels open names.
+pub(crate) fn control(
+    capability: Capability,
+    exports: Option<Arc<ExportTable>>,
+    control: &str,
+) -> i32 {
     let tcp = match control {
         "stdio" => None,
         spec => match spec
@@ -172,10 +114,10 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
             Err(error) => return exit::failed(error),
         };
         let start = Start {
-            kind: edges::Role::Anchor,
+            capability,
             exports,
-            about: anchor_about(),
-            ops: Some(fresh_ops()),
+            about: crate::node::control::about(),
+            ops: (capability == Capability::Work).then(fresh_ops),
         };
         stop_on_interrupt();
         return crate::node::control::main(start, wiring, channel, true);
@@ -193,9 +135,9 @@ fn control(args: &AnchorArgs, control: &str) -> i32 {
         }
     };
     let start = Start {
-        kind: edges::Role::Anchor,
+        capability,
         exports,
-        about: anchor_about(),
+        about: crate::node::control::about(),
         ops: None,
     };
     if let Ok(bound) = listener.local_addr() {
@@ -253,7 +195,7 @@ fn serve_edge(edge: Delivered, able: Able) -> BoxFuture<()> {
                     grpc::services(Arc::clone(&exports), able).prepare(),
                     Some(s3::service(ExportTable::clone(&exports))),
                 ),
-                None => (grpc::cog_services(None, able).prepare(), None),
+                None => (grpc::bare_services(able).prepare(), None),
             },
         )
         .await;

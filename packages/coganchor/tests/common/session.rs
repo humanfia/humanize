@@ -157,7 +157,7 @@ impl Machine {
 
 impl Drop for Machine {
     fn drop(&mut self) {
-        let nodes = ["cog.json", "node.json", "anchor.json"].map(|name| self.node(name));
+        let nodes = ["work.json", "harness.json", "flow.json"].map(|name| self.node(name));
         for pid in std::iter::once(Some(self.pid)).chain(nodes).flatten() {
             let _ = nix::sys::signal::kill(
                 nix::unistd::Pid::from_raw(pid),

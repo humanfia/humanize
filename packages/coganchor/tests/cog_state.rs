@@ -4,7 +4,7 @@
 //! for alone.
 
 use coganchor::client::{Edge, RemoteClient};
-use coganchor::node::edges::{Delivered, Role, Scopes, Side, Way};
+use coganchor::node::edges::{Delivered, Scopes, Side, Way};
 use tokio::sync::oneshot;
 
 #[path = "common/alone.rs"]
@@ -46,7 +46,6 @@ fn a_cog_serves_its_state_directories_by_s3() {
     runtime.spawn(coganchor::cog::turn::serve_state(
         Delivered {
             edge: "e1".into(),
-            role: Role::Cog,
             side: Side::Server,
             way: Way::Unix,
             carrier: Box::new(theirs),
@@ -63,7 +62,7 @@ fn a_cog_serves_its_state_directories_by_s3() {
     assert_eq!(refused.errno, libc::EPIPE, "{refused:?}");
     let client = RemoteClient::over(runtime.handle().clone(), edge.scoped("s1"));
     let hello = client.start().unwrap();
-    assert_eq!(hello["role"], "cog");
+    assert_eq!(hello["capability"], "harness");
     let (kept, _) = client
         .read_file(&format!("{}/kept", project.display()))
         .unwrap();

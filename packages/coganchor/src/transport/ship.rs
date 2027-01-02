@@ -290,7 +290,7 @@ pub(crate) fn shipped_digest(path: &Path) -> Option<&str> {
         })
 }
 
-/// What names the build this program is, as a shared anchor and `attach anchor` compare it:
+/// What names the build this program is, as a shared node and `attach node` compare it:
 /// `<digest16>` where it runs as the `coganchor-<digest16>` a controller shipped, else the
 /// first [`DIGEST`] hex digits of the SHA-256 of its path, size and modification time -- a
 /// build not shipped (a controller's own, on its own machine) is told apart from another

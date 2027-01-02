@@ -20,7 +20,7 @@ have the rest.
 | `packages/hmz-flowrt/` | What a Python flow imports, `hmz.flows`, and the worker that runs one, `python -m hmz.flows.worker` |
 | `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -EPm hmz.drivers`. What a driver imports and what runs one are in `_kit/`, with the lock file of the Python they run on |
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
-| `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
+| `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `attach node`), which `hmz-daemon` reaches over `coganchor.sock` |
 | `packages/hmz-web/` | The web interface, the program `hmz-web` (`command.py`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
 | `packages/hmz-sdk-javascript/` | The standalone JavaScript/TypeScript RPC client, on npm as [`@humanfia/hmz-sdk`](releasing.md#npm) and nowhere else, with unit tests in `packages/hmz-sdk-javascript/tests/`. The web page carries a copy of it |
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `packages/hmz-web/src/hmz/web/static/` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz-connector stdio`. `packages/hmz-sdk-python/src/hmz/sdk/programs.sh`, which finds and puts the programs on a machine reached by a command, is built into it and into `hmz-connector`, byte for byte as the SDK runs it |
@@ -81,18 +81,24 @@ the script, and `tests/integration/test_core_protocol_versions.py` holds every c
 
 ### coganchor
 
-The daemon side (the daemon, its flow runners, a flow's runtime) reaches unified nodes
+The daemon side (the daemon, its flow runners, a flow's runtime) reaches nodes
 through one program only: `coganchor controller`, which `packages/hmz-daemon/src/coganchor/`
 starts on demand and finds again by the record beside its socket. It is held apart from whatever started
 it, as each flow runner is, so that it outlives a daemon its flow runners outlive, and it ends
 once no client and no node has needed it for ten minutes.
 
-A unified node runs as `coganchor node --cap work,harness,flow`, advertising any combination of
-three capabilities on a single persistent per-machine, per-user daemon:
-- `work`: workspace / anchor operations (files, commands, terminals, git, fenced execution).
-- `harness`: running coding agent CLI turns (supervised mirrors, fences, credentials, callbacks).
+A node is `coganchor node --cap CAPABILITY`, a process that serves one capability of a machine and
+nothing else of it:
+- `work`, an **anchor**: workspace operations (files, commands, terminals, git, fenced execution).
+- `harness`, a **cog**: running coding agent CLI turns (supervised mirrors, fences, credentials,
+  callbacks).
 - `flow`: running the worker of a flow: of every epic, on this machine or on that of its
   `flow_env`, and, on this machine, one that is asked what its flow declares or is started ahead.
+- `relay`: nothing but the edges of other nodes that pass through it.
+
+What a node serves is said once, as it is started, and never on its control channel: a call outside
+it is an unknown method there. So the three that a machine shares live and die apart. Killing one
+ends nothing another runs, and what one of them may be asked is no more than its own.
 
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
@@ -100,16 +106,17 @@ three capabilities on a single persistent per-machine, per-user daemon:
 | control (bounded) | the controller and each node it reaches | the standard input and output of `coganchor attach` spliced to the shared node socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | Bounded JSON-RPC 2.0 control channel only, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `home.*`, `state.*`, `flow.*`) — strictly small control-plane messages, never bulk file payloads |
 | data edge | two nodes (any pair of `work`, `harness`, `flow` nodes) | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for bulk file content and artifact transfer |
 
-A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
-its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,
-which tells it, per control channel, its role and the secret of every edge it is to open, and,
-per scope on that channel, the exports a turn or session is served from. The controller schedules them: a cog on each harness machine, an anchor beside each
-environment. Both are shared and persistent: one per machine and user, listening on `cog.sock`
-and `anchor.sock` in that machine's machine directory, held apart from whatever started them and
-ending once no control channel has been open to them for ten minutes (`coganchor::node::daemon`,
-which the two share). The controller keeps one control channel to each node it reaches, in a
-pool of its own by node, machine and user (`coganchor::controller::nodes`): it runs `coganchor
-attach cog` or `coganchor attach anchor` down the road once, when the first turn or session needs
+A node is shipped to its machine once per build (named by its digest under `~/.cache/hmz`, or a
+container's `/tmp/hmz`) and reached by the controller, which tells it, per control channel, the
+secret of every edge it is to open, and, per scope on that channel, the exports a turn or session is
+served from. The controller schedules them: a cog on each harness machine, an anchor beside each
+environment, a node of `flow` on each machine flows run on. All are shared and persistent: one per
+capability, machine and user, listening on `harness.sock`, `work.sock` and `flow.sock` in that
+machine's machine directory, held apart from whatever started them and ending once no control channel
+has been open to them for ten minutes (`coganchor::node::daemon`). The controller keeps one control
+channel to each node it reaches, in a pool of its own by capability, machine and user
+(`coganchor::controller::nodes`): it runs `coganchor attach node --cap CAPABILITY` down the road
+once, when the first turn, session or flow needs
 the node, which starts the node where none of the same build runs (one of another build is told
 to drain: it serves the channels it has to their end and gives up the socket) and splices its
 standard input and output to the socket; every later turn, `anchors.open` and `targets.check` is
@@ -122,7 +129,7 @@ its own `turn.stop`. A channel lost under its turns ends each of them (status 25
 session's calls on it, and the next turn or session to need the node opens another.
 
 Every turn is a turn of its harness machine's cog, on the channel the controller keeps to it: `turn.start` hands
-the cog the turn's options (those of `coganchor cog`, as JSON) and its program, and the cog runs
+the cog the turn's options (those of `coganchor(1)`, as JSON) and its program, and the cog runs
 it on a thread of its own beside every other turn it runs. A turn with no target is a plain one
 on the controller's own machine: the cog forks its program in a process group of its own, puts
 the fence up around it (Landlock and the socket filter, or bubblewrap, on Linux; Seatbelt on a
@@ -133,9 +140,10 @@ turn is traced by its own thread, which forks the agent and waits for its own tr
 (`__WNOTHREAD`); one `SIGCHLD` handler wakes every supervisor, and the cog, the subreaper of its
 turns, collects what they leave behind on its main thread. Mirrored and credential-answering
 turns need Linux; on a Mac the cog runs plain and Seatbelt turns. `procs.run` and the
-supervision inside a bubblewrap wall still run under a plain cog of their own, `coganchor cog
---plain`, a process that stands for its program. A `slurm://` job, whose steps' processes end
-with the step, gets an anchor of its own per turn or `anchors.open` instead, and a `tcp://` target
+supervision inside a bubblewrap wall still run under a plain cog of their own, `coganchor
+internal plain`, a process that stands for its program. A `slurm://` job, whose steps' processes end
+with the step, gets an anchor of its own per turn or `anchors.open` instead (`coganchor node --cap work
+--control stdio`), and a `tcp://` target
 is an anchor already listening there, one channel of the pool per target and secret. A turn's
 target edge is shared: one edge between a cog's channel and an anchor's carries every turn
 between them (`coganchor::controller::edges::Shared`), brought up by the first, kept while any
@@ -162,8 +170,8 @@ preload, connect to it and say `callback.hello` with the token and their kind; t
 line as `turn.callback`, naming the turn, on its cog's control channel, the controller as `callbacks.call` to the
 session holding the handle, and the runner answers it with the agent's toolbox, shelf, hooks or
 watch. A token dies with its turn, and any other token closes
-its connection unanswered. `cog.sock` takes no callbacks, so a turn's fence is widened for them
-by the turn's own directory alone, never by `cog.sock`. A turn of the target's own CLI (`--native`) runs
+its connection unanswered. `harness.sock` takes no callbacks, so a turn's fence is widened for them
+by the turn's own directory alone, never by `harness.sock`. A turn of the target's own CLI (`--native`) runs
 where the cog is not, so the cog runs `coganchor internal relay` on the target beside it: it makes
 the turn's directory there with a socket in it, and carries each connection to that socket over
 its own streams to the cog, which serves it as one made to a turn's socket here.

@@ -99,7 +99,7 @@ def supervises() -> bool:
         return False
     probe = "--redirect=/nonexistent/hmz-probe=/nonexistent/hmz-probed"
     tried = subprocess.run(
-        [str(program), "cog", "--plain", probe, "--", "true"],
+        [str(program), "internal", "plain", probe, "--", "true"],
         capture_output=True,
         timeout=60,
         check=False,

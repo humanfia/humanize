@@ -232,7 +232,7 @@ fn a_held_programs_cog_starts_from_the_root_with_no_environment() {
     let ran = std::thread::scope(|scope| {
         let running = scope.spawn(move || control.run(asked));
         let ended = || running.is_finished();
-        starts_from_the_root(pid, ("coganchor", Some("--plain")), &gate, ended);
+        starts_from_the_root(pid, ("coganchor", Some("plain")), &gate, ended);
         running.join().unwrap()
     });
 
@@ -294,8 +294,8 @@ fn one_anchor_per_machine_is_shared_and_outlives_each_controller() {
     // The anchor waits out its idle time.
     let pid = pid.as_i64().unwrap() as i32;
     assert!(runs(pid));
-    assert_eq!(machine.node("anchor.json"), Some(pid));
-    let socket = fs::metadata(machine.machine().join("anchor.sock")).unwrap();
+    assert_eq!(machine.node("work.json"), Some(pid));
+    let socket = fs::metadata(machine.machine().join("work.sock")).unwrap();
     assert!(socket.file_type().is_socket());
 }
 
@@ -701,7 +701,7 @@ fn turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them() {
         b"",
     );
     assert_eq!(short.unwrap().code, Some(6));
-    let cog = machine.node("cog.json").unwrap();
+    let cog = machine.node("harness.json").unwrap();
     // The program is the cog's child, never a process of the controller's own.
     let pid = long["pid"].as_i64().unwrap() as i32;
     assert_ne!(pid, cog);
@@ -717,7 +717,7 @@ fn turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them() {
 
     // The cog waits out its idle time.
     assert!(runs(cog));
-    let socket = fs::metadata(machine.machine().join("cog.sock")).unwrap();
+    let socket = fs::metadata(machine.machine().join("harness.sock")).unwrap();
     assert!(socket.file_type().is_socket());
 }
 

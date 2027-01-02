@@ -158,11 +158,9 @@ def _doing(pid: int) -> str:
 #: The record a `coganchor controller` keeps beside its socket, its pid in it.
 CONTROLLER_RECORD = "coganchor.json"
 
-#: The record a machine's shared anchor keeps beside its socket, its pid in it.
-ANCHOR_RECORD = "anchor.json"
-
-#: The record a machine's shared cog keeps beside its socket, its pid in it.
-COG_RECORD = "cog.json"
+#: The records a machine's shared nodes keep beside their sockets, one for each capability, its
+#: pid in it.
+NODE_RECORDS = ("work.json", "harness.json", "flow.json")
 
 
 def _held(record: Path) -> bool:
@@ -185,7 +183,7 @@ def _held(record: Path) -> bool:
 def _controllers_end_with_their_test(
     request: pytest.FixtureRequest, _machine_temp: None
 ) -> Iterator[None]:
-    """Ends every `coganchor controller`, shared anchor and cog a test left in its places.
+    """Ends every `coganchor controller` and shared node a test left in its places.
 
     Under its `TMPDIR`, and under its runtime directory where it has one of its own.
     """
@@ -201,13 +199,12 @@ def _controllers_end_with_their_test(
 
 
 def end_controllers(under: Path) -> None:
-    """Ends every `coganchor controller`, shared anchor and cog recorded anywhere under `under`."""
-    records = [
-        *under.rglob(CONTROLLER_RECORD),
-        *under.rglob(ANCHOR_RECORD),
-        *under.rglob(COG_RECORD),
-    ]
-    for record in records:
+    """Ends every `coganchor controller` and shared node recorded anywhere under `under`."""
+    for record in [
+        record
+        for name in (CONTROLLER_RECORD, *NODE_RECORDS)
+        for record in under.rglob(name)
+    ]:
         try:
             said: Any = json.loads(record.read_text())
         except (OSError, ValueError):

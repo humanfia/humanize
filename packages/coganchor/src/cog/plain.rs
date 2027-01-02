@@ -1,12 +1,12 @@
 //! A plain turn: a program run on this machine as it is -- no target, no mirror -- held by
 //! the cog to its fence and answered its credentials. What every turn the controller runs here
 //! with no target is: a turn of the shared cog ([`run_seated`]), in a seat of its own; or, as
-//! `coganchor cog --plain`, a process of its own that stands for the program ([`main`]), which
+//! `coganchor internal plain`, a process of its own that stands for the program ([`main`]), which
 //! is what `procs.run` and the supervision inside a bubblewrap wall run.
 //!
 //! What holds it depends on what it is given:
 //!
-//! * Nothing: `cog --plain` becomes the program (`exec`), and is no process of its own; a turn's
+//! * Nothing: `internal plain` becomes the program (`exec`), and is no process of its own; a turn's
 //!   program is forked and waited for.
 //! * A fence (`--fence`, `--sandbox`): the program is forked and walled in as
 //!   [`crate::fence::wrap::run_seated`] walls it -- Landlock with the socket filter and the
@@ -26,14 +26,14 @@
 //! Its status is the program's own, or 128 plus the signal that ended it; 126 where the fence
 //! cannot be put up, 127 where the program cannot be run.
 //!
-//! `cog --plain` stands for its program with this process's own environment and directory, or
+//! `internal plain` stands for its program with this process's own environment and directory, or
 //! with those a pipe hands it (`--seat`), which is how `procs.run` starts it: from `/` and with
 //! no environment, the cog taking what it reads of its own from the handed one ([`owned`]).
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::cli::{CogArgs, CogMode};
+use crate::cli::{CogArgs, PlainArgs};
 use crate::cog::homes::{Answers, Homeless, Lodgings, Virtual};
 use crate::exit;
 use crate::fence::seat::{self, Ended, Seat};
@@ -128,7 +128,7 @@ impl Plain {
         }
         if command.is_empty() {
             return Err(usage(
-                "no program given; try `coganchor cog --plain --fence=... -- claude`".into(),
+                "no program given; try `coganchor internal plain --fence=... -- claude`".into(),
             ));
         }
         let maps = pairs("map", &args.maps).map_err(usage)?;
@@ -188,7 +188,7 @@ impl Plain {
     /// bubblewrap puts up, told where they go rather than left to choose as a cog walled in by
     /// nothing chooses.
     pub fn answering(&self, me: OsString, stage: &str) -> Vec<OsString> {
-        let mut line: Vec<OsString> = vec![me, "cog".into(), "--plain".into()];
+        let mut line: Vec<OsString> = vec![me, "internal".into(), "plain".into()];
         for (key, held) in [("map", &self.maps), ("redirect", &self.redirects)] {
             for (named, instead) in held {
                 line.push(format!("--{key}={named}={instead}").into());
@@ -215,8 +215,8 @@ fn pairs(key: &str, said: &[String]) -> Result<Vec<(String, String)>, String> {
         .collect()
 }
 
-/// The turn options `coganchor cog --plain` says.
-pub fn args_of(mode: &CogMode) -> Result<CogArgs, String> {
+/// The turn options `coganchor internal plain` says.
+pub fn args_of(mode: &PlainArgs) -> Result<CogArgs, String> {
     let mut words = vec!["--plain".to_owned()];
     if let Some(fence) = &mode.fence {
         words.push(format!("--fence={fence}"));
@@ -232,8 +232,9 @@ pub fn args_of(mode: &CogMode) -> Result<CogArgs, String> {
     crate::cog::options::parsed(&words, &mode.command)
 }
 
-/// Runs `coganchor cog --plain`, returning the program's status.
-pub fn main(mode: &CogMode) -> i32 {
+/// Runs `coganchor internal plain`, returning the program's status.
+pub fn main(mode: &PlainArgs) -> i32 {
+    crate::log::init(mode.log_level.as_deref(), "warning");
     // The program's environment and directory, where a pipe hands them over: what the cog
     // reads of an environment and a directory while it sets the program up is then the
     // program's, as a turn's is.
@@ -278,7 +279,7 @@ pub fn main(mode: &CogMode) -> i32 {
             eprintln!("coganchor cog: {why}");
             return exit::UNFENCED;
         }
-        Err((_, why)) => return super::run::usage(&why),
+        Err((_, why)) => return crate::cli::usage(&["internal", "plain"], &why),
     };
     run(&plain, &seat)
 }
@@ -637,26 +638,25 @@ mod tests {
         crate::cog::options::parsed(&words, &program)
     }
 
-    fn mode(argv: &[&str]) -> Result<CogMode, clap::Error> {
+    fn mode(argv: &[&str]) -> Result<PlainArgs, clap::Error> {
         use clap::Parser;
         #[derive(Parser)]
         struct Line {
             #[command(flatten)]
-            cog: CogMode,
+            plain: PlainArgs,
         }
-        let mut line = vec!["cog"];
+        let mut line = vec!["plain"];
         line.extend_from_slice(argv);
-        Line::try_parse_from(line).map(|line| line.cog)
+        Line::try_parse_from(line).map(|line| line.plain)
     }
 
     #[test]
     fn a_plain_cog_needs_no_control_channel_and_takes_none() {
-        assert!(mode(&["--plain", "--", "true"]).is_ok());
-        assert!(mode(&["--", "true"]).is_err());
-        assert!(mode(&["--plain", "--listen", "unix:/x", "--", "true"]).is_err());
-        assert!(mode(&["--listen=unix:/x", "--record=/r"]).is_ok());
-        assert!(mode(&["--listen=unix:/x", "--record=/r", "--", "true"]).is_err());
-        let said = args_of(&mode(&["--plain", "--map=/a=/b", "--", "x", "--y"]).unwrap()).unwrap();
+        assert!(mode(&["--", "true"]).is_ok());
+        assert!(mode(&["--plain", "--", "true"]).is_err());
+        assert!(mode(&["--listen", "unix:/x", "--", "true"]).is_err());
+        assert!(mode(&["--record=/r", "--", "true"]).is_err());
+        let said = args_of(&mode(&["--map=/a=/b", "--", "x", "--y"]).unwrap()).unwrap();
         assert!(said.plain);
         assert_eq!(said.maps, ["/a=/b"]);
         assert_eq!(said.command, ["x", "--y"]);
@@ -737,8 +737,8 @@ mod tests {
             plain.answering("/bin/coganchor".into(), "/s"),
             [
                 "/bin/coganchor",
-                "cog",
-                "--plain",
+                "internal",
+                "plain",
                 "--map=/h/creds=/p/creds",
                 "--redirect=/h/s=/r/s=x",
                 "--stage=/s",

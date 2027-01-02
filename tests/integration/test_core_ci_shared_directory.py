@@ -50,7 +50,7 @@ def test_a_task_has_a_runtime_directory_of_its_own(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform != "linux", reason="it tells less elsewhere")
 def test_who_made_it_is_told(tmp_path: Path) -> None:
     shared, log, home = tmp_path / "shared", tmp_path / "log", tmp_path / "home"
-    script = "import sys, time; open(sys.argv[1] + '/cog.log', 'w'); time.sleep(60)"
+    script = "import sys, time; open(sys.argv[1] + '/harness.log', 'w'); time.sleep(60)"
     watching = subprocess.Popen(
         [sys.executable, str(SCRIPTS / "shared_directory.py"), str(log), str(shared)]
     )

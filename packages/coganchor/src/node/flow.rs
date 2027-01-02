@@ -1,6 +1,6 @@
-//! Unified `coganchor node --cap work,harness[,flow]` runtime and `--cap flow` worker supervision.
+//! What a node of `flow` serves: flow workers, started, stopped and called back from.
 //!
-//! Under `--cap flow`, each `flow.start` launches a fenced flow worker process in its own process
+//! Each `flow.start` launches a fenced flow worker process in its own process
 //! group with a mode `0700` per-flow directory under `<machine>/tmp/<flow-dir>` holding Unix-domain
 //! socket `s` (mode `0600`) and an ephemeral 128-bit lowercase hex token exported via
 //! `HMZ_FLOW_CALLBACK=<token>:<socket>`.
@@ -31,19 +31,15 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
-use crate::anchor::{ExportTable, server as anchor_server};
-use crate::cli::{NodeArgs, parse_capabilities};
 use crate::cog::callbacks::{Dir, SOCKET};
-use crate::exit;
 use crate::fence::seat::{self, UNHIDDEN};
 use crate::fence::wrap::Scratch;
-use crate::node::control::{Context, Handed, Many, Notify, Ops, Refusal, Start, refuse};
-use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
-use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
-use crate::node::ops::AnchorOps;
+use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
+use crate::node::daemon::{Hosted, collecting};
+use crate::node::edges::{BoxFuture, Delivered, Opened, Side, Wiring};
 use crate::node::queue::Queue;
 use crate::node::wiring;
-use crate::node::{flow_callback, flow_fence, flow_report};
+use crate::node::{Capability, flow_callback, flow_fence, flow_report};
 use crate::processes::Tree;
 use crate::transport::road;
 
@@ -724,159 +720,45 @@ fn random_hex(bytes: usize) -> String {
     hex::encode(out)
 }
 
-/// Composed operations for a unified `coganchor node` serving `work`, `harness`, and `flow`
-/// capabilities concurrently on a single control channel.
-pub struct UnifiedOps {
-    work: Arc<AnchorOps>,
-    harness: Arc<crate::cog::turn::CogOps>,
-    flow: Arc<FlowOps>,
-}
-
-impl UnifiedOps {
-    pub fn new(harness: Arc<crate::cog::turn::CogOps>) -> Self {
-        Self {
-            work: AnchorOps::new(),
-            harness,
-            flow: Arc::new(FlowOps::new()),
-        }
-    }
-}
-
-/// Whether `method` is one of a cog's own.
-fn of_harness(method: &str) -> bool {
-    ["turn.", "state.", "home."]
-        .iter()
-        .any(|kind| method.starts_with(kind))
-}
-
-impl Ops for UnifiedOps {
-    fn call(
-        &self,
-        method: &str,
-        params: Map<String, Value>,
-        notify: Notify,
-        context: Context,
-    ) -> BoxFuture<Result<Value, Refusal>> {
-        if method.starts_with("flow.") {
-            self.flow.call(method, params, notify, context)
-        } else if of_harness(method) {
-            self.harness.call(method, params, notify, context)
-        } else {
-            self.work.call(method, params, notify, context)
-        }
-    }
-
-    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Handed> {
-        if of_harness(method) {
-            self.harness.at_once(method, params)
-        } else if method.starts_with("flow.") {
-            self.flow.at_once(method, params)
-        } else {
-            self.work.at_once(method, params)
-        }
-    }
-
-    fn end(&self) {
-        self.flow.end();
-        self.harness.end();
-        self.work.end();
-    }
-}
-
-/// Entrypoint for `coganchor node --cap work,harness[,flow] --listen unix:PATH --record PATH`.
-pub fn main(args: NodeArgs) -> i32 {
-    crate::log::init(args.log_level.as_deref(), "warning");
-    let capabilities = match parse_capabilities(&args.cap) {
-        Ok(caps) => caps,
-        Err(why) => {
-            eprintln!("hmz: {why}");
-            return exit::USAGE;
-        }
+/// What the shared node of `flow` serves: to each control channel, flows and edges of its own.
+pub fn hosted() -> Result<Hosted, String> {
+    // What outlives a worker that ends by itself is this node's to collect.
+    collecting()?;
+    let start = Start {
+        capability: Capability::Flow,
+        exports: None,
+        about: crate::node::control::about(),
+        ops: None,
     };
-    let socket = match socket_of(&args.listen) {
-        Ok(socket) => socket,
-        Err(status) => return status,
-    };
-    let idle = match idle_of(args.idle) {
-        Ok(idle) => idle,
-        Err(status) => return status,
-    };
-    let exports = if args.exports.is_empty() {
-        None
-    } else {
-        match ExportTable::parse(&args.exports) {
-            Ok(table) => Some(Arc::new(table)),
-            Err(why) => {
-                crate::log::say(why);
-                return exit::USAGE;
-            }
-        }
-    };
-
-    let has_harness = capabilities.iter().any(|c| c == "harness");
-    let has_work = capabilities.iter().any(|c| c == "work");
-    let caps_for_record = capabilities.clone();
-    let daemon = Daemon {
-        socket,
-        record: args.record,
-        idle,
-    };
-
-    daemon.run_with_capabilities(Some(caps_for_record), move || {
-        #[cfg(target_os = "linux")]
-        if has_harness {
-            // SAFETY: prctl with integer arguments.
-            if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
-                return Err(format!(
-                    "cannot collect what turns leave behind: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-        }
-        let able = anchor_server::fences();
-        let mut about = crate::anchor::listen::anchor_about();
-        about["capabilities"] = json!(capabilities);
-        let default_kind = if has_work { Role::Anchor } else { Role::Cog };
-        let start = Start {
-            kind: default_kind,
-            exports,
-            about,
-            ops: None,
+    let wired = Arc::new(|wiring: &Wiring| {
+        let opened: Arc<Opened> = Arc::default();
+        let deliver = Arc::new(move |edge| deliver(Arc::clone(&opened), edge));
+        let ops: Arc<dyn Ops> = Arc::new(FlowOps::new());
+        let wiring = Wiring {
+            deliver,
+            ..wiring.clone()
         };
-        let base_wiring = Wiring {
-            psk: wiring::psk(),
-            p2p: Some(wiring::p2p()),
-            deliver: Arc::new(|_| Box::pin(async {})),
-        };
-        let wired = Arc::new(move |wiring: &Wiring| {
-            let cog_ops = crate::cog::turn::CogOps::new();
-            let ops: Arc<dyn Ops> = Arc::new(UnifiedOps::new(Arc::clone(&cog_ops)));
-            let deliver = {
-                let cog_ops = Arc::clone(&cog_ops);
-                Arc::new(move |edge: Delivered| -> BoxFuture<()> {
-                    // Server-side edges serve anchor work scopes; client-side edges serve cog/flow.
-                    if edge.side == crate::node::edges::Side::Server && has_work {
-                        let work_wiring = crate::anchor::listen::anchor_wiring(able);
-                        (work_wiring.deliver)(edge)
-                    } else {
-                        cog_ops.deliver(edge)
-                    }
-                })
-            };
-            let wiring = Wiring {
-                deliver,
-                ..wiring.clone()
-            };
-            (ops, wiring)
-        });
-        Ok(Hosted {
-            many: Many::wired(start, base_wiring, wired),
-            stop: Box::new(|many: &Many| {
-                many.end_all();
-                anchor_server::close_all();
-            }),
-            reaps: has_harness,
-            greeted: true,
-        })
+        (ops, wiring)
+    });
+    Ok(Hosted {
+        many: Many::wired(start, wiring::of_channels(), wired),
+        stop: Box::new(Many::end_all),
+        reaps: true,
+    })
+}
+
+/// Serves an edge a channel established: one to a node of `work`, as `flow.grant_scope` names
+/// it, is held up for the channel's flows; of one whose server side this is nothing is served,
+/// every call answered as none this node knows.
+fn deliver(opened: Arc<Opened>, edge: Delivered) -> BoxFuture<()> {
+    Box::pin(async move {
+        if edge.side == Side::Client {
+            return opened.keep(edge).await;
+        }
+        let _ = edge.ready.send(());
+        let none = tonic::service::Routes::default();
+        if let Err(error) = crate::anchor::grpc::serve_connection(edge.carrier, none).await {
+            tracing::info!("edge {} ended: {error}", edge.edge);
+        }
     })
 }

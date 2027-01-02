@@ -43,8 +43,8 @@
    "result": {
     "argv": [
      "<coganchor>",
-     "cog",
-     "--plain",
+     "internal",
+     "plain",
      "--map",
      "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/mine/home/.credentials.json",
      "--map",
