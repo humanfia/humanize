@@ -19,6 +19,12 @@ if TYPE_CHECKING:
 _SAID = "⏺" if sys.platform == "darwin" else "●"
 
 
+@pytest.fixture(autouse=True)
+def no_line_ran_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not even one with `--no-color`, which a test before in this process may have run."""
+    monkeypatch.setattr("hmz.cli.output._plain", False)
+
+
 class _Tty(io.StringIO):
     def isatty(self) -> bool:
         return True

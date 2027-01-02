@@ -3019,6 +3019,7 @@ class SessionBase(ABC):
         from pathlib import Path
 
         from hmz.drivers._internal.beneath import brought
+        from hmz.harnessdrivers._engine.base import KEEPING
 
         source = self._recalled_from
         if source is None:
@@ -3050,9 +3051,17 @@ class SessionBase(ABC):
             ) and filecmp.cmp(path, target, shallow=False)
 
         def refused(target: Path) -> RuntimeError:
+            keeps, runs = self._agent.keeps, self._agent.runs
+            # In the CLI's own home, where the run could have kept it.
+            is_out = keeps is not None and not into.is_relative_to(keeps)
+            instead = (
+                f"; turn the setting {KEEPING} on to carry it on in a copy of the run's own"
+                if is_out and runs.answers
+                else ""
+            )
             return RuntimeError(
                 f"{self._agent.backend}: another copy of conversation {self.id} is kept at "
-                f"{target} already, which carrying this one on would replace"
+                f"{target} already, which carrying this one on would replace{instead}"
             )
 
         try:

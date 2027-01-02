@@ -1194,6 +1194,8 @@ fn a_directory_of_somebody_elses_files_is_refused() {
         registry::prepare_in(&registry_in(tmp), &tmp.join("m"), false, "ssh://a").unwrap_err();
     assert_eq!(why.kind(), io::ErrorKind::AlreadyExists);
     assert!(why.to_string().contains("not a Humanize mirror"));
+    // Forced, it would take those files away.
+    assert!(!why.to_string().contains("--force"), "{why}");
     registry::prepare_in(&registry_in(tmp), &tmp.join("m"), true, "ssh://a").unwrap();
 }
 
