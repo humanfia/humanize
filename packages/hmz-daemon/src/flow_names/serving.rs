@@ -337,8 +337,9 @@ impl Serving {
         let (mut answer, declared) = tokio::try_join!(admission.check(start), declared)?;
         answer.insert("flow".into(), json!(flow));
         answer.insert("ref".into(), json!(loaded.1.r#ref));
-        let fetched = loaded.0.pinned.iter().map(|one| one.fetched.said());
-        answer.insert("fetched".into(), json!(fetched.collect::<Vec<_>>()));
+        if let Some(pinned) = &loaded.0.pinned {
+            answer.insert("fetched".into(), json!([pinned.fetched.said()]));
+        }
         answer.insert("declared".into(), declared);
         Ok(Value::Object(answer))
     }
