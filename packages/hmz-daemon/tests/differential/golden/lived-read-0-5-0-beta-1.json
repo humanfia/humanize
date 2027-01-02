@@ -18884,6 +18884,10 @@
     "run/hmz/coganchor.sock": "srwxr-xr-x to srw-------",
     "run/hmz/daemon.json": "gone",
     "run/hmz/daemon.sock": "gone",
+    "run/hmz/flow.json": "new, -rw-------",
+    "run/hmz/flow.json.lock": "new, -rw-------",
+    "run/hmz/flow.log": "new, -rw-------",
+    "run/hmz/flow.sock": "new, srw-------",
     "run/hmz/hosts/00.json": "gone",
     "run/hmz/hosts/01.json": "gone",
     "run/hmz/hosts/02.json": "gone",
@@ -18895,10 +18899,6 @@
     "run/hmz/hosts/08.json": "gone",
     "run/hmz/hosts/09.json": "gone",
     "run/hmz/ingress.sock": "gone",
-    "run/hmz/node.json": "new, -rw-------",
-    "run/hmz/node.json.lock": "new, -rw-------",
-    "run/hmz/node.log": "new, -rw-------",
-    "run/hmz/node.sock": "new, srw-------",
     "state/hmz/machine-id": "new, -rw-------"
    }
   },
