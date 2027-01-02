@@ -79,30 +79,6 @@ pub(super) fn joined<'a>(head: &str, parts: impl IntoIterator<Item = &'a str>) -
         .fold(head.to_owned(), |at, part| join(&at, part))
 }
 
-/// `posixpath.relpath` of two absolute paths.
-pub(super) fn relpath(path: &str, start: &str) -> String {
-    let parts = |said: &str| -> Vec<String> {
-        normpath(said)
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .map(str::to_owned)
-            .collect()
-    };
-    let (to, from) = (parts(path), parts(start));
-    let common = to
-        .iter()
-        .zip(&from)
-        .take_while(|(one, other)| one == other)
-        .count();
-    let mut rel: Vec<&str> = vec![".."; from.len() - common];
-    rel.extend(to[common..].iter().map(String::as_str));
-    if rel.is_empty() {
-        ".".into()
-    } else {
-        rel.join("/")
-    }
-}
-
 /// A directory whose files a native turn carries to the target, an account's credentials or a
 /// flow's skill, held open as this machine reaches it -- as the CLI's fence here reads it,
 /// where it has one ([`Source::at`]). What is beneath it is reached from it through no link and
@@ -135,7 +111,7 @@ impl Source {
         let named = Source::named(path)?;
         let reached = match fence {
             None => Root::reach(Path::new(&named)),
-            Some(fence) => match fence.lead(&named, &crate::fence::guarded()?) {
+            Some(fence) => match fence.judged()?.lead(&named, &crate::fence::guarded()?) {
                 Some(lead) => Root::led(Path::new(&named), Path::new(&lead)),
                 None => {
                     return Err(crate::fence::policy::os_said(
@@ -441,15 +417,6 @@ mod tests {
         ] {
             assert_eq!(normpath(said), meant, "{said}");
         }
-    }
-
-    #[test]
-    fn relpath_is_posixpaths() {
-        assert_eq!(relpath("/h/.claude/x", "/h"), ".claude/x");
-        assert_eq!(relpath("/h/a/../b", "/h/"), "b");
-        assert_eq!(relpath("/h", "/h"), ".");
-        assert_eq!(relpath("/h/..", "/h"), "..");
-        assert_eq!(relpath("/a", "/"), "a");
     }
 
     #[test]

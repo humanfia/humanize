@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::fence::Fence;
-use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
+use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, spelled_under as under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
@@ -645,6 +645,11 @@ pub(super) fn made(
 /// the directory's mode? For a missing tree, check the parent of the first
 /// component the user would have to create. Judged as [`changes`] judges it.
 pub(super) fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
+    replaceable_by(&|at| changes(fence, led, at), path)
+}
+
+/// [`replaceable`], of a fence whose program can change what `changes` says.
+pub(super) fn replaceable_by(changes: &dyn Fn(&str) -> bool, path: &Path) -> io::Result<bool> {
     use nix::errno::Errno;
     use nix::unistd::{AccessFlags, access, getuid};
     use std::os::unix::fs::MetadataExt;
@@ -658,7 +663,7 @@ pub(super) fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result
         let at = parent
             .to_str()
             .ok_or_else(|| io::Error::other("a mount path is not UTF-8"))?;
-        if !changes(fence, led, at) {
+        if !changes(at) {
             return Ok(false);
         }
         if metadata.uid() == getuid().as_raw() {

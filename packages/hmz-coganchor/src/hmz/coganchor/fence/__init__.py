@@ -58,8 +58,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self, cast
 
+from hmz.coganchor.fence.judged import Judged, Levels
+
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from hmz.coganchor.launch import Launch
 
@@ -81,6 +83,7 @@ __all__ = [
     "Able",
     "Fence",
     "Holder",
+    "Judged",
     "able",
     "bubblewrap_needs",
     "chosen",
@@ -413,34 +416,62 @@ def _resolved(path: str, *, dots: Iterable[str], home: str) -> list[str]:
     return [os.path.normpath(os.path.join(root, rest)) for root in roots]  # noqa: PTH118
 
 
-def _depth(path: str) -> int:
-    return len(_names(path))
+#: A path a rule lands on, as the system judges it, and the rule's access.
+_Laid = tuple[Judged, str]
 
 
 def _compiled(
     rules: Iterable[tuple[str, str]], *, dots: Iterable[str], home: str
-) -> dict[str, str]:
+) -> list[_Laid]:
     """Last-wins rules come to: each path a rule lands on, with its access.
 
     A rule decides its path and everything beneath it, so a later one takes away every earlier
-    one at or beneath where it lands. What is left is read by longest prefix: the access of a
-    path is that of the deepest path here it is at or beneath, and none beneath none.
+    one at or beneath where it lands; but none that gives no more, where the two are not surely
+    of one path. What is left is read by longest prefix: the access of a path is that of the
+    deepest path here it is at or beneath, and none beneath none. Each path as the system
+    judges it (:class:`~hmz.coganchor.fence.judged.Judged`).
     """
-    held: dict[str, str] = {}
+    held: list[_Laid] = []
     workdirs = list(dots)
     for path, access in rules:
-        _rank(access)
+        gives = _rank(access)
         for root in _resolved(path, dots=workdirs, home=home):
-            for one in [one for one in held if _under(one, root)]:
-                del held[one]
-            held[root] = str(access)
+            is_ = Judged.of(root)
+            held = [
+                (one, to)
+                for one, to in held
+                if not one.is_under(is_)
+                or (not one.is_granted_by(is_) and _rank(to) <= gives)
+            ]
+            held.append((is_, str(access)))
     return held
 
 
-def _deepest(held: dict[str, str], path: str) -> str:
-    """The access compiled rules give a path: the deepest one it is at or beneath."""
-    over = [one for one in held if _under(path, one)]
-    return held[max(over, key=_depth)] if over else NONE
+def _ways_to(is_: Judged) -> list[Judged]:
+    """A path, and where its links lead, which may be beneath another than it is itself."""
+    led = Judged.of(os.path.realpath(is_.at))
+    return [is_] if led == is_ else [is_, led]
+
+
+def _deepest(held: list[_Laid], path: Judged) -> str:
+    """The access compiled rules give a path: the deepest one it is at or beneath.
+
+    One that it is not surely beneath gives it no more.
+    """
+    over = sorted(
+        ((one, access) for one, access in held if path.is_under(one)),
+        key=lambda one: one[0].depth(),
+    )
+    level = NONE
+    for one, access in over:
+        if path.is_granted_by(one) or _rank(access) < _rank(level):
+            level = access
+    return level
+
+
+def _untold(path: str) -> str:
+    """Why a fence with a rule of `path` is refused."""
+    return f"{path}: this machine does not say where that is, so nothing could hold it"
 
 
 def _normal(paths: Iterable[str | os.PathLike[str]]) -> tuple[str, ...]:
@@ -722,19 +753,23 @@ class Fence:
         dots = _normal((workdir, *((cwd,) if cwd else ())))
         homed = _normal((home,))[0] if home else ""
         held = _compiled(drawn, dots=dots, home=homed)
+        if untold := next((one for one, _ in held if not one.is_told), None):
+            raise ValueError(_untold(untold.said))
         # Preserve the workdir's own grant if Landlock must drop a wider
         # write, for example when the workdir is below the system temp.
-        writing = [dot for dot in dots if _deepest(held, dot) == WRITE]
+        written = {dot: _deepest(held, Judged.of(dot)) == WRITE for dot in dots}
+        writing = [dot for dot in dots if written[dot]]
         requested = tuple(writing)
         temporary = _temporary()
-        if dots[0] in writing:
+        if written[dots[0]]:
             writing.extend(temporary)
         # The home written as the home, and not as a workdir it happens to be inside.
         users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
+        homed_is = Judged.of(homed) if homed else None
         if (
-            homed
-            and _deepest(held, homed) == WRITE
-            and _deepest(_compiled(users, dots=dots, home=homed), homed) == WRITE
+            homed_is is not None
+            and _deepest(held, homed_is) == WRITE
+            and _deepest(_compiled(users, dots=dots, home=homed), homed_is) == WRITE
         ):
             writing.extend(_users())
         # Granted before the rules are set against them, so that a rule carves out what it
@@ -747,37 +782,76 @@ class Fence:
             requested=requested,
             temporary=temporary,
         ).granting(write=writing)
-        return fence._at(held).granting(  # noqa: SLF001 -- its own class's
-            read=(*SYSTEM, *_developer(), *_ours(), *read),
-            write=(*_written(), *write),
+        reading = (*SYSTEM, *_developer(), *_ours(), *read)
+        writing = (*_written(), *write)
+        besides = [
+            way
+            for one in (*reading, *writing)
+            for way in _ways_to(Judged.of(_normal((one,))[0]))
+        ]
+        return fence._at(held, besides).granting(  # noqa: SLF001 -- its own class's
+            read=reading, write=writing
         )
 
-    def _at(self, held: dict[str, str]) -> Fence:
+    def _at(self, held: list[_Laid], besides: Sequence[Judged]) -> Fence:
         """This fence with each path compiled rules land on held at their access.
 
         Shallowest first, so that each is set against what those above it already gave: a
         level wider than that is granted and one narrower carved out. Keep explicit
-        writes even under another write that Landlock may have to withdraw.
+        writes even under another write that Landlock may have to withdraw. What a rule keeps
+        out of reach beneath one of `besides`, granted whatever the rules, is carved out of
+        that too.
         """
-        fence = self
-        for path in sorted(held, key=_depth):
-            want, now = _rank(held[path]), _rank(fence.level(path))
-            if LEVELS[want] == WRITE:
-                fence = dataclasses.replace(
-                    fence,
-                    write=(*fence.write, path),
-                    requested=(*fence.requested, path),
-                )
-            elif want > now:
-                fence = fence.granting(read=[path])
-            elif path in fence.write:
+
+        def is_shut(is_: Judged, want: int) -> bool:
+            # Whether what comes by way of a volume, as this does, is held to less there.
+            way = is_.way()
+            return any(_rank(access) < want for one, access in held if one in way)
+
+        def is_opened(is_: Judged) -> bool:
+            # Beneath, and not there itself: at one path the grant decides.
+            return any(
+                way != one and way.is_under(one)
+                for way in _ways_to(is_)
+                for one in besides
+            )
+
+        read, write = list(self.read), list(self.write)
+        keep, deny, requested = list(self.keep), list(self.deny), list(self.requested)
+        levels = self.levels()
+        for is_, access in sorted(held, key=lambda one: one[0].depth()):
+            want = _rank(access)
+            now, most = levels.rank(is_), levels.most(is_)
+            path = is_.said
+            if not is_.is_told:
+                # Nothing tells what it holds: carved out, so that the fence is refused.
+                deny.append(path)
+                levels.carve(is_, 0)
+            elif LEVELS[want] == WRITE:
+                requested.append(path)
+                write.append(path)
+                levels.grant(is_, 2)
+            elif levels.writes(is_):
                 # Written at that very path, which a carve-out there could not take back.
                 continue
-            elif want < now and LEVELS[want] == READ:
-                fence = dataclasses.replace(fence, keep=(*fence.keep, path))
-            elif want < now:
-                fence = dataclasses.replace(fence, deny=(*fence.deny, path))
-        return fence
+            elif LEVELS[want] == READ:
+                if want > now or is_shut(is_, want):
+                    read.append(path)
+                    levels.grant(is_, 1)
+                if want < most:
+                    keep.append(path)
+                    levels.carve(is_, 1)
+            elif want < most or is_opened(is_):
+                deny.append(path)
+                levels.carve(is_, 0)
+        return dataclasses.replace(
+            self,
+            read=tuple(read),
+            write=tuple(write),
+            keep=tuple(keep),
+            deny=tuple(deny),
+            requested=tuple(requested),
+        )
 
     def beside(self, path: str | os.PathLike[str], *, home: str) -> Fence:
         """This fence with another directory drawn as its workdir is, too.
@@ -799,9 +873,21 @@ class Fence:
         (at,) = _normal((path,))
         homed = _normal((home,))[0] if home else ""
         held = _compiled(self.drawn, dots=(at,), home=homed)
-        beneath = {one: access for one, access in held.items() if _under(one, at)}
-        beneath[at] = _deepest(held, at)
-        return self._at(beneath)
+        is_ = Judged.of(at)
+        beneath = [
+            (one, access)
+            for one, access in held
+            if one.is_under(is_) or not one.is_told
+        ]
+        level = _deepest(held, is_)
+        for index, (one, _) in enumerate(beneath):
+            if one.is_surely(is_):
+                beneath[index] = (one, level)
+                break
+        else:
+            beneath.append((is_, level))
+        # Drawn over what is granted whatever the rules.
+        return self._at(beneath, ())
 
     @property
     def standing(self) -> tuple[tuple[str, str], ...]:
@@ -958,6 +1044,9 @@ class Fence:
     def level(self, path: str | os.PathLike[str]) -> str:
         """How much of a path this fence grants, carve-outs and all.
 
+        Read off the paths in all four it is at or beneath, each as the system judges it
+        (:class:`~hmz.coganchor.fence.judged.Levels`).
+
         Args:
           path: The path, which is taken as it is written: a link in it is not followed.
 
@@ -965,24 +1054,58 @@ class Fence:
           One of :data:`LEVELS`.
         """
         (held,) = _normal((path,))
-        over = sorted(
-            (
-                (_depth(root), granted, rank)
-                for roots, granted, rank in (
-                    (self.deny, False, 0),
-                    (self.keep, False, 1),
-                    (self.read, True, 1),
-                    (self.write, True, 2),
-                )
-                for root in roots
-                if _under(held, root)
-            ),
-            key=lambda one: one[:2],
+        return LEVELS[self.levels().asked(Judged.of(held))]
+
+    def levels(self) -> Levels:
+        """What the levels of this fence are read off, each of its paths judged once.
+
+        Kept by whoever asks of many paths, as the paths are judged as the disk is now.
+        """
+        return _levels_of(self.deny, self.keep, self.read, self.write)
+
+    def judged(self) -> Fence:
+        """This fence with each path as the system judges it, and each carve-out as said too.
+
+        Which can only deny more: what is carved out on the way a grant was said by gives way
+        to it by that alone. The same fence as it was on every system but a Mac.
+
+        Raises:
+          ValueError: Where the system does not say by what it judges one that is carved out:
+            nothing could hold what is there.
+        """
+
+        def is_(one: str) -> Judged:
+            return Judged.of(_normal((one,))[0])
+
+        cuts = [is_(one) for one in (*self.keep, *self.deny)]
+
+        def granted(paths: tuple[str, ...]) -> tuple[str, ...]:
+            judged: list[str] = []
+            for one in map(is_, paths):
+                judged.append(one.at)
+                if any(way in cuts for way in one.way()):
+                    judged.append(one.said)
+            return tuple(judged)
+
+        def carved(paths: tuple[str, ...]) -> tuple[str, ...]:
+            judged: list[str] = []
+            for one in map(is_, paths):
+                if not one.is_told:
+                    raise ValueError(_untold(one.said))
+                judged.extend((one.at, one.said))
+            return tuple(judged)
+
+        return dataclasses.replace(
+            self,
+            read=granted(self.read),
+            write=granted(self.write),
+            keep=carved(self.keep),
+            deny=carved(self.deny),
+            requested=granted(self.requested),
+            temporary=granted(self.temporary),
+            private=granted(self.private),
+            tmp=is_(self.tmp).at if self.tmp else "",
         )
-        rank = 0
-        for _, granted, given in over:
-            rank = max(rank, given) if granted else min(rank, given)
-        return LEVELS[rank]
 
     def allows(self, path: str | os.PathLike[str], *, write: bool = False) -> bool:
         """Whether a path is inside what this fence grants, and not carved out of it.
@@ -994,7 +1117,52 @@ class Fence:
         Returns:
           Whether its :meth:`level` is at least that.
         """
-        return _rank(self.level(path)) >= (2 if write else 1)
+        (held,) = _normal((path,))
+        return self.levels().asked(Judged.of(held)) >= (2 if write else 1)
+
+    def outside(self, *, write: bool) -> Callable[[str], bool]:
+        """Whether a path, every link in it followed, is inside what this fence grants.
+
+        What Humanize asks before it reads or writes for an agent outside its fence
+        (:func:`hmz.coganchor.agents.base._within`): each root also where this fence reaches
+        it, its scratch among what it writes, and each carve-out also where it resolves, which
+        can only keep out more. Each path as the system judges it, once for the whole fence;
+        where the system does not say where a carve-out is, nothing is reached.
+
+        Args:
+          write: Whether the path is to be written, rather than read.
+
+        Returns:
+          The test, which takes an absolute path.
+        """
+        try:
+            fence = self.judged()
+        except ValueError:
+            return lambda _path: False
+
+        def reached(roots: tuple[str, ...]) -> list[str]:
+            held = list(roots)
+            for root in roots:
+                # And as the fence reaches it: a root kept elsewhere through a link holds where
+                # it leads, unless that is a link the agent could have made, which leads nowhere.
+                with contextlib.suppress(ValueError, OSError):
+                    fd, at = fence.reach(root)
+                    if fd is not None:
+                        os.close(fd)
+                    held.append(at)
+            return held
+
+        writes = (*fence.write, fence.tmp) if fence.tmp else fence.write
+        seen = dataclasses.replace(
+            fence,
+            read=tuple(reached(fence.read)),
+            write=tuple(reached(writes)),
+            keep=(*fence.keep, *(os.path.realpath(one) for one in fence.keep)),
+            deny=(*fence.deny, *(os.path.realpath(one) for one in fence.deny)),
+        )
+        levels = seen.levels()
+        least = 2 if write else 1
+        return lambda path: levels.asked(Judged.of(os.path.realpath(path))) >= least
 
     def reach(self, path: str, *, make: bool = False) -> tuple[int | None, str]:
         """Reaches a path this fence writes from `/`, one name at a time, as checked.
@@ -1029,7 +1197,7 @@ class Fence:
         if (
             os.sep in self.write
             and (self.keep or self.deny)
-            and self.level(at) != WRITE
+            and not self.levels().allows(Judged.of(at), write=True)
         ):
             if fd is not None:
                 os.close(fd)
@@ -1187,6 +1355,20 @@ class Fence:
         return cls(**held)
 
 
+def _levels_of(
+    deny: tuple[str, ...],
+    keep: tuple[str, ...],
+    read: tuple[str, ...],
+    write: tuple[str, ...],
+) -> Levels:
+    """The levels these paths come to, each judged once."""
+
+    def judged(paths: tuple[str, ...]) -> list[Judged]:
+        return [Judged.of(one) for one in paths]
+
+    return Levels.of(judged(deny), judged(keep), judged(read), judged(write))
+
+
 def confined(
     rules: Iterable[tuple[str, str]], *, online: bool, home: str | os.PathLike[str]
 ) -> bool:
@@ -1220,9 +1402,11 @@ def confined(
     users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
     homed = _normal((home,))[0] if home else ""
     held = _compiled(users, dots=(), home=homed)
-    if _deepest(held, _ROOT) == WRITE:
+    if _deepest(held, Judged.of(_ROOT)) == WRITE:
         return False
-    return not (homed and _deepest(held, homed) == WRITE and _ROOT in _users())
+    return not (
+        homed and _deepest(held, Judged.of(homed)) == WRITE and _ROOT in _users()
+    )
 
 
 def unconfined(
@@ -1250,7 +1434,7 @@ def unconfined(
         return False
     users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
     homed = _normal((home,))[0] if home else ""
-    return _deepest(_compiled(users, dots=(), home=homed), _ROOT) == WRITE
+    return _deepest(_compiled(users, dots=(), home=homed), Judged.of(_ROOT)) == WRITE
 
 
 def enforceable(*, net: bool) -> bool:

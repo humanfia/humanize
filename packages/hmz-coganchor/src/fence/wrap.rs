@@ -1318,7 +1318,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_withheld_path_is_granted_at_no_depth() {
-        use crate::fence::policy::under;
+        use crate::fence::policy::spelled_under as under;
 
         let fence = Fence {
             read: strings(&["/"]),
@@ -1339,7 +1339,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_wall_carves_out_every_devpts_its_mode_withholds() {
-        use crate::fence::policy::under;
+        use crate::fence::policy::spelled_under as under;
         use crate::fence::seatbelt::realpath;
 
         let dir = tempfile::tempdir().unwrap();
