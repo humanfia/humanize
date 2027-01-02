@@ -123,6 +123,12 @@ def _shadow(machine: DriverMachine, workdir: str = "/srv/x") -> str | None:
     return placed.anchor.shadow
 
 
+def _shadow_of(env: MachineEnvDriver) -> str | None:
+    placed = env.placement().machine
+    assert isinstance(placed, AnchoredConfig)
+    return placed.anchor.shadow
+
+
 async def _unmanaged(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: tuple[int, str] | None = None
 ) -> tuple[DriverMachine, list[list[str]]]:
@@ -131,7 +137,11 @@ async def _unmanaged(
     Asked for what is at a path there, it says `said`: its status and what it printed.
     """
     monkeypatch.setattr(hmz.places, "state", lambda: tmp_path / "state")
-    monkeypatch.setattr(same, "looks", lambda path: same.Seen(path, 7))
+
+    def seen(path: str) -> same.Seen:
+        return same.Seen(path, 7)
+
+    monkeypatch.setattr(same, "looks", seen)
     box = Sandbox(handle="h", target="ssh://box", workdir="/srv/x", managed=False)
     machine, _ = _machine(monkeypatch, box)
     await machine.absolute(PurePosixPath("/srv/x"))
@@ -204,7 +214,12 @@ async def test_what_is_told_here_alone_asks_the_machine_nothing(
     is_apart: bool,
 ) -> None:
     machine, asked = await _unmanaged(monkeypatch, tmp_path, (0, "8 ef53\n"))
-    monkeypatch.setattr(same, "looks", lambda path: here)
+
+    def told(path: str) -> same.Another | same.Unknown:
+        del path
+        return here
+
+    monkeypatch.setattr(same, "looks", told)
 
     await machine.settles(PurePosixPath("/srv/x"))
 
@@ -240,7 +255,7 @@ async def test_a_machine_that_could_not_be_asked_is_asked_again(
 
     sub = await env.derive_subdir("sub")
 
-    assert sub.placement().machine.anchor.shadow is not None  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+    assert _shadow_of(sub) is not None
     assert len(asked) == 1
 
     async def another(argv: Sequence[str], cwd: PurePosixPath) -> tuple[int, str, str]:
@@ -250,7 +265,7 @@ async def test_a_machine_that_could_not_be_asked_is_asked_again(
     monkeypatch.setattr(machine, "run", another)
     sub = await env.derive_subdir("sub")
 
-    assert sub.placement().machine.anchor.shadow is None  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+    assert _shadow_of(sub) is None
 
 
 async def test_a_sandboxes_path_is_carried_into_its_anchors_target_paths(
