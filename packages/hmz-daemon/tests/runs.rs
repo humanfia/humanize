@@ -411,20 +411,28 @@ fn a_bundle_says_what_ran_whatever_an_account_holds() {
     let home = Home::new();
     let names = [
         "tidy-and-sweep",
+        "harness-of-mine",
         "one/model-of-many",
         "highest-there-is",
         "work-of-mine",
     ];
-    let [flow, model, effort, account] = names;
-    let held = json!({"A": flow, "B": model, "C": effort, "D": account, "E": SECRET});
+    let [flow, harness, model, effort, account] = names;
+    let held = json!({
+        "A": flow, "B": harness, "C": model, "D": effort, "E": account, "F": SECRET,
+    });
     home.account("logger", account, held);
     let agent = json!({
         "agent": "builder", "name": "NeiKos496", "backend": "logger",
         "model": model, "effort": effort, "provider": account,
     });
+    // A harness of a name long enough to be struck, were it no name of what ran.
+    let other = json!({
+        "agent": "checker", "name": "Laurel07", "backend": harness,
+        "model": model, "effort": effort, "provider": account,
+    });
     home.epic_of(
         ONE,
-        json!({"flow": flow, "task": SECRET, "agents": [agent]}),
+        json!({"flow": flow, "task": SECRET, "agents": [agent, other]}),
     );
     let home = home.started();
 
@@ -437,7 +445,7 @@ fn a_bundle_says_what_ran_whatever_an_account_holds() {
     let began: Value =
         serde_json::from_slice(said.split(|one| *one == b'\n').next().unwrap()).unwrap();
     assert_eq!(began["flow"], flow);
-    assert_eq!(began["agents"], json!([agent]));
+    assert_eq!(began["agents"], json!([agent, other]));
     assert_eq!(began["task"], "[redacted]");
 }
 
