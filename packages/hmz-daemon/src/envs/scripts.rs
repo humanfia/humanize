@@ -185,6 +185,17 @@ chmod -R u+rwX -- "$gone" 2>/dev/null
 rm -rf -- "$gone"
 "#;
 
+/// Prints where the repository the directory `$1` is in keeps what all its worktrees share, by no
+/// link on the way there.
+pub const REPOSITORY: &str = concat!(
+    "set -e",
+    git!(),
+    r#"
+common=$(cd -- "$1" && $git rev-parse --git-common-dir)
+cd -- "$1"; cd -- "$common"; pwd -P
+"#
+);
+
 /// Snapshots the git worktree it is run in as `$1`, and prints the ref.
 ///
 /// Two commits, as `git stash` makes them, which touch neither what is checked out nor the index nor
