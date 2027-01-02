@@ -212,6 +212,9 @@ export function mount(root, { parts, query }) {
       stop = watch(name, { workspace: detail.workspace, slot: wanted.slot }, told, { chat: isChat(detail) })
       return
     }
+    // During replay each batch is only a prefix of the same graph. Keep the
+    // preceding view until the host marks its history complete or disconnects.
+    if (going?.started && held?.connected && !held.caught && !isChat(detail) && shape === 'graph') return
     const run = going && going.started ? going : null
     // What is said in it is drawn as it was kept until its host says it again.
     const said = run || keptRun(detail)
@@ -489,11 +492,15 @@ export function mount(root, { parts, query }) {
       fill(main, shape === 'graph' ? drawn_.node : h('div', { class: 'list-scroll' }, listed))
       for (const one of ['thread', 'thread-head', 'thread-ask', 'agent-list', 'graph-note']) drawn[one] = undefined
     })
+    // A host holds it and is still connecting/replaying: wait for the host's live stream instead
+    // of fetching historical traces and drawing a throwaway written graph first.
+    const host = held()
+    const awaitingHost = Boolean(detail.held && !seen.kept && !(host && (host.caught || host.gone)))
     // An ended epic's turns are read off its logs once, in either shape: its list and its panel
     // say them as the graph does.
-    const asking = !run && !traced
+    const asking = !run && !traced && !awaitingHost
     // Read once of the daemon each time it is opened, behind what was kept of it.
-    const unread = !run && !traceFresh
+    const unread = !run && !traceFresh && !awaitingHost
     if (shape === 'list') {
       region('agent-list', [model.agents.map(({ name, role, working, status, spec, said, sessions, tokens }) => [name, role, working, status, spec, said, tokens, sessions.map((one) => [one.key, one.about, one.working, one.turns.length])]), mode.focus], () => listing(model, detail.name, mode.focus))
       if (unread && !tracing && !traceError) readTrace()
@@ -507,7 +514,7 @@ export function mount(root, { parts, query }) {
       reading.addEventListener('click', readTrace)
       main.append(h('div', { class: 'graph-note', role: 'status' }, problem(traceError), reading))
     })
-    drawn_.draw(model, mode.focus, detail.name)
+    if (!awaitingHost || run) drawn_.draw(model, mode.focus, detail.name)
     if (unread && !tracing && !traceError) readTrace()
   }
 
@@ -938,7 +945,10 @@ export function mount(root, { parts, query }) {
     if (tab === 'epic') {
       if (!chat) ensureArtifacts(detail.name, going)
       const figures = held() && held().figures
-      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, epicArtifacts.items, going && Math.floor(Date.now() / 1000)], () => {
+      const focused = focus ? model.agents.find((one) => one.name === focus) || null : null
+      const focusedKey = focused ? [focused.name, focused.role, focused.said, focused.status, focused.turns, focused.tokens, focused.under, focused.sessions.map((s) => [s.key, s.about, s.working])] : null
+      const detailKey = [detail.name, detail.how, detail.task, detail.flow, detail.began, detail.ended, detail.spent, detail.sessions.length, detail.agents.length, detail.used, detail.calls, detail.params, detail.budget, detail.backed]
+      region('panel-run', [focusedKey, model.handovers, model.latest, focus, going, detailKey, run && run.ended, figures && figures.tally, figures && figures.lasting, figures && figures.spending, standing.usage, standing.calls, run && run.offset, epicArtifacts.items, going && Math.floor(Date.now() / 1000)], () => {
         // A section that says what it said stays as it stands, whatever another now says: the
         // focus, how far it is scrolled and what is opened out in it stay with it.
         const next = overview(detail, run, model, focus, going, figures, standing, chat).map((one) => ({ key: one.outerHTML, make: () => one }))

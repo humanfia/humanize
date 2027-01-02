@@ -3532,6 +3532,16 @@ details.fold[open] > summary {
   touch-action: none;
   cursor: grab;
   background-color: var(--paper);
+  contain: strict;
+}
+
+.canvas-grid {
+  position: absolute;
+  inset: 0;
+  right: calc(-2 * var(--grid-big, 120px));
+  bottom: calc(-2 * var(--grid-big, 120px));
+  pointer-events: none;
+  will-change: transform;
   background-image:
     linear-gradient(var(--grid-major) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
@@ -3542,7 +3552,6 @@ details.fold[open] > summary {
     var(--grid-big, 120px) var(--grid-big, 120px),
     var(--grid-small, 24px) var(--grid-small, 24px),
     var(--grid-small, 24px) var(--grid-small, 24px);
-  background-position: var(--grid-at, 0 0);
 }
 
 .canvas.dragging,
@@ -3642,6 +3651,7 @@ details.fold[open] > summary {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  contain: layout style;
   background: var(--raised);
   border: var(--border-strong);
   border-radius: var(--radius-lg);

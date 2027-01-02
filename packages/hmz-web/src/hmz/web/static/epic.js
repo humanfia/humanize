@@ -257,8 +257,14 @@ export function over(seen) {
   return Boolean((seen.going && seen.going.ended) || (seen.held && seen.held.gone))
 }
 
+/** Cached result of `turnsOf` when `records` has not grown (e.g. `figures`-only ticks). */
+let turnsCache = null
+
 /** The turns of each session of a run going, read off the records the runs told. */
 export function turnsOf(records, offset) {
+  if (turnsCache && turnsCache.records === records && turnsCache.len === records.length && turnsCache.offset === offset && turnsCache.last === records[records.length - 1]) {
+    return turnsCache.result
+  }
   const held = new Map()
   for (const record of records) {
     if (record.type === 'opened' && !record.person) held.set(record.key, { key: record.key, agent: record.agent || record.key.split('/')[0], role: record.role, cli: record.cli, model: record.model, turns: [] })
@@ -276,7 +282,9 @@ export function turnsOf(records, offset) {
   if (ended && offset !== null) {
     for (const one of held.values()) for (const turn of one.turns) if (turn.end === null) turn.end = ended.mono + offset
   }
-  return [...held.values()]
+  const result = [...held.values()]
+  turnsCache = { records, len: records.length, offset, last: records[records.length - 1], result }
+  return result
 }
 
 /** The last line read of each session of an epic, by epic and then session, in this tab. */
@@ -318,16 +326,41 @@ export function live(held, run, detail) {
   for (const one of sessions) if (one.agent && !roleOf.has(one.agent)) roleOf.set(one.agent, one.role || '')
   for (const one of people) if (!roleOf.has(one)) roleOf.set(one, one)
   const working = new Set(((figures && figures.sessions) || []).filter((one) => one.working).map((one) => one.name))
+  const peopleSet = new Set(people)
+  const figuresByAgent = new Map(((figures && figures.agents) || []).map((one) => [one.name, one]))
+  const sessionsByAgent = new Map()
+  for (const one of sessions) {
+    let list = sessionsByAgent.get(one.agent)
+    if (!list) sessionsByAgent.set(one.agent, (list = []))
+    list.push(one)
+  }
+  const latestTextSeq = new Map()
+  for (const one of records) {
+    if (one.type === 'event' && one.session && one.kind === 'text') {
+      const prev = latestTextSeq.get(one.session) || 0
+      if (one.seq > prev) latestTextSeq.set(one.session, one.seq)
+    }
+  }
+  const readBySession = reads.get(epic)
+  const isUnread = (key) => (latestTextSeq.get(key) || 0) > ((readBySession && readBySession.get(key)) || 0)
   const now = Date.now() / 1000
-  const starts = sessions.flatMap((one) => one.turns.map((turn) => turn.start))
-  const from = started.at || Math.min(now, ...starts)
+  let earliest = now
+  let latestEnd = 0
+  for (const one of sessions) {
+    for (const turn of one.turns) {
+      if (turn.start < earliest) earliest = turn.start
+      if ((turn.end || 0) > latestEnd) latestEnd = turn.end || 0
+    }
+  }
+  const from = started.at || earliest
   const last = records.findLast((one) => one.at)
-  const to = run.live ? now : Math.max(from + 1, last ? last.at : now, ...sessions.flatMap((one) => one.turns.map((turn) => turn.end || 0)))
+  const to = run.live ? now : Math.max(from + 1, last ? last.at : now, latestEnd)
   const specs = Object.fromEntries(((detail && detail.agents) || []).map((one) => [one.name, one.runs]))
   const agents = [...roleOf].map(([name, role], index) => {
-    const figure = figures && figures.agents.find((one) => one.name === name)
-    const person = people.includes(name)
+    const figure = figuresByAgent.get(name)
+    const person = peopleSet.has(name)
     const given = started.agents && typeof started.agents[role] === 'string' ? started.agents[role] : ''
+    const mine = sessionsByAgent.get(name) || []
     return {
       name,
       role,
@@ -337,12 +370,10 @@ export function live(held, run, detail) {
       said: person ? t('a person') : runsSaid(specs[name] || given),
       working: Boolean(figure && figure.working),
       status: figure ? (figure.working ? t('working {time}', { time: figure.lasting }) : t('idle {time}', { time: figure.lasting })) : person ? '' : t('not started'),
-      turns: figure ? figure.turns : sessions.filter((one) => one.agent === name).reduce((sum, one) => sum + one.turns.length, 0),
+      turns: figure ? figure.turns : mine.reduce((sum, one) => sum + one.turns.length, 0),
       tokens: figure ? figure.tokens : '',
       under: figure ? figure.under : [],
-      sessions: sessions
-        .filter((one) => one.agent === name)
-        .map((one) => ({ key: one.key, about: [harnessName(one.cli), modelName(one.model)].filter(Boolean).join(' · '), working: working.has(one.key) || one.turns.some((turn) => turn.end === null), turns: one.turns, unread: unread(epic, one.key, records) })),
+      sessions: mine.map((one) => ({ key: one.key, about: [harnessName(one.cli), modelName(one.model)].filter(Boolean).join(' · '), working: working.has(one.key) || one.turns.some((turn) => turn.end === null), turns: one.turns, unread: isUnread(one.key) })),
     }
   })
   return {
@@ -368,16 +399,27 @@ export function written(detail, traced) {
   const given = Object.fromEntries(detail.agents.map((one) => [one.name, one]))
   // The flows it ran, the one it was started with first: an agent is drawn in the flow its
   // first session was opened in.
+  const sessionsByAgent = new Map()
+  for (const one of sessions) {
+    let list = sessionsByAgent.get(one.agent)
+    if (!list) sessionsByAgent.set(one.agent, (list = []))
+    list.push(one)
+  }
   const frames = [{ flow: detail.flow, names: [] }]
+  const frameByFlow = new Map([[detail.flow, frames[0]]])
   for (const name of names) {
-    const first = sessions.find((one) => one.agent === name)
+    const first = (sessionsByAgent.get(name) || [])[0]
     const flow = first && first.flow ? first.flow : detail.flow
-    let frame = frames.find((one) => one.flow === flow)
-    if (!frame) frames.push((frame = { flow, names: [] }))
+    let frame = frameByFlow.get(flow)
+    if (!frame) {
+      frame = { flow, names: [] }
+      frames.push(frame)
+      frameByFlow.set(flow, frame)
+    }
     frame.names.push(name)
   }
   const agents = names.map((name, index) => {
-    const mine = sessions.filter((one) => one.agent === name)
+    const mine = sessionsByAgent.get(name) || []
     const count = mine.reduce((sum, one) => sum + (turns.get(one.traced) || []).length, 0)
     return {
       name,
