@@ -120,6 +120,8 @@ jobs:
               - *unit
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-flowrt/tests/unit/**
+              # The examples of flow references the daemon's parser reads too.
+              - packages/hmz-daemon/tests/tables/flow_refs*.json
               - tests/support/core/doubles_callback.py
               - tests/support/core/doubles_drivers.py
               - protocol/flow/**

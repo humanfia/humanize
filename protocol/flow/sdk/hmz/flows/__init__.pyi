@@ -2336,6 +2336,42 @@ def load(ref: str) -> Flow:
     archive, which only the daemon fetches and unpacks. Awaiting it raises as any flow
     does outside every epic.
 
+    ```
+    flow-ref   = own / path [":" entry] / id [":" entry]
+    own        = ":" entry                       ; in `load` alone
+    path       = "." / ".." / ("./" / "../" / "/" / "~/") text
+                 ; text: *(any but NUL and control characters), spaces included
+    id         = github / other
+    github     = "github.com/" segment "/" segment *("/" segment) ["@" version]
+    other      = host "/" segment *("/" segment) ["//" segment *("/" segment)] ["@" version]
+    host       = name *("." name) "." top [":" port] / name *("." name) ":" port
+                 ; small letters; not github.com, with a port or without
+    top        = %x61-7A [*(lower-alnum / "-") lower-alnum]
+                 ; begins with a letter: an address in digits is given with its port
+    name       = lower-alnum [*(lower-alnum / "-") lower-alnum]
+    port       = 1*5DIGIT
+    segment    = 1*(ALPHA / DIGIT / "." / "_" / "-" / "~")
+                 ; not ".", "..", ".git", nor beginning "-";
+                 ; in `github` nor beginning "~", and its repository does not end in ".git"
+    version    = a whole commit id, or a tag or branch name that git-check-ref-format(1) allows
+                 ; and that holds no character of the Unicode category Cf:
+                 ; invisible, or turning the direction of the text
+    entry      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
+    ```
+
+    - The entry of a path is what follows its last `:`, where that holds no `/`: `./a:b/`
+      names the directory `a:b`.
+    - The version of an id goes from its first `@` to the next `:`; git allows no `:` in a
+      name, so nothing is escaped.
+    - On `github.com` the first two segments are the repository; elsewhere everything before
+      `//` is. No other host is ever added.
+    - `3.20/M` is no id, as its last label begins with a digit: a price in a chat after `$`
+      stays text.
+    - Two addresses of one repository, as after a renaming, are two flows: nothing follows a
+      redirect to find the name.
+    - `~` alone is no path; `/`, `./` and `~/` are. A path may hold characters of Cf: names in
+      Persian and in Indian scripts do.
+
     Raises:
         FlowRefError: `ref` is malformed, or `:KEY` with no calling flow.
         FlowNotFound: Nothing is found, or a repository cannot be fetched.
