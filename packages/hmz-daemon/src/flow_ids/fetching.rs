@@ -330,7 +330,14 @@ fn refusal(kind: &str, more: &[&str], id: &FlowId, on: &str, setup: Option<&str>
         "not-private" => (
             "FlowRuntimeError",
             format!(
-                "{shown} cannot be fetched on {on}: {} is not a directory only this user can write; remove it",
+                "{shown} cannot be fetched on {on}: {} is not a directory only this user can write; let no other user write it",
+                escaped(more.first().copied().unwrap_or(""))
+            ),
+        ),
+        "unhashed" => (
+            "FlowRuntimeError",
+            format!(
+                "{shown} cannot be used on {on}: whether the files of {} are as they were put there could not be read",
                 escaped(more.first().copied().unwrap_or(""))
             ),
         ),

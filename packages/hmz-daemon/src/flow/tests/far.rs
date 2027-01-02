@@ -779,7 +779,7 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
     let far = Far::new(env, CancellationToken::new());
     let (put, fetched) = far.fetches(&pinned).await.unwrap();
     let checkout = there
-        .join(".cache/hmz/flows/git.test/team/flows")
+        .join(".cache/hmz/flows/git.test/team/flows/-")
         .join(&first);
     assert_eq!(PathBuf::from(&put), checkout.join("goal"));
     assert_eq!(

@@ -3,6 +3,8 @@
 //! [`crate::flow_refs`], the one reading of the grammar of hmz-run(1).
 
 pub mod fetching;
+#[cfg(test)]
+mod script;
 
 use fetching::Fetched;
 

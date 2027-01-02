@@ -16,6 +16,8 @@ shift 5
 # Away from wherever it was started, as in an environment's working directory: no git here finds a
 # repository of somebody else's there, or reads its settings.
 cd /
+# Cut short, it still takes away what it left half made.
+trap 'exit 143' TERM INT HUP
 
 refused() {
   printf 'hmz-refused %s\n' "$1" >&2
@@ -42,7 +44,9 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
 export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/hmz/flows"
-base="$cache/$host/$repository"
+# What is kept of a repository is under `-` in its directory, which no segment of another's is: no
+# repository is in the place of a checkout of another.
+base="$cache/$host/$repository/-"
 
 # Every git here, told first what keeps a repository's own files from running anything.
 hold() {
@@ -64,38 +68,73 @@ made() {
   printf '* -text -eol -ident -filter -working-tree-encoding -diff -merge\n' >"$1/info/attributes"
 }
 
+# Whether the group of a directory holds this user alone, as a group of the user's own does.
+alone() {
+  gid=$(ls -ldn -- "$1/" 2>/dev/null | awk '{ print $4 }')
+  [ "$gid" = "$(id -g)" ] || return 1
+  group=$(getent group "$gid" 2>/dev/null) || return 1
+  [ "${group%%:*}" = "$(id -un)" ] || return 1
+  [ -z "${group##*:}" ] || [ "${group##*:}" = "${group%%:*}" ]
+}
+
+# Whether another user may rename what is in a directory, a link to one followed: anybody, or its
+# group where that holds another, but in a sticky directory.
+shared() {
+  [ -z "$(find -H "$1" -prune -perm -002 ! -perm -1000 2>/dev/null)" ] || return 0
+  [ -n "$(find -H "$1" -prune -perm -020 ! -perm -1000 2>/dev/null)" ] || return 1
+  ! alone "$1"
+}
+
 # The cache is this user's alone: a directory another may write is a way to hand one a checkout.
 private() {
   mkdir -p "$cache"
   chmod 700 "$cache" 2>/dev/null || :
-  if [ ! -O "$cache" ] || [ -n "$(find "$cache" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; then
+  if [ ! -O "$cache" ] || [ -n "$(find -H "$cache" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; then
     refused not-private "$cache"
   fi
   # Nor may another put one of its own in its place: what holds it is this user's, or the
-  # system's, and no other user may rename what is in it, but in a sticky directory.
+  # system's, and no other user may rename what is in it.
   for one in "${cache%/*}" "${cache%/*/*}"; do
-    [ -O "$one" ] || [ -n "$(find "$one" -prune -user 0 2>/dev/null)" ] || refused not-private "$one"
-    [ -z "$(find "$one" -prune -perm -002 ! -perm -1000 2>/dev/null)" ] || refused not-private "$one"
+    [ -O "$one" ] || [ -n "$(find -H "$one" -prune -user 0 2>/dev/null)" ] || refused not-private "$one"
+    ! shared "$one" || refused not-private "$one"
   done
   mkdir -p "$base"
+  # What a fetch or a check that was cut short left, as none goes on for so long.
+  for one in "$base"/-new.* "$base"/-check.* "$base"/-gone.*; do
+    [ -e "$one" ] && [ -n "$(find "$one" -prune -mmin +30 2>/dev/null)" ] || continue
+    chmod -R u+w "$one" 2>/dev/null || :
+    rm -rf "$one" 2>/dev/null || :
+  done
 }
 
-# The tree of every file in a directory, as git writes one: nothing where it cannot tell.
+# The tree of every file in a directory, as git writes one; it fails where it cannot tell.
 hashed() {
-  checked=$(mktemp -d "$base/-check.XXXXXX")
-  made "$checked/r"
-  GIT_INDEX_FILE="$checked/index" hold --git-dir="$checked/r" --work-tree="$1" -C "$1" \
-    add --all --force -- . >/dev/null 2>&1 &&
-    GIT_INDEX_FILE="$checked/index" hold --git-dir="$checked/r" write-tree 2>/dev/null || :
+  checked=$(mktemp -d "$base/-check.XXXXXX") || return 1
+  tree=
+  if made "$checked/r" 2>/dev/null &&
+    GIT_INDEX_FILE="$checked/index" hold --git-dir="$checked/r" --work-tree="$1" -C "$1" \
+      add --all --force -- . >/dev/null 2>&1; then
+    tree=$(GIT_INDEX_FILE="$checked/index" hold --git-dir="$checked/r" write-tree 2>/dev/null) || tree=
+  fi
   rm -rf "$checked"
+  [ -n "$tree" ] || return 1
+  printf '%s\n' "$tree"
 }
 
-# Whether a directory holds the files that were put there, and nothing else: as the tree of them
-# that was written beside it then.
+# Whether a directory holds the files that were put there, and nothing else, as the tree of them
+# that was written beside it then: 1 where it does not, 2 where that cannot be told.
 whole() {
   [ -d "$1" ] && [ -f "$2" ] || return 1
-  tree=$(hashed "$1")
-  [ -n "$tree" ] && [ "$tree" = "$(cat "$2")" ]
+  tree=$(hashed "$1") || return 2
+  [ "$tree" = "$(cat "$2")" ]
+}
+
+# The same, refused where it cannot be told: what cannot be read is not taken for changed and made
+# again, as a worker may run in it.
+is_whole() {
+  if whole "$1" "$2"; then return 0; else said=$?; fi
+  [ "$said" = 1 ] || refused unhashed "$1"
+  return 1
 }
 
 # Where a path leads, its links followed, or nothing where it leads nowhere.
@@ -150,12 +189,12 @@ if [ "$mode" = setup ]; then
   commit=$1
   shift 2
   private
-  whole "$base/$commit" "$base/-tree-$commit" || refused unplaced "$base/$commit"
+  is_whole "$base/$commit" "$base/-tree-$commit" || refused unplaced "$base/$commit"
   within "$base/$commit"
   key=$(printf '%s' "$directory" | git hash-object --stdin)
   copy="$base/-setup-$commit-$key"
   # A copy is as its setup left it, or it is made again.
-  if ! whole "$copy" "$copy.done"; then
+  if ! is_whole "$copy" "$copy.done"; then
     # Held until the setup is done or has failed, as another would take away the copy it runs in.
     # One left by a setup cut short, which takes 15 minutes at most, is no setup going on.
     [ -z "$(find "$copy.new" -prune -mmin +16 2>/dev/null)" ] || rm -rf "$copy.new"
@@ -163,7 +202,7 @@ if [ "$mode" = setup ]; then
     trap 'rm -rf "$copy.new"' EXIT
   fi
   # Done by another meanwhile, it is not done again.
-  if ! whole "$copy" "$copy.done"; then
+  if ! is_whole "$copy" "$copy.done"; then
     rm -f "$copy.done"
     if [ -e "$copy" ]; then
       chmod -R u+w "$copy" 2>/dev/null || :
@@ -189,7 +228,8 @@ if [ "$mode" = setup ]; then
     fi
     rm -f "$copy.said"
     chmod -R a-w "$copy"
-    hashed "$copy" >"$copy.new/tree"
+    tree=$(hashed "$copy") || refused unhashed "$copy"
+    printf '%s\n' "$tree" >"$copy.new/tree"
     mv "$copy.new/tree" "$copy.done"
   fi
   within "$copy"
@@ -202,11 +242,10 @@ url="https://$host/$repository"
 private
 
 # Where the user's own settings send the repository, and by what it may then be asked: that alone
-# beside https. Sent elsewhere, git follows no server that sends it on.
+# beside https. No server sends git on: an address another answers for is another flow.
 led=$(hold ls-remote --get-url -- "$url" 2>/dev/null) || led=$url
-allowed=https redirects=initial
+allowed=https
 if [ "$led" != "$url" ]; then
-  redirects=false
   helper=${led%%::*}
   scheme=${led%%://*}
   if [ "$helper" != "$led" ] && [ "${helper#*[/:]}" = "$helper" ]; then
@@ -222,7 +261,7 @@ if [ "$led" != "$url" ]; then
   fi
 fi
 export GIT_ALLOW_PROTOCOL=$allowed
-asks() { hold -c "http.followRedirects=$redirects" "$@"; }
+asks() { hold -c http.followRedirects=false "$@"; }
 
 first=1
 for one in "$base"/*; do
@@ -238,7 +277,7 @@ elif [ -n "$version" ] && [ "${#version}" = 40 ] && [ -z "$(printf '%s' "$versio
 elif [ -n "$version" ] && [ -f "$base/-tag-$(tagged "$version")" ]; then
   # A tag fetched before is not asked for again where its checkout is there.
   commit=$(cat "$base/-tag-$(tagged "$version")")
-  whole "$base/$commit" "$base/-tree-$commit" && kind=kept || commit=
+  if is_whole "$base/$commit" "$base/-tree-$commit"; then kind=kept; else commit=; fi
 fi
 
 scratch=$(mktemp -d "$base/-new.XXXXXX")
@@ -270,7 +309,7 @@ if [ -z "$kind" ]; then
   fi
 fi
 
-if [ "$kind" != kept ] && whole "$base/$commit" "$base/-tree-$commit"; then
+if [ "$kind" != kept ] && is_whole "$base/$commit" "$base/-tree-$commit"; then
   kind=kept
 fi
 
@@ -307,14 +346,14 @@ if [ "$kind" != kept ]; then
   GIT_INDEX_FILE="$scratch/index" asks --git-dir="$scratch/r" --work-tree="$scratch/files" \
     read-tree --reset -u "$commit" 2>"$scratch/said" || unasked "$scratch/said"
   # What was put there, a submodule's empty directory as it is.
-  hashed "$scratch/files" >"$scratch/tree"
-  [ -s "$scratch/tree" ] || refused unplaced "$base/$commit"
+  tree=$(hashed "$scratch/files") || refused unhashed "$base/$commit"
+  printf '%s\n' "$tree" >"$scratch/tree"
   # Nothing in it may be written, but for itself until it is moved: a directory is moved only by
   # one who may write it.
   chmod -R a-w "$scratch/files"
   chmod u+w "$scratch/files"
   mv "$scratch/tree" "$base/-tree-$commit"
-  if [ -e "$base/$commit" ] && ! whole "$base/$commit" "$base/-tree-$commit"; then
+  if [ -e "$base/$commit" ] && ! is_whole "$base/$commit" "$base/-tree-$commit"; then
     # A checkout that is not as it was put there: nothing of it runs, and it is made again.
     gone=$(mktemp -d "$base/-gone.XXXXXX")
     chmod -R u+w "$base/$commit" 2>/dev/null || :
@@ -326,7 +365,7 @@ if [ "$kind" != kept ]; then
   if mv "$scratch/$commit" "$base/" 2>/dev/null; then
     chmod a-w "$base/$commit"
   fi
-  whole "$base/$commit" "$base/-tree-$commit" || refused unplaced "$base/$commit"
+  is_whole "$base/$commit" "$base/-tree-$commit" || refused unplaced "$base/$commit"
 fi
 
 if [ -n "$is_tag" ]; then

@@ -1,0 +1,288 @@
+//! The script that fetches a flow named by an id, run by `/bin/sh` as it is on any machine: against
+//! repositories that the user's settings send to directories here, in a home of its own.
+
+use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+const SCRIPT: &str = include_str!("fetch.sh");
+
+/// A user with a home of their own, whose git is sent to `srv` for whatever is on `git.test`.
+struct User {
+    top: tempfile::TempDir,
+}
+
+impl User {
+    fn new() -> Self {
+        let top = tempfile::tempdir().unwrap();
+        let user = Self { top };
+        std::fs::create_dir_all(user.home()).unwrap();
+        std::fs::create_dir_all(user.srv()).unwrap();
+        let settings = format!(
+            "[url \"file://{}/\"]\n\tinsteadOf = https://git.test/\n",
+            user.srv().display()
+        );
+        std::fs::write(user.home().join(".gitconfig"), settings).unwrap();
+        user
+    }
+
+    fn home(&self) -> PathBuf {
+        self.top.path().join("home")
+    }
+
+    fn srv(&self) -> PathBuf {
+        self.top.path().join("srv")
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.top.path().join(name)
+    }
+
+    /// A repository on `git.test` with the flow `goal` on `main`: its commit.
+    fn repository(&self, name: &str) -> String {
+        let at = self.srv().join(name);
+        std::fs::create_dir_all(at.join("goal")).unwrap();
+        std::fs::write(at.join("goal/hmz.toml"), "type = \"flow\"\n").unwrap();
+        std::fs::write(at.join("goal/said"), name).unwrap();
+        git(&at, &["init", "--quiet", "--initial-branch=main"]);
+        git(&at, &["add", "--all"]);
+        git(&at, &["commit", "--quiet", "-m", name]);
+        git(&at, &["rev-parse", "HEAD"])
+    }
+
+    /// Where what is kept of a repository is.
+    fn base(&self, repository: &str) -> PathBuf {
+        self.home()
+            .join(".cache/hmz/flows/git.test")
+            .join(repository)
+            .join("-")
+    }
+
+    /// The script, started in a directory, as a command.
+    fn script(&self, within: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", &format!("set -eu\n{SCRIPT}"), "sh", ""])
+            .args(args)
+            .current_dir(within)
+            .env_clear()
+            .env("HOME", self.home())
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        command
+    }
+
+    fn runs(&self, within: &Path, args: &[&str]) -> Output {
+        self.script(within, args).output().unwrap()
+    }
+
+    /// The flow `goal` of a repository at a version, fetched from `/`.
+    fn fetches(&self, repository: &str, version: &str) -> Output {
+        let args = ["fetch", "git.test", repository, "goal", version, ""];
+        self.runs(Path::new("/"), &args)
+    }
+}
+
+impl Drop for User {
+    /// What nobody may write is taken away too.
+    fn drop(&mut self) {
+        let _ = Command::new("chmod")
+            .args(["-R", "u+rwx"])
+            .arg(self.top.path())
+            .status();
+    }
+}
+
+fn git(at: &Path, all: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(all)
+        .current_dir(at)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{all:?}: {done:?}");
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
+/// What the script answered, by the name of each line.
+fn answered(done: &Output) -> BTreeMap<String, String> {
+    assert!(done.status.success(), "{done:?}");
+    let out = String::from_utf8_lossy(&done.stdout);
+    let lines = out.lines().skip_while(|one| *one != "hmz-fetched").skip(1);
+    lines
+        .filter_map(|one| one.split_once(' '))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+/// What the script refused, and why.
+fn refused(done: &Output) -> String {
+    assert_eq!(done.status.code(), Some(3), "{done:?}");
+    String::from_utf8_lossy(&done.stderr).into_owned()
+}
+
+fn set_mode(at: &Path, mode: u32) {
+    std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// A cache, or what holds it, that is a link to a directory of this user's alone is taken; one
+/// that anybody may write is refused, before any repository is asked; a sticky one is taken.
+#[test]
+fn a_cache_is_this_users_alone_a_link_to_one_followed() {
+    let user = User::new();
+    let commit = user.repository("a");
+    let real = user.at("elsewhere");
+    std::fs::create_dir_all(&real).unwrap();
+    set_mode(&real, 0o700);
+    std::os::unix::fs::symlink(&real, user.home().join(".cache")).unwrap();
+    std::fs::create_dir_all(real.join("hmz-real")).unwrap();
+    std::os::unix::fs::symlink(real.join("hmz-real"), real.join("hmz")).unwrap();
+    let said = answered(&user.fetches("a", "main"));
+    assert_eq!(said["commit"], commit);
+
+    set_mode(&real, 0o777);
+    std::fs::remove_dir_all(user.srv().join("a")).unwrap();
+    let why = refused(&user.fetches("a", "main"));
+    assert!(why.contains("hmz-refused not-private"), "{why}");
+    assert!(
+        why.contains(&user.home().join(".cache").display().to_string()),
+        "{why}"
+    );
+
+    set_mode(&real, 0o1777);
+    user.repository("a");
+    answered(&user.fetches("a", "main"));
+}
+
+/// A repository whose last segment is a commit of another is kept apart from that one's checkout of
+/// it: each is fetched whole, and each is new there the first time.
+#[test]
+fn what_is_kept_of_each_repository_is_apart() {
+    let user = User::new();
+    let commit = user.repository("a");
+    let within = format!("a/{commit}");
+    let theirs = user.repository(&within);
+    let one = answered(&user.fetches("a", "main"));
+    let other = answered(&user.fetches(&within, "main"));
+    assert_eq!((&one["commit"], &one["first"]), (&commit, &"1".to_owned()));
+    assert_eq!(
+        (&other["commit"], &other["first"]),
+        (&theirs, &"1".to_owned())
+    );
+    let again = answered(&user.fetches("a", "main"));
+    assert_eq!(again["root"], one["root"]);
+    let said = std::fs::read_to_string(Path::new(&again["at"]).join("said")).unwrap();
+    assert_eq!(said, "a");
+}
+
+/// A setup that leaves what cannot be read as a tree of files is refused, and not taken for done;
+/// a checkout that cannot be read is refused, and left where it is.
+#[test]
+fn what_cannot_be_read_is_refused_and_left() {
+    let user = User::new();
+    let commit = user.repository("a");
+    answered(&user.fetches("a", "main"));
+    let setup = ["sh", "-c", "git init --quiet dep"];
+    let mut args = vec!["setup", "git.test", "a", "goal", &commit, "--"];
+    args.extend(setup);
+    let why = refused(&user.runs(Path::new("/"), &args));
+    assert!(why.contains("hmz-refused unhashed"), "{why}");
+    let done = std::fs::read_dir(user.base("a")).unwrap().flatten();
+    let done: Vec<_> = done
+        .filter(|one| one.file_name().to_string_lossy().ends_with(".done"))
+        .collect();
+    assert!(done.is_empty(), "{done:?}");
+
+    let said = user.base("a").join(&commit).join("goal/said");
+    set_mode(&said, 0o000);
+    if std::fs::read(&said).is_ok() {
+        return; // Whoever reads everything cannot be kept from a file.
+    }
+    let why = refused(&user.fetches("a", &commit));
+    assert!(why.contains("hmz-refused unhashed"), "{why}");
+    assert!(said.exists());
+}
+
+/// What a fetch or a check cut short left long ago is taken away, and what one going on now left
+/// stays; a setup cut short takes away what it held.
+#[test]
+fn what_a_fetch_cut_short_left_is_taken_away() {
+    let user = User::new();
+    let commit = user.repository("a");
+    answered(&user.fetches("a", "main"));
+    let base = user.base("a");
+    for name in ["-new.old", "-new.now"] {
+        std::fs::create_dir_all(base.join(name).join("r")).unwrap();
+        std::fs::write(base.join(name).join("r/x"), "").unwrap();
+        set_mode(&base.join(name).join("r"), 0o555);
+    }
+    let long_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+    std::fs::File::open(base.join("-new.old"))
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    answered(&user.fetches("a", "main"));
+    assert!(!base.join("-new.old").exists());
+    assert!(base.join("-new.now").exists());
+
+    let mut args = vec!["setup", "git.test", "a", "goal", &commit, "--"];
+    args.extend(["sleep", "60"]);
+    let mut started = user.script(Path::new("/"), &args);
+    std::os::unix::process::CommandExt::process_group(&mut started, 0);
+    let mut started = started
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let held = || {
+        std::fs::read_dir(&base)
+            .unwrap()
+            .flatten()
+            .any(|one| one.file_name().to_string_lossy().ends_with(".new"))
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    while !held() {
+        assert!(Instant::now() < until, "no setup began");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let group = format!("-{}", started.id());
+    let killed = Command::new("kill").args(["-TERM", "--", &group]).status();
+    assert!(killed.unwrap().success());
+    let ended = started.wait().unwrap();
+    assert_eq!(ended.code(), Some(143), "{ended:?}");
+    assert!(!held(), "what it held is left");
+}
+
+/// The repository the script is started in is none of its business: neither where it sends git,
+/// nor the helpers, commands and transports its settings name.
+#[test]
+fn the_repository_it_is_started_in_tells_git_nothing() {
+    let user = User::new();
+    let commit = user.repository("team/flows");
+    let within = user.at("theirs");
+    std::fs::create_dir_all(&within).unwrap();
+    git(&within, &["init", "--quiet"]);
+    let marks = user.at("marks");
+    std::fs::create_dir_all(&marks).unwrap();
+    let settings = format!(
+        "[url \"file:///nowhere/team/flows\"]\n\tinsteadOf = https://git.test/team/flows\n\
+         [credential]\n\thelper = \"!touch '{0}/helper'\"\n\
+         [core]\n\tsshCommand = touch '{0}/ssh'\n\taskPass = touch '{0}/askpass'\n\
+         [protocol]\n\tallow = always\n",
+        marks.display()
+    );
+    let config = within.join(".git/config");
+    let mut all = std::fs::read_to_string(&config).unwrap();
+    all.push_str(&settings);
+    std::fs::write(&config, all).unwrap();
+    let args = ["fetch", "git.test", "team/flows", "goal", "main", ""];
+    let said = answered(&user.runs(&within, &args));
+    assert_eq!(said["commit"], commit);
+    let ran: Vec<_> = std::fs::read_dir(&marks).unwrap().flatten().collect();
+    assert!(ran.is_empty(), "{ran:?}");
+}
