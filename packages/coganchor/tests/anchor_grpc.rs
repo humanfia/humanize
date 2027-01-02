@@ -436,6 +436,206 @@ async fn resizes_the_terminal() {
     assert_eq!(status, pb::exec_exited::How::ExitCode(0));
 }
 
+/// Says that nobody reads the command's output `stream` any more.
+async fn unread(send: &mpsc::Sender<pb::ExecIn>, stream: u32) {
+    ask(send, pb::exec_in::Msg::Unread(pb::ExecUnread { stream })).await;
+}
+
+/// What a command wrote to its standard output until it said `said` there.
+async fn until_said(replies: &mut Streaming<pb::ExecOut>, said: &str) -> String {
+    let mut seen = Vec::new();
+    while !String::from_utf8_lossy(&seen).ends_with(said) {
+        let reply = tokio::time::timeout(Duration::from_secs(20), replies.message());
+        match reply.await.unwrap().unwrap().unwrap().msg.unwrap() {
+            pb::exec_out::Msg::Output(output) if output.stream == 1 => seen.extend(output.data),
+            pb::exec_out::Msg::Output(_) | pb::exec_out::Msg::Taken(_) => {}
+            other => panic!("before {said:?}: {other:?}"),
+        }
+    }
+    String::from_utf8(seen).unwrap()
+}
+
+/// Whether the process `pid` has ended: one nobody has reaped yet has too.
+fn ended(pid: &str) -> bool {
+    let said = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    said.trim().is_empty() || said.trim().starts_with('Z')
+}
+
+/// `ExecUnread`: a command that writes where nobody reads any more gets SIGPIPE, held or not,
+/// while what it sent before is read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_writing_where_nobody_reads_gets_sigpipe_held_or_not() {
+    use pb::exec_in::Msg;
+    for held in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let channel = anchor(dir.path()).await;
+        let (send, mut replies) = exec(channel, sh("echo $$; read go; exec yes"))
+            .await
+            .unwrap();
+        let said = until_said(&mut replies, "\n").await;
+        let pid = said.trim().to_owned();
+        let read = tokio::spawn(async move { drain(&mut replies).await });
+        ask(&send, Msg::Hold(pb::ExecHold { held })).await;
+        let go = pb::ExecStdin {
+            data: path("go\n"),
+            eof: false,
+        };
+        ask(&send, Msg::Stdin(go)).await;
+        unread(&send, 1).await;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !ended(&pid) {
+            assert!(Instant::now() < deadline, "held {held}: yes writes on");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // A held command's other output is read once it is let go of.
+        ask(&send, Msg::Hold(pb::ExecHold { held: false })).await;
+        let (_, _, status) = read.await.unwrap();
+        assert_eq!(status, pb::exec_exited::How::Signal(libc::SIGPIPE));
+    }
+}
+
+/// Once nobody reads its standard output, nothing more of it is sent, its standard error is read
+/// on, and a command that ignores SIGPIPE gets EPIPE. An `unread` of another stream is ignored:
+/// standard input and output are read on after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn standard_error_is_read_on_once_nobody_reads_standard_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let channel = anchor(dir.path()).await;
+    // Written again until it fails: a program started meanwhile in this process holds a copy of
+    // the pipe's reader until it has started.
+    let script = "trap '' PIPE; echo up; read go; echo \"$go\"; read again; \
+                  while echo more; do sleep .1; done; echo failed >&2";
+    let (send, mut replies) = exec(channel, sh(script)).await.unwrap();
+    until_said(&mut replies, "up\n").await;
+    for stream in [0, 3] {
+        unread(&send, stream).await;
+    }
+    let line = |text: &str| pb::ExecStdin {
+        data: path(text),
+        eof: false,
+    };
+    ask(&send, pb::exec_in::Msg::Stdin(line("go\n"))).await;
+    until_said(&mut replies, "go\n").await;
+    unread(&send, 1).await;
+    ask(&send, pb::exec_in::Msg::Stdin(line("again\n"))).await;
+    let (out, err, status) = drain(&mut replies).await;
+    assert_eq!(out, b"");
+    assert!(
+        err.ends_with(b"failed\n"),
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
+}
+
+/// Once nobody reads either of its outputs, a command still reads all of its standard input, up
+/// to the end the client gives it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_nobody_reads_reads_all_of_its_input() {
+    const PIECE: usize = 1 << 16;
+    let dir = tempfile::tempdir().unwrap();
+    let channel = anchor(dir.path()).await;
+    let (send, mut replies) = exec(channel, sh("echo ready; cat > out.txt"))
+        .await
+        .unwrap();
+    until_said(&mut replies, "ready\n").await;
+    unread(&send, 1).await;
+    unread(&send, 2).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    for _ in 0..16 {
+        let data = vec![b'x'; PIECE];
+        ask(
+            &send,
+            pb::exec_in::Msg::Stdin(pb::ExecStdin { data, eof: false }),
+        )
+        .await;
+    }
+    let end = pb::ExecStdin {
+        data: Vec::new(),
+        eof: true,
+    };
+    ask(&send, pb::exec_in::Msg::Stdin(end)).await;
+    let (out, _, status) = drain(&mut replies).await;
+    assert_eq!(out, b"");
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
+    let got = std::fs::metadata(dir.path().join("out.txt")).unwrap().len();
+    assert_eq!(got, 16 * PIECE as u64);
+}
+
+/// An `unread` reaches what the command started, for as long as `exited` is not sent: once the
+/// command itself has exited, a process it left writing to its standard output gets SIGPIPE, and
+/// the call ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unread_reaches_what_an_exited_command_left_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let channel = anchor(dir.path()).await;
+    let script = "echo $$ > pid; (while :; do echo tick; sleep .1; done) & exit 0";
+    let (send, mut replies) = exec(channel, sh(script)).await.unwrap();
+    until_said(&mut replies, "tick\n").await;
+    let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !ended(pid.trim()) {
+        assert!(Instant::now() < deadline, "the command runs on");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    unread(&send, 1).await;
+    let read = tokio::time::timeout(Duration::from_secs(20), drain(&mut replies));
+    let (_, _, status) = read.await.expect("what the command left writes on");
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
+}
+
+/// An `unread` once `exited` was sent changes nothing: the call ends as it would have.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unread_after_exited_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let channel = anchor(dir.path()).await;
+    let (send, mut replies) = exec(channel, sh("echo one")).await.unwrap();
+    let mut out = Vec::new();
+    let status = loop {
+        match replies.message().await.unwrap().unwrap().msg.unwrap() {
+            pb::exec_out::Msg::Output(output) => out.extend(output.data),
+            pb::exec_out::Msg::Exited(exited) => break exited.how.unwrap(),
+            pb::exec_out::Msg::Fenced(_) | pb::exec_out::Msg::Taken(_) => {}
+        }
+    };
+    // The call may be over by the time it is sent: nothing is to come of it either way.
+    let unread = pb::exec_in::Msg::Unread(pb::ExecUnread { stream: 1 });
+    let _ = send.send(pb::ExecIn { msg: Some(unread) }).await;
+    assert!(replies.message().await.unwrap().is_none());
+    assert_eq!(out, b"one\n");
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
+}
+
+/// Under `tty`, `unread` is ignored: the command's terminal is read on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_read_on_after_an_unread() {
+    let dir = tempfile::tempdir().unwrap();
+    let channel = anchor(dir.path()).await;
+    let start = pb::ExecStart {
+        tty: true,
+        ..sh("stty -echo; echo up; read go; echo more")
+    };
+    let (send, mut replies) = exec(channel, start).await.unwrap();
+    until_said(&mut replies, "up\r\n").await;
+    unread(&send, 1).await;
+    let go = pb::ExecStdin {
+        data: path("go\n"),
+        eof: false,
+    };
+    ask(&send, pb::exec_in::Msg::Stdin(go)).await;
+    let (out, _, status) = drain(&mut replies).await;
+    assert!(
+        out.ends_with(b"more\r\n"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_call_going_kills_the_command() {
     let dir = tempfile::tempdir().unwrap();

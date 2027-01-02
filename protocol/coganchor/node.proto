@@ -104,8 +104,8 @@ service Fs {
 // A command run on the anchor's machine.
 service Exec {
   // The client's first message is `start` (a missing or malformed one, or a later one, is
-  // EINVAL); every later one is `stdin`, `signal`, `resize` or `hold`, each ignored once the
-  // command has exited. The server sends, for a command whose `start` draws a fence, at most one
+  // EINVAL); every later one is `stdin`, `signal`, `resize`, `hold` or `unread`, each ignored
+  // once the command has exited. The server sends, for a command whose `start` draws a fence, at most one
   // `fenced` before anything else; `output` messages; and, last, once every output has ended and the
   // command has exited, one `exited`, then status OK. A program that cannot be started
   // fails the call with its errno. A client ending the call before `exited` has the command's
@@ -303,6 +303,14 @@ message ExecHold {
   bool held = 1;
 }
 
+// Nobody reads this output of the command any more: the anchor closes its end of that pipe, held
+// or not, and drops what it has not sent of it, so that a process writing there gets SIGPIPE, or
+// EPIPE where it ignores that. The output then counts as ended. Ignored under `tty`.
+message ExecUnread {
+  // 1 standard output, 2 standard error; any other is ignored.
+  uint32 stream = 1;
+}
+
 message ExecIn {
   oneof msg {
     ExecStart start = 1;
@@ -310,6 +318,7 @@ message ExecIn {
     ExecSignal signal = 3;
     Winsize resize = 4;
     ExecHold hold = 5;
+    ExecUnread unread = 6;
   }
 }
 

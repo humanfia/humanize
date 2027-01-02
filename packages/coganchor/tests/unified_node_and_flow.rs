@@ -30,7 +30,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 mod alone;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "4.0.0";
+const NODE_PROTOCOL: &str = "4.1.0";
 const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
 struct Machine {
