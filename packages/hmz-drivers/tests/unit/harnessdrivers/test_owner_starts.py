@@ -3,7 +3,8 @@
 Its programs, their homes and the files of the machine of the work are its owner's (`_agent.runs`,
 `work_file`, `_edits`, `_starts`), which the engine asks. So a driver, and a module it shares with
 others, takes up nothing of Python's that starts one, and the engine only by what
-:mod:`hmz.harnessdrivers.engine` offers of it.
+:mod:`hmz.harnessdrivers.engine` offers of it: not the fence of an agent nor the judge of a
+path, which are the engine's to use.
 """
 
 from __future__ import annotations
@@ -43,6 +44,11 @@ OWN = {
 ENGINE = "hmz.harnessdrivers._engine"
 SHARED = "hmz.harnessdrivers._shared"
 OF_ENGINE = frozenset({"placed", "ways", "hooks", "host"})
+#: What is under the engine, of which a shared module takes only what an account or a model is.
+UNDER = "hmz.drivers._internal"
+MODEL = f"{UNDER}.model"
+#: What of that the modules of `OF_ENGINE` take, and hand nobody on.
+KEPT = frozenset({"Fence", "copied", "natives", "unlinked"})
 _SHARED = BUILTIN / "_kit" / "hmz" / "harnessdrivers" / "_shared"
 
 
@@ -111,10 +117,19 @@ def _typed(tree: ast.Module) -> set[int]:
 
 def _wrong(said: str, package: str = "") -> list[str]:
     """What a module of a driver, or for `package` one of that shared package, may not take."""
+
+    def is_inside(module: str, name: str) -> bool:
+        path = f"{module}.{name}."
+        if path.startswith(f"{UNDER}."):
+            return not path.startswith(f"{MODEL}.")
+        if name in KEPT and module.startswith(("hmz.harnessdrivers.engine", SHARED)):
+            return True
+        return path.startswith((f"{ENGINE}.", "psutil."))
+
     return [
         f"{module} {name}"
         for module, name in _taken(ast.parse(said), package)
-        if f"{module}.{name}.".startswith((f"{ENGINE}.", "psutil."))
+        if is_inside(module, name)
         or (module in OWN and (name == "*" or name.startswith(OWN[module])))
     ]
 
@@ -193,6 +208,11 @@ def test_a_driver_names_nothing_that_starts_its_cli_itself(package: str) -> None
         "from hmz.harnessdrivers import _engine",
         "from hmz.harnessdrivers._engine import providers",
         "import hmz.harnessdrivers._engine.providers",
+        "from hmz.drivers._internal import fence",
+        "from hmz.drivers._internal.fence import Fence",
+        "from hmz.drivers._internal.beneath import unlinked",
+        "from hmz.harnessdrivers._shared.placed import unlinked",
+        "from hmz.harnessdrivers.engine import natives",
     ],
 )
 def test_each_way_around_the_owner_is_seen(said: str) -> None:
