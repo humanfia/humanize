@@ -119,7 +119,7 @@ private() {
   dir "$base"
   # What a fetch or a check that was cut short left, as none goes on for so long.
   for one in "$base"/-new.* "$base"/-check.* "$base"/-gone.*; do
-    [ -e "$one" ] && [ -n "$(find "$one" -prune -mmin +30 2>/dev/null)" ] || continue
+    { [ -e "$one" ] || [ -L "$one" ]; } && [ -n "$(find "$one" -prune -mmin +30 2>/dev/null)" ] || continue
     chmod -R u+w "$one" 2>/dev/null || :
     rm -rf "$one" 2>/dev/null || :
   done
@@ -216,61 +216,54 @@ if [ "$mode" = setup ]; then
   token=$(mktemp -u "$base/-held.XXXXXXXXXX")
   token=held.${token##*/-held.}
   holds() { [ "$(readlink "$copy.new" 2>/dev/null)" = "$token" ]; }
-  # A copy is as its setup left it, or it is made again.
+  # A copy is as its setup left it, or it is made again, by the setup that holds it alone.
   if ! is_whole "$copy" "$copy.done"; then
     if ! ln -s -- "$token" "$copy.new" 2>/dev/null; then
-      # One left by a setup cut short, which takes 15 minutes at most, is no setup going on. It is
-      # moved away, and taken for that one only where what was moved is what was found: of two
-      # that found it, one moves it, and the other what the first then made.
+      # What a setup cut short held, as none goes on for 15 minutes, is taken over by the one
+      # setup that first claims it by its name: none moves what is held now.
       was=$(readlink "$copy.new" 2>/dev/null) || refused being-set-up "$copy"
       [ -n "$(find "$copy.new" -prune -mmin +16 2>/dev/null)" ] || refused being-set-up "$copy"
-      gone=$(mktemp -u "$base/-gone.XXXXXX")
-      mv "$copy.new" "$gone" 2>/dev/null || refused being-set-up "$copy"
-      if [ "$(readlink "$gone" 2>/dev/null)" != "$was" ]; then
-        # Another's, made meanwhile: put back where nothing was made since.
-        [ -e "$copy.new" ] || [ -L "$copy.new" ] || mv "$gone" "$copy.new" 2>/dev/null || :
-        rm -f "$gone"
-        refused being-set-up "$copy"
-      fi
-      rm -f "$gone"
-      ln -s -- "$token" "$copy.new" 2>/dev/null || refused being-set-up "$copy"
+      ln -s -- "$token" "$base/-gone.$was" 2>/dev/null || refused being-set-up "$copy"
+      made=$(mktemp -u "$base/-new.XXXXXX")
+      ln -s -- "$token" "$made"
+      mv -f -- "$made" "$copy.new"
     fi
     # What another holds is left to it.
     trap '! holds || rm -f "$copy.new"' EXIT
-  fi
-  # Done by another meanwhile, it is not done again.
-  if ! is_whole "$copy" "$copy.done"; then
-    rm -f "$copy.done"
-    if [ -e "$copy" ]; then
-      chmod -R u+w "$copy" 2>/dev/null || :
-      rm -rf "$copy"
+    # Done by another meanwhile, it is not done again.
+    if ! is_whole "$copy" "$copy.done"; then
+      rm -f "$copy.done"
+      if [ -e "$copy" ]; then
+        chmod -R u+w "$copy" 2>/dev/null || :
+        rm -rf "$copy"
+      fi
+      cp -R -P "$base/$commit" "$copy"
+      chmod -R u+w "$copy"
+      ran=0
+      # A program of the flow's own is the one beside it, where there is one; else one on PATH.
+      (
+        cd "$copy${directory:+/$directory}"
+        case $1 in
+          */*) ;;
+          *) if [ -f "$1" ]; then own="./$1" && shift && set -- "$own" "$@"; fi ;;
+        esac
+        exec "$@"
+      ) </dev/null >"$copy.said" 2>&1 || ran=$?
+      if [ "$ran" != 0 ]; then
+        said=$(tail -n 3 "$copy.said")
+        chmod -R u+w "$copy" 2>/dev/null || :
+        rm -rf "$copy" "$copy.said"
+        refused setup "$ran" "$said"
+      fi
+      rm -f "$copy.said"
+      chmod -R a-w "$copy"
+      tree=$(hashed "$copy") || refused unhashed "$copy"
+      # Held no more, as another took it for one cut short: what was made is not taken for done.
+      holds || refused being-set-up "$copy"
+      done=$(mktemp "$base/-new.XXXXXX")
+      printf '%s\n' "$tree" >"$done"
+      mv "$done" "$copy.done"
     fi
-    cp -R -P "$base/$commit" "$copy"
-    chmod -R u+w "$copy"
-    ran=0
-    # A program of the flow's own is the one beside it, where there is one; else one on PATH.
-    (
-      cd "$copy${directory:+/$directory}"
-      case $1 in
-        */*) ;;
-        *) if [ -f "$1" ]; then own="./$1" && shift && set -- "$own" "$@"; fi ;;
-      esac
-      exec "$@"
-    ) </dev/null >"$copy.said" 2>&1 || ran=$?
-    if [ "$ran" != 0 ]; then
-      said=$(tail -n 3 "$copy.said")
-      chmod -R u+w "$copy" 2>/dev/null || :
-      rm -rf "$copy" "$copy.said"
-      refused setup "$ran" "$said"
-    fi
-    rm -f "$copy.said"
-    chmod -R a-w "$copy"
-    tree=$(hashed "$copy") || refused unhashed "$copy"
-    # Held no more, as another took it for one cut short: what was made is not taken for done.
-    holds || refused being-set-up "$copy"
-    done=$(mktemp "$base/-new.XXXXXX")
-    printf '%s\n' "$tree" >"$done"
-    mv "$done" "$copy.done"
   fi
   within "$copy"
   printf 'hmz-fetched\ncommit %s\nroot %s\nat %s\nfirst 0\nbefore \n' "$commit" "$copy" "$at"

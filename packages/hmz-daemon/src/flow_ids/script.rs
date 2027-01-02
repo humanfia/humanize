@@ -92,11 +92,8 @@ impl User {
     /// The same, where the programs of `stand_ins` are found before those of the system.
     fn fetches_with(&self, stand_ins: &Path, repository: &str) -> Output {
         let args = ["fetch", "git.test", repository, "goal", "main", ""];
-        let mut path = std::ffi::OsString::from(stand_ins);
-        path.push(":");
-        path.push(std::env::var_os("PATH").unwrap());
         let mut command = self.script(Path::new("/"), &args);
-        command.env("PATH", path).output().unwrap()
+        command.env("PATH", before(stand_ins)).output().unwrap()
     }
 
     /// A directory of programs that stand in for those of the system, each a script. Each is
@@ -273,9 +270,24 @@ fn what_a_fetch_cut_short_left_is_taken_away() {
         .unwrap()
         .set_modified(long_ago)
         .unwrap();
+    // A link a setup cut short left, which leads nowhere.
+    let claimed = base.join("-gone.held.old");
+    std::os::unix::fs::symlink("held.other", &claimed).unwrap();
+    let old = base.join("-new.old");
+    let touched = Command::new("touch")
+        .arg("-h")
+        .arg("-r")
+        .arg(&old)
+        .arg(&claimed)
+        .status();
+    assert!(touched.unwrap().success());
     answered(&user.fetches("a", "main"));
     assert!(!base.join("-new.old").exists());
     assert!(base.join("-new.now").exists());
+    assert!(
+        std::fs::symlink_metadata(&claimed).is_err(),
+        "a link is left"
+    );
 
     let mut args = vec!["setup", "git.test", "a", "goal", &commit, "--"];
     args.extend(["sleep", "60"]);
@@ -332,6 +344,25 @@ fn the_repository_it_is_started_in_tells_git_nothing() {
     assert_eq!(said["commit"], commit);
     let ran: Vec<_> = std::fs::read_dir(&marks).unwrap().flatten().collect();
     assert!(ran.is_empty(), "{ran:?}");
+}
+
+/// A `PATH` on which the programs of `stand_ins` are found before those of the system.
+fn before(stand_ins: &Path) -> std::ffi::OsString {
+    let mut path = std::ffi::OsString::from(stand_ins);
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap());
+    path
+}
+
+/// Where a program of the system is.
+fn real(name: &str) -> String {
+    let found = Command::new("sh")
+        .args(["-c", &format!("command -v {name}")])
+        .output()
+        .unwrap();
+    let found = String::from_utf8(found.stdout).unwrap().trim().to_owned();
+    assert!(found.starts_with('/'), "{name}: {found}");
+    found
 }
 
 fn id(what: &str) -> String {
@@ -515,4 +546,80 @@ fn one_setup_at_a_time_and_what_one_cut_short_held_taken_over() {
     assert!(why.contains("hmz-refused being-set-up"), "{why}");
     assert_eq!(holder(), Some(PathBuf::from("another")));
     assert!(!done.exists());
+}
+
+/// What a setup cut short held is taken over by the setup that first claims it: another that
+/// claims it between the judgement and the taking over keeps it, whether or not it has taken it
+/// over yet, and nothing is set up.
+#[test]
+fn what_one_cut_short_held_is_taken_over_by_the_first_that_claims_it() {
+    for swapped in [true, false] {
+        let user = User::new();
+        let commit = user.repository("a");
+        answered(&user.fetches("a", "main"));
+        let held = user.held("a", &commit);
+        let claim = user.base("a").join("-gone.stale-one");
+        let done = held.with_extension("done");
+        std::os::unix::fs::symlink("stale-one", &held).unwrap();
+        // Another, as this one judges what is held, claims it, and may have taken it over.
+        let takes = if swapped {
+            format!("rm -f '{0}' && ln -s another '{0}' && ", held.display())
+        } else {
+            String::new()
+        };
+        let judged = format!(
+            "case \"$*\" in\n\
+               *'{0} -prune -mmin +16'*) {1}ln -s another '{2}'; echo '{0}'; exit 0 ;;\n\
+             esac\n\
+             exec {3} \"$@\"",
+            held.display(),
+            takes,
+            claim.display(),
+            real("find")
+        );
+        let stand_ins = user.stand_ins(&[("find", &judged)]);
+        let args = ["setup", "git.test", "a", "goal", &commit, "--", "true"];
+        let mut setup = user.script(Path::new("/"), &args);
+        let setup = setup.env("PATH", before(&stand_ins)).output().unwrap();
+        let why = refused(&setup);
+        assert!(why.contains("hmz-refused being-set-up"), "{swapped}: {why}");
+        let holder = std::fs::read_link(&held).unwrap();
+        let was = if swapped { "another" } else { "stale-one" };
+        assert_eq!(holder, PathBuf::from(was), "{swapped}");
+        assert_eq!(
+            std::fs::read_link(&claim).unwrap(),
+            PathBuf::from("another")
+        );
+        assert!(!done.exists(), "{swapped}");
+    }
+}
+
+/// A copy set up and whole as it is judged is taken as it is: nothing of it is made again by a
+/// setup that does not hold it, though it changes after.
+#[test]
+fn a_copy_judged_whole_is_not_made_again_unheld() {
+    let user = User::new();
+    let commit = user.repository("a");
+    answered(&user.fetches("a", "main"));
+    let args = ["setup", "git.test", "a", "goal", &commit, "--", "true"];
+    let first = answered(&user.runs(Path::new("/"), &args));
+    let copy = PathBuf::from(&first["root"]);
+    // The checkout is hashed first, then the copy: after that, the copy changes.
+    let counted = user.at("counted");
+    let changes = format!(
+        "case \"$*\" in\n\
+           *-check.*) n=$(($(cat '{0}' 2>/dev/null || echo 0) + 1)); echo $n > '{0}'\n\
+             [ $n != 3 ] || {{ chmod u+w '{1}' && touch '{1}/changed'; }} ;;\n\
+         esac\n\
+         exec {2} \"$@\"",
+        counted.display(),
+        copy.display(),
+        real("mktemp")
+    );
+    let stand_ins = user.stand_ins(&[("mktemp", &changes)]);
+    let mut setup = user.script(Path::new("/"), &args);
+    let again = answered(&setup.env("PATH", before(&stand_ins)).output().unwrap());
+    assert_eq!(again["root"], first["root"]);
+    let held = user.held("a", &commit);
+    assert!(std::fs::symlink_metadata(&held).is_err(), "it was held");
 }
